@@ -154,6 +154,7 @@ function el(id) {{ return elements[id]; }}
 function removableLine() {{ return {{fields: {{dataset: {{}}}}, row: {{}}}}; }}
 function field(parent, name, label, type, value, choices) {{
   if (name === 'location') locationChoices = choices;
+  return {{placeholder: ''}};
 }}
 function accountOptions() {{ return []; }}
 const value = (parent, name) => parent.querySelector(`[name="${{name}}"]`).value.trim();
@@ -266,9 +267,37 @@ def test_accounting_navigation_and_filters_keep_space_on_narrow_screens():
 def test_accounting_dynamic_form_actions_have_explicit_spacing():
     source = SOURCE.read_text(encoding='utf-8')
 
-    assert 'lookup.classList.add("mt-3");' in _function(source, 'supplierFields')
     assert '"btn btn-outline-secondary mt-2"' in _function(source, 'removableLine')
     journal = _function(source, 'newJournal')
     assert 'const lineActions = node("div", null, "d-flex flex-wrap gap-2 mb-3");' in journal
     assert 'fields.append(lines, lineActions, totals);' in journal
     assert '"d-flex flex-wrap gap-2 mt-2 mb-3"' in _function(source, 'purchaseReturn')
+
+
+def test_opening_supplier_balances_use_shared_supplier_records():
+    source = SOURCE.read_text(encoding='utf-8')
+    supplier_fields = _function(source, 'supplierFields')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert 'field(parent, `${prefix}_id`, "Supplier", "text", "", [])' in supplier_fields
+    assert 'makeRemoteInventorySelect(supplier, "/api/suppliers?view=lookup", "Supplier")' in supplier_fields
+    assert '"Supplier ID"' not in supplier_fields
+    assert 'shared Suppliers tab' in template
+
+
+def test_opening_balance_fields_show_examples_without_default_amounts():
+    source = SOURCE.read_text(encoding='utf-8')
+    opening = _function(source, 'addOpeningLine')
+    payable = _function(source, 'addOpeningPayable')
+    reader = _function(source, 'readOpening')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert '"debit", "Debit", "money", "", null, false' in opening
+    assert '"credit", "Credit", "money", "", null, false' in opening
+    assert 'debit.placeholder = "Example: 100000.00"' in opening
+    assert 'credit.placeholder = "Example: 25000.00"' in opening
+    assert 'reference.placeholder = "Example: INV-2026-001"' in payable
+    assert 'amount.placeholder = "Example: 50000.00"' in payable
+    assert 'money(value(row, "debit") || "0")' in reader
+    assert 'money(value(row, "credit") || "0")' in reader
+    assert 'placeholders show examples only' in template

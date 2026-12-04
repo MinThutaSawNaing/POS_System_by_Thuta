@@ -35,11 +35,11 @@
       <form id="accounting-setup-form" autocomplete="off">
         <fieldset id="accounting-setup-fields">
           <legend class="h6 mt-3">Actual opening balances</legend>
-          <p class="small text-muted">Enter actual cash, bank and other non-control balances for each location. Stock and existing customer receivables are brought in from the review above; do not enter them twice. Opening equity is computed from reviewed net assets, not entered manually.</p>
+          <p class="small text-muted">Enter actual cash, bank and other non-control balances for each location. Enter an amount on either the debit or credit side, not both; the placeholders show examples only. Stock and existing customer receivables are brought in from the review above; do not enter them twice. Opening equity is computed from reviewed net assets, not entered manually.</p>
           <div id="accounting-opening-lines" class="accounting-lines"></div>
           <button id="accounting-add-opening" type="button" class="btn btn-outline-secondary mb-3">Add opening balance</button>
           <h4 class="h6">Opening supplier balances (central warehouse)</h4>
-          <p class="small text-muted">Enter unpaid supplier balances with a supplier ID and reference. These create central payables, not new stock. Additional non-stock supplier bills can also be entered after activation.</p>
+          <p class="small text-muted">Select suppliers from the shared Suppliers tab and enter each unpaid reference and balance. These create central payables, not new stock. Add or correct supplier records in Suppliers first. Additional non-stock supplier bills can also be entered after activation.</p>
           <div id="accounting-opening-payables" class="accounting-lines"></div>
           <button id="accounting-add-opening-payable" type="button" class="btn btn-outline-secondary mb-3">Add opening supplier balance</button>
           <div id="accounting-opening-equity" class="alert alert-light border" role="status" aria-live="polite"></div>

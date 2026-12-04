@@ -226,35 +226,16 @@
     {branch_id: null, name: "Central warehouse / head office"}
   ] : [];
 
-  // Bounded, explicit lookup. Supplier IDs remain enterable for off-page results.
+  // Use the same bounded shared-supplier lookup as Purchase Orders. The visible
+  // choice is the supplier record while its real ID remains the submitted value.
   function supplierFields(parent, prefix = "supplier") {
-    const box = node("div", null, "col-12 border rounded p-3");
-    const row = node("div", null, "row g-3");
-    const supplierId = field(row, `${prefix}_id`, "Supplier ID", "number");
-    const search = field(row, `${prefix}_search`, "Find supplier by name", "search", "", null, false);
-    const select = field(row, `${prefix}_choice`, "Matching suppliers", "text", "", [], false);
-    const status = node("p", "Search returns up to 30 suppliers. Refine the name to find others.", "small text-muted mt-2 mb-0");
-    status.setAttribute("role", "status");
-    let sequence = 0;
-    const lookup = button("Find suppliers", async () => {
-      const t = token(), seq = ++sequence, term = search.value.trim();
-      lookup.disabled = true; status.textContent = "Finding suppliers…";
-      try {
-        const data = await request(`/api/suppliers?${query({view: "lookup", limit: 30, q: term})}`);
-        if (!current(t) || seq !== sequence || !box.isConnected || search.value.trim() !== term) return;
-        if (!Array.isArray(data)) throw new Error("Supplier lookup must return an array.");
-        options(select, data.slice(0, 30).map(item => [item.id, `${item.name} (#${item.id})`]), "Choose a supplier to fill the ID");
-        status.textContent = `${Math.min(data.length, 30)} matches. Supplier ID can also be entered directly.`;
-        status.setAttribute("role", "status");
-      } catch (failure) {
-        if (current(t) && seq === sequence && box.isConnected) { status.textContent = failure.message; status.setAttribute("role", "alert"); }
-      } finally { if (seq === sequence) lookup.disabled = false; }
-    });
-    lookup.classList.add("mt-3");
-    search.addEventListener("input", () => { sequence++; lookup.disabled = false; options(select, [], "Search again"); });
-    search.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); lookup.click(); } });
-    select.addEventListener("change", () => { if (select.value) { supplierId.value = select.value; supplierId.dispatchEvent(new Event("input", {bubbles: true})); } });
-    box.append(row, lookup, status); parent.append(box); return supplierId;
+    const supplier = field(parent, `${prefix}_id`, "Supplier", "text", "", []);
+    if (typeof makeRemoteInventorySelect !== "function") {
+      supplier.disabled = true;
+      throw new Error("The shared supplier selector is unavailable. Reload the dashboard before adding a supplier balance.");
+    }
+    makeRemoteInventorySelect(supplier, "/api/suppliers?view=lookup", "Supplier");
+    return supplier;
   }
 
   function removableLine(container, title) {
@@ -269,13 +250,19 @@
     field(row, "location", "Location", "text", openingLocations()[0]?.branch_id || "",
       openingLocations().map(item => [item.branch_id, item.name]));
     field(row, "account", "Account", "text", "", accountOptions(false, true));
-    field(row, "debit", "Debit", "money", "0.00"); field(row, "credit", "Credit", "money", "0.00");
+    const debit = field(row, "debit", "Debit", "money", "", null, false);
+    const credit = field(row, "credit", "Credit", "money", "", null, false);
+    debit.placeholder = "Example: 100000.00";
+    credit.placeholder = "Example: 25000.00";
     fields.dataset.openingLine = "true"; updateEquity();
   }
   function addOpeningPayable() {
     const {fields, row} = removableLine(el("opening-payables"), "Supplier balance");
     supplierFields(row);
-    field(row, "reference", "Reference"); field(row, "amount", "Amount owed", "money");
+    const reference = field(row, "reference", "Reference");
+    const amount = field(row, "amount", "Amount owed", "money");
+    reference.placeholder = "Example: INV-2026-001";
+    amount.placeholder = "Example: 50000.00";
     field(row, "due_date", "Due date", "date", "", null, false);
     fields.dataset.openingPayable = "true"; updateEquity();
   }
@@ -284,7 +271,7 @@
     return [...el("opening-lines").children].map(row => {
       const loc = openingLocations().find(item => String(item.branch_id) === value(row, "location"));
       if (!loc) throw new Error("Select a valid location for each opening balance.");
-      const debit = money(value(row, "debit")), credit = money(value(row, "credit"));
+      const debit = money(value(row, "debit") || "0"), credit = money(value(row, "credit") || "0");
       if ((debit !== "0.00") === (credit !== "0.00")) throw new Error("Each opening row needs either a debit or a credit, not both.");
       return {branch_id: loc.branch_id == null ? null : id(loc.branch_id, "Branch"),
         account_code: value(row, "account"), debit, credit};
