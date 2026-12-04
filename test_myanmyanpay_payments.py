@@ -572,10 +572,13 @@ class MyanMyanPayPaymentTests(unittest.TestCase):
             entity_type='PaymentIntent', entity_id=payment['id'], action='complete').one()
         self.assertEqual((recovery_log.actor_user_id, recovery_log.actor_role),
                          (manager.id, 'manager'))
+        recovery_path = '/api/accounting/payment-blockers/' + payment['id'] + '/complete'
         sale_log = AuditLog.query.filter_by(
-            entity_type='Sale', entity_id=str(sale.id), action='create').one()
+            entity_type='Sale', entity_id=str(sale.id), action='create',
+            request_path=recovery_path).one()
         stock_logs = AuditLog.query.filter_by(
-            entity_type='Product', entity_id=str(self.product.id), action='update').all()
+            entity_type='Product', entity_id=str(self.product.id), action='update',
+            request_path=recovery_path).all()
         self.assertEqual((sale_log.actor_user_id, sale_log.actor_role),
                          (manager.id, 'manager'))
         self.assertTrue(stock_logs)
