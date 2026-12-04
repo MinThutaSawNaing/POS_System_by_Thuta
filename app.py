@@ -7224,9 +7224,13 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             if price < 0:
                 return jsonify({'success': False, 'message': 'Price cannot be negative'}), 400
 
-            # Server-side promotion validation: a price below the product's normal
-            # price is only accepted when it matches a currently-active promotion
-            # (within 0.01 tolerance). Normal-price sales are always accepted.
+            # Server-side promotion validation: a new checkout price below the
+            # product's normal price is only accepted when it matches a currently
+            # active promotion. A verified payment is different: its immutable
+            # checkout was validated before the provider order was created, and
+            # completion below still requires the captured amount to exactly match
+            # that saved checkout. Honor that frozen price so a later promotion
+            # expiry or catalogue price edit cannot strand already-captured money.
             normal_price = to_decimal(product.price or 0)
             if context.get('offline'):
                 if ('tax_rate' not in item or to_decimal(item['tax_rate']) != to_decimal(product.tax_rate or 0)):
@@ -7236,7 +7240,7 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
                         price == promo_price for promo_price in active_promotion_prices(product)):
                     return jsonify(success=False, code='checkout_conflict',
                                    message='Price changed since offline checkout. Manager review required.'), 409
-            if price < normal_price:
+            if price < normal_price and verified_payment_id is None:
                 promo_prices = active_promotion_prices(product)
                 if not any(abs(price - promo_price) <= Decimal('0.01') for promo_price in promo_prices):
                     return jsonify({'success': False, 'message': 'Invalid price or expired promotion'}), 400

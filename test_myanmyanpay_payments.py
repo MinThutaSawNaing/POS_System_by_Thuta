@@ -5,9 +5,10 @@ import json
 import os
 import unittest
 import uuid
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
-from app import (app, db, AuditLog, Branch, Product, Sale, SaleItem, User,
+from app import (app, db, AuditLog, Branch, Product, Promotion, Sale, SaleItem, User,
                  PaymentIntent, PaymentWebhookEvent)
 
 
@@ -47,6 +48,7 @@ class MyanMyanPayPaymentTests(unittest.TestCase):
         ids = [r.sale_id for r in SaleItem.query.filter_by(product_id=self.product.id)]
         SaleItem.query.filter(SaleItem.sale_id.in_(ids or [0])).delete(synchronize_session=False)
         Sale.query.filter(Sale.id.in_(ids or [0])).delete(synchronize_session=False)
+        Promotion.query.filter_by(product_id=self.product.id).delete(synchronize_session=False)
         db.session.delete(self.product)
         db.session.commit()
         self.create_mock.stop()
@@ -544,6 +546,40 @@ class MyanMyanPayPaymentTests(unittest.TestCase):
         self.assertEqual(intent.status, 'SUCCESS')
         self.assertIsNone(intent.sale_transaction_id)
         self.assertTrue(self.client.get(ROOT + '/intents').get_json()['payments'])
+
+    def test_captured_promotional_price_survives_expiry_and_catalogue_price_change(self):
+        now = datetime.now().replace(microsecond=0)
+        promotion = Promotion(product_id=self.product.id, discount_type='percent',
+                              discount_value=20, start_date=now - timedelta(days=1),
+                              end_date=now + timedelta(days=1))
+        db.session.add(promotion)
+        db.session.commit()
+        payment = self.begin(self.checkout(items=[{
+            'product_id': self.product.id, 'price': 800, 'quantity': 1,
+        }]))
+        self.assertEqual(payment['amount'], '840.00')
+        self.assertEqual(self.event(payment).status_code, 200)
+
+        promotion.end_date = now - timedelta(seconds=1)
+        self.product.price = 1200
+        db.session.commit()
+        unpaid = self.checkout(
+            items=[{'product_id': self.product.id, 'price': 800, 'quantity': 1}],
+            payment_method='cash', transaction_id=str(uuid.uuid4()))
+        unpaid['cash_received'] = 840
+        rejected = self.client.post('/api/sales', json=unpaid)
+        self.assertEqual(rejected.status_code, 400, rejected.get_json())
+        self.assertEqual(rejected.get_json()['message'], 'Invalid price or expired promotion')
+
+        completed = self.client.post(
+            '/api/accounting/payment-blockers/' + payment['id'] + '/complete', json={})
+        self.assertEqual(completed.status_code, 201, completed.get_json())
+        db.session.expire_all()
+        sale = Sale.query.filter_by(transaction_id=payment['transaction_id']).one()
+        line = SaleItem.query.filter_by(sale_id=sale.id, product_id=self.product.id).one()
+        intent = db.session.get(PaymentIntent, payment['id'])
+        self.assertEqual((line.price, sale.total), (800, 840))
+        self.assertEqual(intent.sale_transaction_id, payment['transaction_id'])
 
     def test_accounting_manager_can_complete_another_cashiers_captured_payment(self):
         payment = self.begin()
