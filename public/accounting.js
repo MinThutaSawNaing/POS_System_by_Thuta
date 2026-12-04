@@ -114,7 +114,7 @@
         const failure = new Error(data?.message || data?.error || `Request failed (HTTP ${response.status}).`);
         // A timeout, transport failure, server failure or unreadable success can
         // follow a committed transaction. Never mint a replacement key for it.
-        failure.definite = response.status >= 400 && response.status < 500 && ![408, 409, 425, 429].includes(response.status);
+        failure.definite = data?.retryable !== true && response.status >= 400 && response.status < 500 && ![408, 425, 429].includes(response.status);
         throw failure;
       }
       if (!data || response.redirected) throw new Error("The server did not return accounting JSON. Check your sign-in and connection.");

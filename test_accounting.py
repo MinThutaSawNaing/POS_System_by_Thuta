@@ -256,6 +256,7 @@ class AccountingTests(unittest.TestCase):
             response = client.post('/api/accounting/setup', json={
                 'confirm': True, 'stock_costs_reviewed': True, 'opening_balances': [], 'payables': []})
             self.assertEqual(response.status_code, 409)
+            self.assertIs(response.get_json()['retryable'], False)
             self.assertIsNone(service.config())
             db.session.remove()
 

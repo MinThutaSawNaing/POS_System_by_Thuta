@@ -48,9 +48,9 @@ MAX_MINOR = 99_999_999_999_999
 
 
 class AccountingError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, retryable=False):
         super().__init__(message)
-        self.message, self.status = message, status
+        self.message, self.status, self.retryable = message, status, retryable
 
 
 def parse_money(value, allow_negative=False):
@@ -640,7 +640,9 @@ def _register_routes(service):
                     raise AccountingError('Duplicate reference or conflicting accounting record', 409) from None
                 except OperationalError:
                     db.session.rollback()
-                    raise AccountingError('Accounting database is busy or unavailable; retry the same key', 409) from None
+                    raise AccountingError(
+                        'Accounting database is busy or unavailable; retry the same key',
+                        409, retryable=True) from None
                 except Exception:
                     db.session.rollback()
                     raise
@@ -1201,7 +1203,7 @@ def register_accounting(app, db, ns):
     @app.errorhandler(AccountingError)
     def accounting_error(error):
         db.session.rollback()
-        response = jsonify(success=False, message=error.message)
+        response = jsonify(success=False, message=error.message, retryable=error.retryable)
         response.headers['Cache-Control'] = 'no-store'
         return response, error.status
 

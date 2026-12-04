@@ -24,19 +24,20 @@ def _function(source, name):
     raise AssertionError(f'Unclosed function: {name}')
 
 
-def test_accounting_conflicts_retain_the_operation_key():
+def test_accounting_retries_only_explicitly_retryable_conflicts():
     source = _function(SOURCE.read_text(encoding='utf-8'), 'request')
     script = f"""
 const API = '';
 let status = 409;
+let retryable = false;
 function online() {{ return true; }}
 function usable() {{ return true; }}
 globalThis.fetch = async () => ({{ok: false, status, redirected: false,
-  json: async () => ({{success: false, message: 'Busy'}})}});
+  json: async () => ({{success: false, message: 'Busy', retryable}})}});
 {source}
 (async () => {{
   const result = [];
-  for (status of [409, 400, 503]) {{
+  for ([status, retryable] of [[409, false], [409, true], [400, false], [503, false]]) {{
     try {{ await request('/setup', {{}}); result.push(null); }}
     catch (error) {{ result.push(error.definite); }}
   }}
@@ -45,7 +46,7 @@ globalThis.fetch = async () => ({{ok: false, status, redirected: false,
 """
     result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [False, True, False]
+    assert json.loads(result.stdout) == [True, False, True, False]
 
 
 def test_uncertain_setup_remains_retryable_without_opening_preview():
