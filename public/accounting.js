@@ -8,7 +8,7 @@
   const tabs = [...root.querySelectorAll("[data-accounting-tab]")];
   const state = {identity: null, epoch: 0, load: 0, list: 0, detail: 0, status: null,
     opening: null, tab: "statements", page: 1, live: false, loading: false, pending: false,
-    editor: null, setup: null, items: [], serial: 0};
+    editor: null, setup: null, items: [], serial: 0, paymentBlockers: [], resolvingPayments: false};
   const identity = () => typeof inventoryIdentity === "function" ? inventoryIdentity() : null;
   const allowed = () => typeof hasCapability === "function" && hasCapability("section.accounting") && hasCapability("admin");
   const online = () => navigator.onLine !== false &&
@@ -193,14 +193,15 @@
     root.querySelectorAll("a[data-accounting-export]").forEach(link => link.remove());
   }
   function syncControls() {
-    const blocked = state.pending || state.loading || !online() || !usable();
+    const blocked = state.pending || state.loading || state.resolvingPayments || !online() || !usable();
     tabs.forEach(tab => { tab.disabled = blocked || Boolean(state.editor?.uncertain); });
     el("location").disabled = blocked || Boolean(state.editor);
     el("refresh").disabled = state.pending || state.loading || Boolean(state.editor?.uncertain || state.setup?.uncertain);
     el("filter-form").querySelectorAll("input,select,button").forEach(input => { input.disabled = blocked; });
     el("toolbar").querySelectorAll("button").forEach(input => { input.disabled = blocked || !state.live; });
     el("setup-fields").disabled = blocked || !state.opening || Boolean(state.setup?.uncertain);
-    el("activate").disabled = blocked || (!state.opening && !state.setup?.uncertain);
+    el("activate").disabled = blocked || state.paymentBlockers.length > 0 || (!state.opening && !state.setup?.uncertain);
+    el("complete-all-payments").disabled = blocked || !state.paymentBlockers.length;
     if (state.editor) {
       state.editor.fields.disabled = blocked || !state.live || state.editor.uncertain;
       state.editor.submit.disabled = blocked || !state.live;
@@ -313,6 +314,64 @@
       warnings.append(list);
     }
     warnings.hidden = !warnings.childNodes.length; updateEquity();
+  }
+
+  function renderPaymentBlockers(data) {
+    const section = el("payment-blockers"), list = el("payment-blockers-list");
+    state.paymentBlockers = Array.isArray(data?.payments) ? data.payments : [];
+    list.replaceChildren();
+    state.paymentBlockers.forEach(payment => {
+      const row = node("div", null, "list-group-item bg-transparent");
+      const layout = node("div", null, "d-flex flex-wrap justify-content-between align-items-center gap-3");
+      const details = node("div");
+      details.append(node("strong", `${displayMoney(payment.amount)} ${payment.currency}`));
+      details.append(node("div", `${payment.branch} · ${payment.cashier}`, "small"));
+      details.append(node("div", `Order ${payment.order_id} · ${payment.created_at || "time unavailable"}`, "small text-muted"));
+      const action = button("Complete sale", () => completePaymentBlocker(payment.id, action), "btn btn-danger btn-sm");
+      action.setAttribute("aria-label", `Complete captured payment order ${payment.order_id}`);
+      layout.append(details, action); row.append(layout); list.append(row);
+    });
+    section.hidden = !state.paymentBlockers.length;
+    message(el("payment-blockers-status"), state.paymentBlockers.length
+      ? `${state.paymentBlockers.length}${data?.truncated ? "+" : ""} captured payment${state.paymentBlockers.length === 1 ? "" : "s"} block activation.`
+      : "No captured payments are waiting for sale completion.");
+    syncControls();
+  }
+
+  async function loadPaymentBlockers() {
+    const data = await request(`${API}/payment-blockers`);
+    renderPaymentBlockers(data);
+  }
+
+  async function completePaymentBlocker(paymentId, action) {
+    if (state.resolvingPayments) return false;
+    state.resolvingPayments = true; message(el("payment-blockers-status"), "Completing the saved sale safely…"); syncControls();
+    if (action) action.textContent = "Completing…";
+    try {
+      await request(`${API}/payment-blockers/${encodeURIComponent(paymentId)}/complete`, {});
+      await loadPaymentBlockers();
+      if (!state.paymentBlockers.length) {
+        message(el("notice"), "All captured payments now have completed sales. Activation is available after the opening review refreshes.");
+        await loadAccounting();
+      }
+      return true;
+    } catch (failure) {
+      message(el("payment-blockers-status"), `${failure.message} The captured payment remains safe and unlinked; correct the shown stock, price, promotion, branch currency, or cashier-account issue, then retry here. Do not collect payment again.`);
+      return false;
+    } finally {
+      state.resolvingPayments = false;
+      if (action) action.textContent = "Complete sale";
+      syncControls();
+    }
+  }
+
+  async function completeAllPaymentBlockers() {
+    if (state.resolvingPayments || !state.paymentBlockers.length) return;
+    const ids = state.paymentBlockers.map(payment => payment.id);
+    for (const paymentId of ids) {
+      const completed = await completePaymentBlocker(paymentId);
+      if (!completed) break;
+    }
   }
 
   async function saveOperation(op, build, path, success) {
@@ -747,7 +806,9 @@
     const who = identity();
     if (who !== state.identity) {
       state.identity = who; state.epoch++; state.status = null; state.opening = null; state.editor = null; state.setup = null;
+      state.paymentBlockers = []; state.resolvingPayments = false;
       el("setup-form").reset(); el("opening-lines").replaceChildren(); el("opening-payables").replaceChildren();
+      renderPaymentBlockers({payments: []});
       el("editor").replaceChildren(); el("editor").hidden = true;
       message(el("setup-error"), ""); message(el("notice"), "");
     }
@@ -772,10 +833,13 @@
         const opening = await request(`${API}/opening`);
         if (!current(t) || seq !== state.load) return;
         state.opening = opening; renderOpening(opening);
+        await loadPaymentBlockers();
+        if (!current(t) || seq !== state.load) return;
         if (!state.setup) state.setup = {form: el("setup-form"), fields: el("setup-fields"), error: el("setup-error"), progress: el("setup-progress"),
           submit: el("activate"), submitLabel: "Activate with reviewed balances", identity: who, key: null, uncertain: false};
       } else {
         state.opening = null;
+        state.paymentBlockers = []; renderPaymentBlockers({payments: []});
         if (state.setup && !state.setup.uncertain) {
           state.setup = null;
           el("setup-form").reset();
@@ -808,6 +872,7 @@
   });
   el("add-opening").addEventListener("click", addOpeningLine);
   el("add-opening-payable").addEventListener("click", addOpeningPayable);
+  el("complete-all-payments").addEventListener("click", completeAllPaymentBlockers);
   el("setup-form").addEventListener("input", updateEquity);
   el("refresh").addEventListener("click", loadAccounting);
   el("location").addEventListener("change", () => { state.page = 1; updateScope(); loadList(); });

@@ -169,9 +169,16 @@ def build_app(*, missing_cost=False):
         line_tax = db.Column(db.Float, default=0)
 
     class PaymentIntent(db.Model):
-        id = db.Column(db.Integer, primary_key=True)
+        id = db.Column(db.String(36), primary_key=True)
+        order_id = db.Column(db.String(80), nullable=False, default='order')
+        transaction_id = db.Column(db.String(128), nullable=False, default='transaction')
+        branch_id = db.Column(db.Integer, nullable=False, default=1)
+        user_id = db.Column(db.Integer, nullable=False, default=1)
+        amount = db.Column(db.String(40), nullable=False, default='0.00')
+        currency = db.Column(db.String(3), nullable=False, default='USD')
         status = db.Column(db.String(24), nullable=False)
         sale_transaction_id = db.Column(db.String(128))
+        created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
     def manager_or_boss_required(fn):
         @wraps(fn)
@@ -259,6 +266,63 @@ class AccountingTests(unittest.TestCase):
             self.assertIs(response.get_json()['retryable'], False)
             self.assertIsNone(service.config())
             db.session.remove()
+
+    def test_payment_blockers_are_found_and_completion_uses_recovery_service(self):
+        model = self.models['PaymentIntent']
+        pending = model(id='paid-1', order_id='ORDER-1', transaction_id='SALE-1',
+                        branch_id=self.f['branch'].id, user_id=self.f['user'].id,
+                        amount='42.50', currency='USD', status='SUCCESS')
+        resolved = model(id='paid-2', order_id='ORDER-2', transaction_id='SALE-2',
+                         branch_id=self.f['branch'].id, user_id=self.f['user'].id,
+                         amount='10.00', currency='USD', status='SUCCESS', sale_transaction_id='SALE-2')
+        self.db.session.add_all([pending, resolved])
+        self.db.session.commit()
+
+        listed = self.client.get('/api/accounting/payment-blockers')
+        self.assertEqual(listed.status_code, 200, listed.get_data(as_text=True))
+        payments = listed.get_json()['payments']
+        self.assertEqual([row['id'] for row in payments], ['paid-1'])
+        self.assertEqual((payments[0]['branch'], payments[0]['cashier'], payments[0]['amount']),
+                         ('Main Shop', 'manager', '42.50'))
+
+        calls = []
+        def complete(intent, *, manager_recovery=False):
+            calls.append((intent.id, manager_recovery))
+            intent.sale_transaction_id = intent.transaction_id
+            self.db.session.commit()
+            return jsonify(success=True, transaction_id=intent.transaction_id), 201
+        self.app.extensions['payment_recovery'] = {'complete_intent': complete}
+        response = self.client.post('/api/accounting/payment-blockers/paid-1/complete', json={})
+        self.assertEqual(response.status_code, 201, response.get_data(as_text=True))
+        self.assertEqual(calls, [('paid-1', True)])
+        self.assertEqual(self.client.get('/api/accounting/payment-blockers').get_json()['payments'], [])
+
+    def test_payment_blocker_completion_replays_resolved_capture_and_rejects_unknown(self):
+        self.db.session.add(self.models['PaymentIntent'](
+            id='resolved', status='SUCCESS', sale_transaction_id='SALE-X'))
+        self.db.session.commit()
+        calls = []
+        def complete(intent, *, manager_recovery=False):
+            calls.append((intent.id, manager_recovery))
+            return jsonify(success=True, transaction_id=intent.sale_transaction_id, duplicate=True), 200
+        self.app.extensions['payment_recovery'] = {'complete_intent': complete}
+
+        replay = self.client.post('/api/accounting/payment-blockers/resolved/complete', json={})
+        self.assertEqual(replay.status_code, 200, replay.get_data(as_text=True))
+        self.assertIs(replay.get_json()['duplicate'], True)
+        self.assertEqual(calls, [('resolved', True)])
+
+        missing = self.client.post('/api/accounting/payment-blockers/missing/complete', json={})
+        self.assertEqual(missing.status_code, 404)
+        self.assertIs(missing.get_json()['retryable'], False)
+
+    def test_payment_blockers_revalidate_persisted_manager_role(self):
+        self.f['user'].role = 'cashier'
+        self.db.session.commit()
+        listed = self.client.get('/api/accounting/payment-blockers')
+        self.assertEqual(listed.status_code, 403, listed.get_data(as_text=True))
+        completed = self.client.post('/api/accounting/payment-blockers/missing/complete', json={})
+        self.assertEqual(completed.status_code, 403, completed.get_data(as_text=True))
 
     def test_large_opening_splits_into_balanced_bounded_journals(self):
         app, db, _, service, fixture = build_app()

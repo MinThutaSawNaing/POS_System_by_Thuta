@@ -7,7 +7,7 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-from app import (app, db, Branch, Product, Sale, SaleItem, User,
+from app import (app, db, AuditLog, Branch, Product, Sale, SaleItem, User,
                  PaymentIntent, PaymentWebhookEvent)
 
 
@@ -544,6 +544,50 @@ class MyanMyanPayPaymentTests(unittest.TestCase):
         self.assertEqual(intent.status, 'SUCCESS')
         self.assertIsNone(intent.sale_transaction_id)
         self.assertTrue(self.client.get(ROOT + '/intents').get_json()['payments'])
+
+    def test_accounting_manager_can_complete_another_cashiers_captured_payment(self):
+        payment = self.begin()
+        self.assertEqual(self.event(payment).status_code, 200)
+        original_user = db.session.get(User, self.user.id)
+        manager = User(username='accounting-manager', password='unused',
+                       role='manager', branch_id=self.branch.id)
+        db.session.add(manager)
+        db.session.commit()
+        with self.client.session_transaction() as current:
+            current.update(user_id=manager.id, username=manager.username,
+                           role='manager', branch_id=self.branch.id)
+
+        blockers = self.client.get('/api/accounting/payment-blockers')
+        self.assertEqual(blockers.status_code, 200, blockers.get_json())
+        self.assertEqual([row['id'] for row in blockers.get_json()['payments']], [payment['id']])
+        completed = self.client.post(
+            '/api/accounting/payment-blockers/' + payment['id'] + '/complete', json={})
+        self.assertEqual(completed.status_code, 201, completed.get_json())
+        db.session.expire_all()
+        intent = db.session.get(PaymentIntent, payment['id'])
+        sale = Sale.query.filter_by(transaction_id=payment['transaction_id']).one()
+        self.assertEqual(intent.sale_transaction_id, payment['transaction_id'])
+        self.assertEqual((sale.user_id, sale.branch_id), (original_user.id, self.branch.id))
+        recovery_log = AuditLog.query.filter_by(
+            entity_type='PaymentIntent', entity_id=payment['id'], action='complete').one()
+        self.assertEqual((recovery_log.actor_user_id, recovery_log.actor_role),
+                         (manager.id, 'manager'))
+        sale_log = AuditLog.query.filter_by(
+            entity_type='Sale', entity_id=str(sale.id), action='create').one()
+        stock_logs = AuditLog.query.filter_by(
+            entity_type='Product', entity_id=str(self.product.id), action='update').all()
+        self.assertEqual((sale_log.actor_user_id, sale_log.actor_role),
+                         (manager.id, 'manager'))
+        self.assertTrue(stock_logs)
+        self.assertTrue(all((row.actor_user_id, row.actor_role) == (manager.id, 'manager')
+                            for row in stock_logs))
+        replay = self.client.post(
+            '/api/accounting/payment-blockers/' + payment['id'] + '/complete', json={})
+        self.assertEqual(replay.status_code, 200, replay.get_json())
+        self.assertIs(replay.get_json()['duplicate'], True)
+        self.assertEqual(Sale.query.filter_by(transaction_id=payment['transaction_id']).count(), 1)
+        with self.client.session_transaction() as current:
+            self.assertEqual((current['user_id'], current['role']), (manager.id, 'manager'))
 
     def test_stale_paid_order_release_unblocks_a_stranded_current_order(self):
         # Regression: two open orders can coexist when a previously-released

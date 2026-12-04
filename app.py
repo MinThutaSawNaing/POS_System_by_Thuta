@@ -2648,7 +2648,7 @@ def _audit_request_context():
     # request.remote_addr is authoritative unless ProxyFix is deliberately
     # configured for a trusted reverse proxy. Never trust client-supplied XFF.
     ip_address = request.remote_addr
-    return {
+    context = {
         'actor_user_id': session.get('user_id'),
         'actor_username': session.get('username') or 'System',
         'actor_role': session.get('role'),
@@ -2658,6 +2658,15 @@ def _audit_request_context():
         'ip_address': (ip_address or '')[:64] or None,
         'user_agent': str(request.user_agent)[:300] or None,
     }
+    override = db.session.info.get('_audit_actor_override')
+    if override:
+        context.update(
+            actor_user_id=override.get('user_id'),
+            actor_username=override.get('username') or 'System',
+            actor_role=override.get('role'),
+            session_branch_id=override.get('branch_id'),
+        )
+    return context
 
 
 def _audit_summary(action, entity_type, label, changed_fields):
@@ -2674,7 +2683,7 @@ def _audit_summary(action, entity_type, label, changed_fields):
 
 def record_audit_event(category, action, entity_type, entity_id=None,
                        entity_label=None, changes=None, branch_id=None,
-                       summary=None):
+                       summary=None, actor=None):
     """Record a change made through SQL that bypasses normal ORM history.
 
     Callers add the event before their normal commit. It therefore shares the
@@ -2683,6 +2692,13 @@ def record_audit_event(category, action, entity_type, entity_id=None,
     context = _audit_request_context()
     if not context:
         return None
+    if actor:
+        context.update(
+            actor_user_id=actor.get('user_id'),
+            actor_username=actor.get('username') or 'System',
+            actor_role=actor.get('role'),
+            session_branch_id=actor.get('branch_id'),
+        )
     row = AuditLog(
         actor_user_id=context['actor_user_id'],
         actor_username=context['actor_username'],
@@ -2839,6 +2855,7 @@ def _discard_rolled_back_audit_changes(db_session):
     """A reused scoped session must not carry failed events into its next commit."""
     db_session.info.pop('_audit_pending', None)
     db_session.info.pop('_audit_collecting', None)
+    db_session.info.pop('_audit_actor_override', None)
 
 def serialize_delivery(delivery):
     payment_status = normalize_delivery_payment_status(getattr(delivery, 'payment_status', None))
@@ -7096,7 +7113,8 @@ def _checkout_replay(data, branch_id):
     return None
 
 
-def _create_sale_transaction(data, quote_only=False, verified_payment_id=None):
+def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
+                             recovery_audit=None):
     """Run a single sale transaction. Raises OperationalError on DB lock so the caller can retry."""
     try:
         # Provider quote/completion also calls this helper directly. Apply the
@@ -7112,6 +7130,11 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None):
             db.session.execute(text('BEGIN IMMEDIATE'))
             # Validation/replay early returns are released by request teardown;
             # payment completion also explicitly rolls back after this call.
+        if recovery_audit:
+            # SQLite's BEGIN IMMEDIATE transition above deliberately rolls back
+            # the prior read transaction. Install the persisted manager actor
+            # only after that boundary so every business write is audited to it.
+            db.session.info['_audit_actor_override'] = recovery_audit['actor']
         branch_id = get_current_branch_id()
         context = data.get('checkout_context') or {}
         if context and (str(context['branch_id']) != str(branch_id)
@@ -7515,6 +7538,20 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None):
                 summary=f"Checkout {client_txn_id} accepted ({'offline upload' if context.get('offline') else 'online'}).",
                 changes={'device_id': {'before': None, 'after': context.get('device_id')},
                          'occurred_at': {'before': None, 'after': context.get('occurred_at')}},
+            )
+        if recovery_audit:
+            record_audit_event(
+                category='Sales', action='complete', entity_type='PaymentIntent',
+                entity_id=recovery_audit['payment_id'], branch_id=branch_id,
+                summary=(f"Manager completed captured payment {recovery_audit['order_id']} "
+                         f"as sale {sale.transaction_id}."),
+                changes={
+                    'original_cashier_id': {
+                        'before': None, 'after': recovery_audit['cashier_id']},
+                    'sale_transaction_id': {
+                        'before': None, 'after': sale.transaction_id},
+                },
+                actor=recovery_audit['actor'],
             )
         db.accounting.post_sale(sale)
         db.session.commit()

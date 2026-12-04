@@ -478,12 +478,13 @@ def register_payment_routes(app, db, pos):
     def mmpay_cancel(payment_id):
         return sync_provider(payment_id, cancel=True)
 
-    @app.route('/api/payments/myanmyanpay/intents/<payment_id>/complete', methods=['POST'])
-    def mmpay_complete(payment_id):
-        denied = access(True)
-        if denied:
-            return denied
-        intent = owned(payment_id)
+    def complete_intent(intent, *, manager_recovery=False):
+        """Complete one verified capture through the normal atomic sale path.
+
+        Accounting managers may recover a capture belonging to another register,
+        but the sale must retain its original cashier and branch attribution. The
+        authenticated manager session is restored before this helper returns.
+        """
         if not intent:
             return jsonify(success=False, message='Payment not found'), 404
         if intent.sale_transaction_id:
@@ -493,19 +494,56 @@ def register_payment_routes(app, db, pos):
                 return pos['_sale_replay_response'](sale)
         if intent.status != 'SUCCESS':
             return jsonify(success=False, message='Payment has not been verified as successful.'), 409
-        if intent.currency != pos['get_currency_code']():
-            return jsonify(success=False, message='Branch currency changed. Payment needs reconciliation; do not pay again.'), 409
-        result = pos['_create_sale_transaction'](json.loads(intent.checkout_json), verified_payment_id=intent.id)
-        # Validation may fail before commit (stock/price/promotion changed).
-        # The captured payment remains durable and visible for reconciliation.
-        db.session.rollback()
-        # Completing this order means any other open UNPAID order for this
-        # user+branch is abandoned. Release it so the next customer can always
-        # mint a fresh QR instead of being blocked by a stranded order. Paid
-        # (SUCCESS) orders are never released - they need reconciliation.
-        _release_unpaid_open()
-        db.session.commit()
-        return result
+        original = None
+        recovery_actor = None
+        if manager_recovery:
+            manager = db.session.get(pos['User'], session.get('user_id')) if 'User' in pos else None
+            if manager is None or manager.role not in ('manager', 'boss'):
+                return jsonify(success=False, message='Manager or boss access required'), 403
+            user = db.session.get(pos['User'], intent.user_id) if 'User' in pos else None
+            if user is None:
+                return jsonify(success=False, message='The original cashier account no longer exists. Review this captured payment manually; do not pay again.'), 409
+            original = dict(user_id=manager.id, username=manager.username,
+                            role=manager.role, branch_id=manager.branch_id)
+            recovery_actor = dict(original)
+            session.update(user_id=intent.user_id, username=getattr(user, 'username', None),
+                           role=getattr(user, 'role', 'cashier'), branch_id=intent.branch_id)
+        try:
+            if intent.currency != pos['get_currency_code']():
+                return jsonify(success=False, message='Branch currency changed. Payment needs reconciliation; do not pay again.'), 409
+            recovery_audit = None if original is None else {
+                'payment_id': intent.id,
+                'order_id': intent.order_id,
+                'cashier_id': intent.user_id,
+                'actor': recovery_actor,
+            }
+            result = pos['_create_sale_transaction'](
+                json.loads(intent.checkout_json), verified_payment_id=intent.id,
+                recovery_audit=recovery_audit)
+            # Validation may fail before commit (stock/price/promotion changed).
+            # The captured payment remains durable and visible for reconciliation.
+            db.session.rollback()
+            # Completing this order means any other open UNPAID order for this
+            # user+branch is abandoned. Release it so the next customer can always
+            # mint a fresh QR instead of being blocked by a stranded order. Paid
+            # (SUCCESS) orders are never released - they need reconciliation.
+            _release_unpaid_open()
+            db.session.commit()
+            return result
+        finally:
+            db.session.info.pop('_audit_actor_override', None)
+            if original is not None:
+                for name, value in original.items():
+                    if value is None:
+                        session.pop(name, None)
+                    else:
+                        session[name] = value
+    @app.route('/api/payments/myanmyanpay/intents/<payment_id>/complete', methods=['POST'])
+    def mmpay_complete(payment_id):
+        denied = access(True)
+        if denied:
+            return denied
+        return complete_intent(owned(payment_id))
 
     @app.route('/api/payments/myanmyanpay/intents/<payment_id>/qr')
     def mmpay_qr(payment_id):
@@ -588,4 +626,5 @@ def register_payment_routes(app, db, pos):
             db.session.rollback()
             return jsonify(received=False, code='invalid_payload', message='Invalid payment payload.'), 409
 
+    app.extensions['payment_recovery'] = {'complete_intent': complete_intent}
     return PaymentIntent, PaymentWebhookEvent

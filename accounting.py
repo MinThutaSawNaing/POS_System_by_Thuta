@@ -757,6 +757,54 @@ def _register_routes(service):
         query_fields(())
         return jsonify(s.opening_preview())
 
+    def payment_blocker_dict(intent):
+        branch = db.session.get(s.ns['Branch'], intent.branch_id)
+        user = db.session.get(s.ns['User'], intent.user_id) if 'User' in s.ns else None
+        return dict(id=intent.id, order_id=intent.order_id, transaction_id=intent.transaction_id,
+                    amount=intent.amount, currency=intent.currency,
+                    branch_id=intent.branch_id, branch=branch.name if branch else f'Branch {intent.branch_id}',
+                    user_id=intent.user_id, cashier=getattr(user, 'username', None) or f'User {intent.user_id}',
+                    created_at=intent.created_at.isoformat() if intent.created_at else None)
+
+    def payment_recovery_actor():
+        """Return the persisted actor for installation-wide activation recovery.
+
+        Accounting setup covers every location and activation is blocked by any
+        unresolved capture, so managers and bosses intentionally see all branches.
+        Never authorize this privileged recovery from mutable session role claims.
+        """
+        model = s.ns.get('User')
+        actor = db.session.get(model, session.get('user_id')) if model is not None else None
+        if actor is None or actor.role not in ('manager', 'boss'):
+            raise AccountingError('Manager or boss access required', 403)
+        return actor
+
+    @route('/payment-blockers', setup=True)
+    def payment_blockers():
+        query_fields(())
+        payment_recovery_actor()
+        model = s.ns.get('PaymentIntent')
+        rows = [] if model is None else model.query.filter(
+            model.status == 'SUCCESS', model.sale_transaction_id.is_(None)).order_by(
+            model.created_at.asc(), model.id.asc()).limit(100).all()
+        return jsonify(success=True, payments=[payment_blocker_dict(row) for row in rows],
+                       total=len(rows), truncated=len(rows) == 100)
+
+    @route('/payment-blockers/<payment_id>/complete', ('POST',), setup=True)
+    def complete_payment_blocker(payment_id):
+        data = payload(())
+        if data:
+            raise AccountingError('No values are accepted for payment completion')
+        payment_recovery_actor()
+        model = s.ns.get('PaymentIntent')
+        intent = db.session.get(model, payment_id) if model is not None else None
+        if intent is None or intent.status != 'SUCCESS':
+            raise AccountingError('Captured payment was not found or is not verified as successful', 404)
+        recovery = s.app.extensions.get('payment_recovery', {}).get('complete_intent')
+        if recovery is None:
+            raise AccountingError('Payment recovery is unavailable. Refresh after the payment service starts.', 503)
+        return recovery(intent, manager_recovery=True)
+
     @route('/setup', ('POST',), setup=True)
     def setup():
         data = payload(('confirm', 'stock_costs_reviewed', 'opening_balances', 'payables'), ('key',))

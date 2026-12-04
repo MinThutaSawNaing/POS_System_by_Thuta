@@ -32,6 +32,17 @@
       <p>Activation starts today. Review existing product catalog and warehouse batch costs first: these become the opening FIFO costs. Zero-cost stock may prevent activation until corrected in the existing inventory workflows. This screen does not change those costs.</p>
       <div id="accounting-opening-summary"></div>
       <div id="accounting-opening-warnings" class="alert alert-warning mt-3" hidden></div>
+      <section id="accounting-payment-blockers" class="alert alert-danger mt-3" aria-labelledby="accounting-payment-blockers-title" hidden>
+        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+          <div>
+            <h4 id="accounting-payment-blockers-title" class="h6 mb-1">Captured payments need sale completion</h4>
+            <p class="mb-0 small">Accounting found the affected payments automatically. Complete each saved sale here; customers must not pay again.</p>
+          </div>
+          <button id="accounting-complete-all-payments" type="button" class="btn btn-danger btn-sm">Try all safe completions</button>
+        </div>
+        <p id="accounting-payment-blockers-status" class="small mt-2 mb-0" role="status" aria-live="polite"></p>
+        <div id="accounting-payment-blockers-list" class="list-group mt-3"></div>
+      </section>
       <form id="accounting-setup-form" autocomplete="off">
         <fieldset id="accounting-setup-fields">
           <legend class="h6 mt-3">Actual opening balances</legend>

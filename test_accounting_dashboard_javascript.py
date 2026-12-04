@@ -57,7 +57,8 @@ function control(id) {{
   return controls[id] ||= {{disabled: false, querySelectorAll() {{ return []; }}}};
 }}
 const tabs = [];
-const state = {{pending: false, loading: false, setup: {{uncertain: true}}, editor: null, opening: null}};
+const state = {{pending: false, loading: false, resolvingPayments: false, paymentBlockers: [],
+  setup: {{uncertain: true}}, editor: null, opening: null}};
 function online() {{ return true; }}
 function usable() {{ return true; }}
 function el(id) {{ return control(id); }}
@@ -76,6 +77,50 @@ console.log(JSON.stringify({{uncertain, inactive}}));
         'uncertain': {'activate': False, 'fields': True, 'refresh': True},
         'inactive': {'activate': True},
     }
+
+
+def test_payment_blockers_disable_activation_and_render_direct_completion_actions():
+    source = SOURCE.read_text(encoding='utf-8')
+    functions = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'message', 'displayMoney', 'renderPaymentBlockers', 'syncControls'))
+    script = f"""
+const elements = {{}};
+function make(id) {{ return elements[id] ||= {{id, hidden: false, disabled: false, textContent: '', children: [],
+  replaceChildren(...items) {{ this.children = items; }}, append(...items) {{ this.children.push(...items); }},
+  setAttribute(name, value) {{ this[name] = value; }}, addEventListener(name, fn) {{ this[name] = fn; }},
+  querySelectorAll() {{ return []; }} }}; }}
+const document = {{createElement: tag => make(tag + Math.random())}};
+const state = {{pending: false, loading: false, resolvingPayments: false, paymentBlockers: [], opening: {{}}, setup: null, editor: null}};
+const tabs = [], root = {{querySelectorAll() {{ return []; }}}};
+function el(id) {{ return make(id); }}
+function online() {{ return true; }} function usable() {{ return true; }}
+function completePaymentBlocker() {{}}
+{functions}
+renderPaymentBlockers({{payments: [{{id: 'p1', order_id: 'ORDER-1', amount: '5000.00', currency: 'MMK',
+  branch: 'Main Shop', cashier: 'cashier-one', created_at: '2026-12-04T10:00:00'}}]}});
+const row = elements['payment-blockers-list'].children[0].children[0];
+console.log(JSON.stringify({{hidden: elements['payment-blockers'].hidden, activate: elements.activate.disabled,
+  status: elements['payment-blockers-status'].textContent, details: row.children[0].children.map(item => item.textContent),
+  action: row.children[1].textContent, label: row.children[1]['aria-label']}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    output = json.loads(result.stdout)
+    assert output['hidden'] is False
+    assert output['activate'] is True
+    assert output['status'] == '1 captured payment block activation.'
+    assert output['details'][0] == '5000.00 MMK'
+    assert 'Main Shop' in output['details'][1]
+    assert 'cashier-one' in output['details'][1]
+    assert output['action'] == 'Complete sale'
+    assert output['label'] == 'Complete captured payment order ORDER-1'
+
+
+def test_accounting_template_contains_automatic_payment_resolution_panel():
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+    assert 'id="accounting-payment-blockers"' in template
+    assert 'id="accounting-complete-all-payments"' in template
+    assert 'Try all safe completions' in template
 
 
 def test_opening_balances_use_reviewed_branches_before_activation():
