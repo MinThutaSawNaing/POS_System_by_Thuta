@@ -9,6 +9,7 @@ import uuid
 
 from flask import Flask, abort, jsonify, session
 from sqlalchemy import text
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from accounting import AccountingError, parse_money, register_accounting
 
@@ -69,6 +70,13 @@ def build_app(*, missing_cost=False):
         id = db.Column(db.Integer, primary_key=True)
         username = db.Column(db.String(80), nullable=False)
         role = db.Column(db.String(16), nullable=False)
+        password = db.Column(db.String(255), nullable=False, default=lambda: generate_password_hash('manager-password'))
+
+    class ResetAudit(db.Model):
+        id = db.Column(db.Integer, primary_key=True)
+        action = db.Column(db.String(32), nullable=False)
+        entity_id = db.Column(db.String(128))
+        details = db.Column(db.JSON, nullable=False)
 
     class Sale(db.Model):
         id = db.Column(db.Integer, primary_key=True)
@@ -191,12 +199,20 @@ def build_app(*, missing_cost=False):
     models = {model.__name__: model for model in (
         Branch, Product, Category, WarehouseInventory, Supplier, Customer, User, Sale, SaleItem,
         Debt, DebtPayment, PurchaseOrder, PurchaseOrderItem, PurchaseInvoice, GoodsReceipt,
-        ReturnExchange, ReturnExchangeItem, PaymentIntent)}
-    models.update(get_currency_code=lambda: 'USD', manager_or_boss_required=manager_or_boss_required)
+        ReturnExchange, ReturnExchangeItem, PaymentIntent, ResetAudit)}
+    def record_audit_event(category, action, entity_type, entity_id=None, changes=None, **kwargs):
+        row = ResetAudit(action=action, entity_id=str(entity_id) if entity_id is not None else None,
+                         details={'category': category, 'entity_type': entity_type,
+                                  'changes': changes or {}, **kwargs})
+        db.session.add(row)
+        return row
+    models.update(get_currency_code=lambda: 'USD', manager_or_boss_required=manager_or_boss_required,
+                  verify_password_hash=lambda stored, password: check_password_hash(stored, password),
+                  record_audit_event=record_audit_event)
     service = register_accounting(app, db, models)
     with app.app_context():
         db.create_all()
-        manager = User(username='manager', role='manager')
+        manager = User(username='manager', role='manager', password=generate_password_hash('manager-password'))
         main = Branch(name='Main Shop')
         second = Branch(name='Second Shop')
         customer = Customer(name='Credit Customer')
@@ -786,6 +802,126 @@ class AccountingTests(unittest.TestCase):
             'account_code': 'RENT', 'amount': '1.00', 'paid_from': 'CASH', 'payee': 'Payee',
             'description': 'Locked period'}, status=409)
         self.post('/period-lock', {'key': 'unlock', 'through': '2020-01-01'}, status=409)
+
+    def test_activation_balance_correction_is_audited_idempotent_and_preserves_cutover(self):
+        config = self.service.config()
+        original = (config.start_date, config.currency, config.activated_at)
+        location = self.service.location(None).id
+        payload = {'key': 'activation-cash-1', 'date': self.today.isoformat(), 'kind': 'balance',
+                   'reason': 'Reviewed till cash omitted at cutover', 'location_id': location,
+                   'account_code': 'CASH', 'debit': '12.34', 'credit': '0.00'}
+        result = self.post('/activation-corrections', payload)
+        self.assertEqual(result['kind'], 'balance')
+        self.assertEqual(result['journal']['source_type'], 'activation-correction')
+        self.assertEqual({line['account_code'] for line in result['journal']['lines']},
+                         {'CASH', 'OPENING_EQUITY'})
+        replay = self.post('/activation-corrections', payload)
+        self.assertTrue(replay['replayed'])
+        self.post('/activation-corrections', dict(payload, debit='13.00'), status=409)
+        self.assertEqual(self.service.Journal.query.filter_by(source_type='activation-correction').count(), 1)
+        self.assertEqual((config.start_date, config.currency, config.activated_at), original)
+        for account in ('INVENTORY', 'AR', 'AP', 'GRNI', 'OPENING_EQUITY'):
+            with self.subTest(account=account):
+                rejected = dict(payload, key='reject-' + account, account_code=account)
+                self.post('/activation-corrections', rejected, status=409)
+
+    def test_activation_payable_correction_is_atomic_and_uses_opening_equity(self):
+        payload = {'key': 'activation-payable-1', 'date': self.today.isoformat(), 'kind': 'payable',
+                   'reason': 'Supplier statement arrived after cutover', 'supplier_id': self.f['supplier'].id,
+                   'reference': 'MISSED-OPENING-1', 'amount': '45.67', 'due_date': '2020-01-01'}
+        result = self.post('/activation-corrections', payload)
+        self.assertEqual(result['payable']['invoice_date'], self.service.config().start_date.isoformat())
+        self.assertEqual(result['payable']['balance'], '45.67')
+        lines = {line['account_code']: (line['debit'], line['credit']) for line in result['journal']['lines']}
+        self.assertEqual(lines['OPENING_EQUITY'], ('45.67', '0.00'))
+        self.assertEqual(lines['AP'], ('0.00', '45.67'))
+        before = (self.service.Payable.query.count(), self.service.Journal.query.count())
+        duplicate = dict(payload, key='activation-payable-duplicate')
+        self.post('/activation-corrections', duplicate, status=409)
+        self.assertEqual((self.service.Payable.query.count(), self.service.Journal.query.count()), before)
+
+    def test_activation_corrections_honor_period_lock_and_status_explains_reactivation(self):
+        status = self.client.get('/api/accounting/status').get_json()
+        self.assertIs(status['reactivation_required'], False)
+        self.assertIs(status['activation_corrections_supported'], True)
+        self.assertTrue(status['activated_at'])
+        self.post('/period-lock', {'key': 'lock-before-correction', 'through': self.today.isoformat()})
+        self.post('/activation-corrections', {
+            'key': 'locked-correction', 'date': self.today.isoformat(), 'kind': 'balance',
+            'reason': 'Must fail in locked period', 'location_id': self.service.location(None).id,
+            'account_code': 'BANK', 'debit': '1.00', 'credit': '0.00'}, status=409)
+
+    def reset_payload(self, **changes):
+        payload = {'key': 'reset-1', 'username': 'manager', 'password': 'manager-password',
+                   'confirmation': 'DELETE ALL ACCOUNTING', 'reason': 'Rebuild books after reviewed migration error'}
+        payload.update(changes)
+        return payload
+
+    def test_complete_accounting_reset_is_boss_only_and_requires_exact_credentials(self):
+        status = self.client.get('/api/accounting/status').get_json()
+        self.assertIs(status['accounting_reset_allowed'], False)
+        self.post('/reset', self.reset_payload(), status=403)
+        self.f['user'].role = 'boss'
+        self.db.session.commit()
+        with self.client.session_transaction() as current:
+            current['role'] = 'boss'
+        status = self.client.get('/api/accounting/status').get_json()
+        self.assertIs(status['accounting_reset_allowed'], True)
+        for changes, expected in (({'password': 'wrong'}, 403), ({'username': 'Manager'}, 403),
+                                  ({'confirmation': 'delete all accounting'}, 400), ({'reason': ''}, 400)):
+            with self.subTest(changes=changes):
+                self.post('/reset', self.reset_payload(**changes), status=expected)
+                self.assertIsNotNone(self.service.config())
+
+    def test_complete_accounting_reset_preserves_operational_records_and_audits_digest(self):
+        self.f['user'].role = 'boss'
+        self.db.session.commit()
+        with self.client.session_transaction() as current:
+            current['role'] = 'boss'
+            current['username'] = 'stale-session-name'
+        before = {name: self.models[name].query.count() for name in (
+            'Product', 'WarehouseInventory', 'Debt', 'Supplier', 'Branch', 'User')}
+        result = self.post('/reset', self.reset_payload())
+        self.assertTrue(result['reset'])
+        self.assertIsNone(self.service.config())
+        for model in (self.service.Allocation, self.service.Layer, self.service.Line, self.service.Journal,
+                      self.service.Document, self.service.Command, self.service.Asset, self.service.Payable,
+                      self.service.Operation, self.service.Location, self.service.Config):
+            self.assertEqual(model.query.count(), 0, model.__tablename__)
+        self.assertEqual(before, {name: self.models[name].query.count() for name in before})
+        audit = self.models['ResetAudit'].query.one()
+        changes = audit.details['changes']
+        self.assertEqual(audit.action, 'reset')
+        self.assertEqual(audit.details['actor'], {
+            'user_id': self.f['user'].id, 'username': 'manager',
+            'role': 'boss', 'branch_id': None})
+        self.assertEqual(changes['reason'], self.reset_payload()['reason'])
+        self.assertRegex(changes['ledger_sha256'], r'^[0-9a-f]{64}$')
+        self.assertGreater(changes['deleted_record_counts']['accounting_journal'], 0)
+        self.assertEqual(changes['prior_activation']['currency'], 'USD')
+        replay = self.post('/reset', self.reset_payload(key='reset-2'))
+        self.assertTrue(replay['replayed'])
+        self.assertEqual(self.models['ResetAudit'].query.count(), 1)
+
+    def test_reset_audit_failure_is_atomic_and_surviving_records_can_reactivate(self):
+        self.f['user'].role = 'boss'
+        self.db.session.commit()
+        with self.client.session_transaction() as current:
+            current['role'] = 'boss'
+        original_audit = self.service.ns['record_audit_event']
+        self.service.ns['record_audit_event'] = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('audit failed'))
+        with self.assertRaises(RuntimeError):
+            self.client.post('/api/accounting/reset', json=self.reset_payload())
+        self.assertIsNotNone(self.service.config())
+        self.assertGreater(self.service.Journal.query.count(), 0)
+        self.service.ns['record_audit_event'] = original_audit
+        self.post('/reset', self.reset_payload())
+        reactivated = self.client.post('/api/accounting/setup', json={
+            'key': 'reactivate-after-reset', 'confirm': True, 'stock_costs_reviewed': True,
+            'opening_balances': [], 'payables': []})
+        self.assertEqual(reactivated.status_code, 200, reactivated.get_data(as_text=True))
+        self.assertIsNotNone(self.service.config())
+        self.assertGreater(self.service.Layer.query.count(), 0)
 
     def test_financial_tables_reject_direct_orm_and_sql_writes(self):
         layer = self.service.Layer.query.filter_by(source_key=f'opening:product:{self.f["product"].id}').one()

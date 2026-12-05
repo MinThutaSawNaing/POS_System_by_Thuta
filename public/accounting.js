@@ -202,6 +202,9 @@
     el("setup-fields").disabled = blocked || !state.opening || Boolean(state.setup?.uncertain);
     el("activate").disabled = blocked || state.paymentBlockers.length > 0 || (!state.opening && !state.setup?.uncertain);
     el("complete-all-payments").disabled = blocked || !state.paymentBlockers.length;
+    el("correct-activation-balance").disabled = blocked || !state.live || Boolean(state.editor);
+    el("add-activation-payable").disabled = blocked || !state.live || Boolean(state.editor);
+    el("reset").disabled = blocked || !state.live || Boolean(state.editor);
     if (state.editor) {
       state.editor.fields.disabled = blocked || !state.live || state.editor.uncertain;
       state.editor.submit.disabled = blocked || !state.live;
@@ -417,14 +420,14 @@
     if (state.pending || state.editor?.uncertain) return;
     state.editor = null; el("editor").replaceChildren(); el("editor").hidden = true; syncControls();
   }
-  function openEditor(title, help, path, buildFields, buildPayload, {centralOnly = false, branchOnly = false} = {}) {
+  function openEditor(title, help, path, buildFields, buildPayload, {centralOnly = false, branchOnly = false, locationRequired = true} = {}) {
     if (!acknowledgeDraft()) return;
-    try { writeLocation(branchOnly, centralOnly); } catch (failure) { error(failure.message); return; }
+    if (locationRequired) try { writeLocation(branchOnly, centralOnly); } catch (failure) { error(failure.message); return; }
     if (!state.live || !usable() || !online()) { error("Refresh live accounting data before opening a form."); return; }
     const host = el("editor"); host.replaceChildren(); host.hidden = false;
     const body = node("div", null, "card-body");
     const heading = node("h3", title, "h5"); heading.tabIndex = -1;
-    body.append(heading, node("p", `${help} Location: ${locationName(el("location").value)}. Required fields are marked *.`, "text-muted"));
+    body.append(heading, node("p", `${help}${locationRequired ? ` Location: ${locationName(el("location").value)}.` : ""} Required fields are marked *.`, "text-muted"));
     const form = node("form"); form.autocomplete = "off";
     const fields = node("fieldset"); fields.append(node("legend", title, "visually-hidden"));
     const row = node("div", null, "row g-3"); fields.append(row);
@@ -436,7 +439,8 @@
     const cancel = button("Discard form", closeEditor);
     actions.append(submit, cancel); form.append(fields, alert, progress, actions); body.append(form); host.append(body);
     const op = {form, fields, error: alert, progress, submit, cancel, identity: identity(),
-      location: writeLocation(branchOnly, centralOnly), key: null, uncertain: false, submitLabel: "Post to ledger", dirty: false};
+      location: locationRequired ? writeLocation(branchOnly, centralOnly) : null,
+      key: null, uncertain: false, submitLabel: "Post to ledger", dirty: false};
     state.editor = op;
     form.addEventListener("input", () => { op.dirty = true; });
     form.addEventListener("submit", event => {
@@ -535,6 +539,50 @@
       if (lines.length < 2 || [...sums.values()].some(sum => sum !== 0n)) throw new Error("The journal must contain at least two lines and balance separately at every location.");
       return {date: postingDate(c.date.value), memo: c.memo.value.trim(), lines};
     });
+  }
+  function correctActivationBalance() {
+    openEditor("Correct activation balance", "Post an auditable correction without changing the activation date or original opening journal. Stock, receivables, supplier AP, fixed assets and purchase accruals must be corrected in their dedicated workflows.",
+      "/activation-corrections", (row, fields) => {
+        const controls = {date: dated(row), account: field(row, "account", "Opening account", "text", "", accountOptions(false, true)),
+          debit: field(row, "debit", "Debit", "money", "", null, false), credit: field(row, "credit", "Credit", "money", "", null, false),
+          reason: field(row, "reason", "Correction reason")};
+        check(fields, "I reviewed this correction and understand that it adds a new journal instead of rewriting activation history.");
+        return controls;
+      }, (c, op) => {
+        const debit = money(c.debit.value || "0"), credit = money(c.credit.value || "0");
+        if ((debit !== "0.00") === (credit !== "0.00")) throw new Error("Enter exactly one nonzero debit or credit.");
+        return {kind: "balance", date: postingDate(c.date.value), location_id: op.location,
+          account_code: c.account.value, debit, credit, reason: c.reason.value.trim()};
+      });
+  }
+  function addActivationPayable() {
+    openEditor("Add missed activation supplier balance", "Central warehouse only. This records a supplier balance omitted from activation against opening equity. Do not use it for a stock invoice already recorded in Purchases.",
+      "/activation-corrections", (row, fields) => {
+        const controls = {date: dated(row), supplier: supplierFields(row), reference: field(row, "reference", "Supplier reference"),
+          amount: field(row, "amount", "Amount owed", "money"), due: field(row, "due", "Due date", "date", "", null, false),
+          reason: field(row, "reason", "Correction reason")};
+        check(fields, "I verified that this supplier balance was omitted from activation and is not already recorded elsewhere.");
+        return controls;
+      }, c => ({kind: "payable", date: postingDate(c.date.value), supplier_id: id(c.supplier.value, "Supplier"),
+        reference: c.reference.value.trim(), amount: money(c.amount.value, true),
+        ...(c.due.value ? {due_date: date(c.due.value)} : {}), reason: c.reason.value.trim()}), {centralOnly: true});
+  }
+  function resetAccounting() {
+    openEditor("Erase all accounting data", "This is irreversible. Operational POS records remain, but every accounting-owned record and activation setting will be deleted. A system audit record and cryptographic ledger fingerprint will remain.",
+      "/reset", (row, fields) => {
+        const controls = {username: field(row, "username", "Your exact username"),
+          password: field(row, "password", "Your current POS password", "password"),
+          confirmation: field(row, "confirmation", "Type DELETE ALL ACCOUNTING"),
+          reason: field(row, "reason", "Reason for permanent reset")};
+        controls.password.autocomplete = "current-password"; controls.password.maxLength = 1024;
+        check(fields, "I understand that accounting history will be permanently erased and cannot be restored from the retained audit fingerprint.");
+        check(fields, "I verified that required financial exports or backups have already been created.");
+        return controls;
+      }, c => {
+        if (c.confirmation.value !== "DELETE ALL ACCOUNTING") throw new Error("Type DELETE ALL ACCOUNTING exactly.");
+        return {username: c.username.value.trim(), password: c.password.value,
+          confirmation: c.confirmation.value, reason: c.reason.value.trim()};
+      }, {locationRequired: false});
   }
   function reverseJournal(item) {
     openEditor("Reverse journal", `Journal #${item.id}: ${item.memo || item.source_type}. This creates an equal and opposite journal; it does not delete the original. Only manual and expense journals are reversible here.`,
@@ -824,8 +872,9 @@
       if (!current(t) || seq !== state.load) return;
       if (!Array.isArray(status.locations) || !Array.isArray(status.accounts)) throw new Error("Accounting status must contain locations and accounts.");
       const first = !state.status; state.status = status;
-      el("book-status").textContent = status.configured ? `${status.currency} · Active since ${status.start_date} · ${status.locked_through ? `Locked through ${status.locked_through}` : "No locked period"}` : "Accounting is not activated.";
+      el("book-status").textContent = status.configured ? `${status.currency} · Active since ${status.start_date} · ${status.locked_through ? `Locked through ${status.locked_through}` : "No locked period"} · Reactivation is not required; use activation corrections for omissions.` : "Accounting is not activated.";
       el("setup").hidden = Boolean(status.configured); el("workspace").hidden = !status.configured;
+      el("reset-panel").hidden = !status.accounting_reset_allowed;
       const oldLocation = el("location").value;
       options(el("location"), locationOptions(), "All locations (reports only)");
       if (locations().some(item => String(item.id) === oldLocation)) el("location").value = oldLocation;
@@ -872,6 +921,9 @@
   });
   el("add-opening").addEventListener("click", addOpeningLine);
   el("add-opening-payable").addEventListener("click", addOpeningPayable);
+  el("correct-activation-balance").addEventListener("click", correctActivationBalance);
+  el("add-activation-payable").addEventListener("click", addActivationPayable);
+  el("reset").addEventListener("click", resetAccounting);
   el("complete-all-payments").addEventListener("click", completeAllPaymentBlockers);
   el("setup-form").addEventListener("input", updateEquity);
   el("refresh").addEventListener("click", loadAccounting);

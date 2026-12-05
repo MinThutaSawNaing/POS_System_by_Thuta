@@ -2442,6 +2442,7 @@ AUDIT_CATEGORY_BY_ENTITY = {
     'DeliveryProfile': 'Deliveries', 'DeliveryProof': 'Deliveries',
     'Promotion': 'Promotions',
     'User': 'Users', 'Branch': 'Settings', 'AppSetting': 'Settings',
+    'AccountingLedger': 'Accounting',
     'MemoryRegistry': 'AI Assistant', 'MemoryAudit': 'AI Assistant',
 }
 AUDIT_SENSITIVE_FIELDS = {

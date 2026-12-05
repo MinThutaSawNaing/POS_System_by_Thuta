@@ -346,3 +346,42 @@ def test_opening_balance_fields_show_examples_without_default_amounts():
     assert 'money(value(row, "debit") || "0")' in reader
     assert 'money(value(row, "credit") || "0")' in reader
     assert 'placeholders show examples only' in template
+
+
+def test_active_accounting_offers_audited_activation_corrections_not_destructive_reactivation():
+    source = SOURCE.read_text(encoding='utf-8')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+    balance = _function(source, 'correctActivationBalance')
+    payable = _function(source, 'addActivationPayable')
+
+    assert 'Accounting stays active after activation; it does not need to be reactivated.' in template
+    assert 'never rewrite or duplicate the original activation' in template
+    assert 'id="accounting-correct-activation-balance"' in template
+    assert 'id="accounting-add-activation-payable"' in template
+    assert '"/activation-corrections"' in balance
+    assert 'kind: "balance"' in balance
+    assert 'accountOptions(false, true)' in balance
+    assert 'kind: "payable"' in payable
+    assert 'centralOnly: true' in payable
+    assert 'Reactivation is not required; use activation corrections for omissions.' in source
+
+
+def test_boss_only_accounting_reset_requires_password_exact_phrase_and_external_audit_warning():
+    source = SOURCE.read_text(encoding='utf-8')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+    reset = _function(source, 'resetAccounting')
+    editor = _function(source, 'openEditor')
+
+    assert 'id="accounting-reset-panel"' in template
+    assert 'id="accounting-reset"' in template
+    assert 'Only a boss can continue.' in template
+    assert 'append-only system audit log retains' in template
+    assert 'Sales, products, physical stock, debts, purchases, returns, payments, users and branches are not deleted.' in template
+    assert '"/reset"' in reset
+    assert '"Your current POS password", "password"' in reset
+    assert 'current-password' in reset
+    assert 'DELETE ALL ACCOUNTING' in reset
+    assert reset.count('check(fields,') == 2
+    assert 'locationRequired: false' in reset
+    assert 'locationRequired = true' in editor
+    assert 'el("reset-panel").hidden = !status.accounting_reset_allowed' in source

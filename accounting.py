@@ -8,11 +8,12 @@ from datetime import date as Date, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
 import hashlib
+import hmac
 import json
 import re
 
 from flask import Blueprint, current_app, has_app_context, has_request_context, jsonify, request, session
-from sqlalchemy import event, func, inspect, text
+from sqlalchemy import event, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, attributes, selectinload
 
@@ -745,9 +746,14 @@ def _register_routes(service):
     def status():
         query_fields(())
         config = s.config()
+        actor = db.session.get(s.ns['User'], session.get('user_id')) if 'User' in s.ns else None
         return jsonify(configured=config is not None, currency=config.currency if config else s.ns['get_currency_code'](),
                        start_date=config.start_date.isoformat() if config else None,
+                       activated_at=config.activated_at.isoformat() if config else None,
                        locked_through=config.locked_through.isoformat() if config and config.locked_through else None,
+                       reactivation_required=False,
+                       activation_corrections_supported=config is not None,
+                       accounting_reset_allowed=bool(config is not None and actor is not None and actor.role == 'boss'),
                        locations=[dict(id=l.id, branch_id=l.branch_id, kind=l.kind, name=l.name)
                                   for l in s.Location.query.order_by(s.Location.id).all()],
                        accounts=list(ACCOUNTS.values()))
@@ -814,6 +820,165 @@ def _register_routes(service):
             if not isinstance(data[name], list) or len(data[name]) > 1000:
                 raise AccountingError(f'{name} must be a list of at most 1000 items')
         return command('setup', data, lambda: s.activate(data), natural_key='activation', setup=True)
+
+    @route('/activation-corrections', ('POST',))
+    def activation_correction():
+        data = payload(('key', 'date', 'kind', 'reason'),
+                       ('location_id', 'account_code', 'debit', 'credit',
+                        'supplier_id', 'reference', 'amount', 'due_date'))
+
+        def perform():
+            posting_date = s.validate_date(data['date'])
+            reason = _string(data['reason'], 'Correction reason', 600)
+            kind = data['kind']
+            if kind == 'balance':
+                expected = {'key', 'date', 'kind', 'reason', 'location_id', 'account_code', 'debit', 'credit'}
+                if set(data) != expected:
+                    raise AccountingError('Balance corrections require only location, account, debit and credit')
+                location = s.require_location(data['location_id'])
+                account = data['account_code']
+                if account not in {'CASH', 'BANK', 'TAX_PAYABLE', 'CAPITAL'}:
+                    raise AccountingError(
+                        'Activation balance corrections are limited to cash, bank, tax payable and capital. '
+                        'Correct stock, receivables, purchases and fixed assets in their source workflows.', 409)
+                debit, credit = parse_money(data['debit']), parse_money(data['credit'])
+                if bool(debit) == bool(credit):
+                    raise AccountingError('Enter exactly one nonzero debit or credit')
+                amount = debit - credit
+                journal = s.post('activation-correction:' + data['key'], 'activation-correction',
+                                 posting_date, 'Activation balance correction: ' + reason,
+                                 lines(location.id, (account, amount, reason),
+                                       ('OPENING_EQUITY', -amount, reason)))
+                return dict(kind=kind, start_date=s.config().start_date.isoformat(),
+                            journal=s.journal_dict(journal))
+            if kind == 'payable':
+                expected = {'key', 'date', 'kind', 'reason', 'supplier_id', 'reference', 'amount'}
+                if 'due_date' in data:
+                    expected.add('due_date')
+                if set(data) != expected:
+                    raise AccountingError('Payable corrections require only supplier, reference, amount and optional due date')
+                central = s.location(None)
+                supplier_id = _integer(data['supplier_id'], 'Supplier')
+                supplier = db.session.get(s.ns['Supplier'], supplier_id)
+                if supplier is None:
+                    raise AccountingError('Supplier not found', 404)
+                reference = _string(data['reference'], 'Supplier reference', 120)
+                amount = positive_money(data['amount'])
+                due = s.external_date(data['due_date']) if data.get('due_date') else None
+                payable = s.Payable(location_id=central.id, supplier_id=supplier_id,
+                                    reference=reference, invoice_date=s.config().start_date,
+                                    due_date=due, total_minor=amount, balance_minor=amount,
+                                    source_key='activation-correction-payable:' + data['key'])
+                s._add_immutable(payable)
+                db.session.flush()
+                payable_reference = f'payable:{payable.id}'
+                journal = s.post('activation-correction:' + data['key'], 'activation-correction',
+                                 posting_date, 'Missed activation supplier balance: ' + reason,
+                                 lines(central.id, ('OPENING_EQUITY', amount, payable_reference),
+                                       ('AP', -amount, payable_reference)))
+                return dict(kind=kind, start_date=s.config().start_date.isoformat(),
+                            payable=s.payable_dict(payable), journal=s.journal_dict(journal))
+            raise AccountingError('Correction kind must be balance or payable')
+
+        return command('activation-correction', data, perform)
+
+    @route('/reset', ('POST',), setup=True)
+    def reset_accounting():
+        data = payload(('key', 'username', 'password', 'confirmation', 'reason'))
+        key = _string(data['key'], 'Reset request key', 128)
+        username = _string(data['username'], 'Username', 80)
+        password = data['password']
+        confirmation = data['confirmation']
+        reason = _string(data['reason'], 'Reset reason', 600)
+        if not isinstance(password, str) or not 1 <= len(password) <= 1024:
+            raise AccountingError('Current account password is required')
+        if confirmation != 'DELETE ALL ACCOUNTING':
+            raise AccountingError('Type DELETE ALL ACCOUNTING exactly to confirm the reset')
+
+        s.write_lock()
+        actor = db.session.get(s.ns['User'], session.get('user_id'))
+        if actor is None or actor.role != 'boss':
+            raise AccountingError('Only a boss account can reset all accounting data', 403)
+        if not hmac.compare_digest(str(actor.username), username):
+            raise AccountingError('The confirmation username does not match the signed-in account', 403)
+        verifier = s.ns.get('verify_password_hash')
+        if verifier is None or not verifier(getattr(actor, 'password', None), password):
+            raise AccountingError('Current account password is incorrect', 403)
+        config = s.config()
+        if config is None:
+            db.session.rollback()
+            return jsonify(success=True, configured=False, reset=True, replayed=True,
+                           message='Accounting is already unconfigured. No additional data was deleted.')
+
+        models = (s.Allocation, s.Layer, s.Line, s.Journal, s.Document, s.Command,
+                  s.Asset, s.Payable, s.Operation, s.Location, s.Config)
+        counts = {model.__tablename__: db.session.query(func.count()).select_from(model).scalar()
+                  for model in models}
+        totals = {
+            'journal_debits': money(int(db.session.query(func.coalesce(func.sum(s.Line.amount_minor), 0)).filter(
+                s.Line.amount_minor > 0).scalar() or 0)),
+            'journal_credits': money(int(-db.session.query(func.coalesce(func.sum(s.Line.amount_minor), 0)).filter(
+                s.Line.amount_minor < 0).scalar() or 0)),
+            'document_total': money(int(db.session.query(func.coalesce(func.sum(s.Document.total_minor), 0)).scalar() or 0)),
+            'payable_total': money(int(db.session.query(func.coalesce(func.sum(s.Payable.total_minor), 0)).scalar() or 0)),
+            'payable_balance': money(int(db.session.query(func.coalesce(func.sum(s.Payable.balance_minor), 0)).scalar() or 0)),
+            'fifo_remaining_value': money(int(db.session.query(func.coalesce(func.sum(s.Layer.remaining_minor), 0)).scalar() or 0)),
+            'fifo_remaining_quantity': int(db.session.query(func.coalesce(func.sum(s.Layer.remaining), 0)).scalar() or 0),
+        }
+        digest = hashlib.sha256()
+        for model in models:
+            table = model.__table__
+            digest.update((table.name + '\n').encode())
+            statement = select(*table.columns)
+            primary_key = list(table.primary_key.columns)
+            if primary_key:
+                statement = statement.order_by(*primary_key)
+            for row in db.session.execute(statement).yield_per(500):
+                values = []
+                for value in row:
+                    if isinstance(value, (Date, datetime)):
+                        value = value.isoformat()
+                    elif isinstance(value, bytes):
+                        value = value.hex()
+                    values.append(value)
+                digest.update(json.dumps(values, sort_keys=True, default=str,
+                                         separators=(',', ':')).encode())
+                digest.update(b'\n')
+
+        audit = s.ns.get('record_audit_event')
+        if audit is None:
+            raise AccountingError('System audit logging is unavailable; accounting was not reset', 503)
+        audit('Accounting', 'reset', 'AccountingLedger', entity_id=key,
+              entity_label='Complete accounting ledger',
+              summary=f'Boss {actor.username} reset all accounting configuration and ledger data.',
+              actor={'user_id': actor.id, 'username': actor.username,
+                     'role': actor.role, 'branch_id': getattr(actor, 'branch_id', None)},
+              changes={
+                  'reason': reason,
+                  'prior_activation': {
+                      'currency': config.currency,
+                      'start_date': config.start_date.isoformat(),
+                      'activated_at': config.activated_at.isoformat(),
+                      'locked_through': config.locked_through.isoformat() if config.locked_through else None,
+                  },
+                  'deleted_record_counts': counts,
+                  'deleted_totals': totals,
+                  'ledger_sha256': digest.hexdigest(),
+                  'reset_request_key': key,
+              })
+
+        db.session.info['_accounting_setup'] = True
+        options = {'_accounting_guard_token': s._mutation_token}
+        connection = db.session.connection()
+        for model in (s.Allocation, s.Layer, s.Line):
+            connection.execute(model.__table__.delete().execution_options(**options))
+        connection.execute(s.Journal.__table__.delete().execution_options(**options))
+        for model in (s.Document, s.Command, s.Asset, s.Payable, s.Operation,
+                      s.Location, s.Config):
+            connection.execute(model.__table__.delete().execution_options(**options))
+        db.session.commit()
+        return jsonify(success=True, configured=False, reset=True,
+                       message='All accounting configuration and ledger data were deleted. The audit reset record was retained.')
 
     def journals_result(expenses=False):
         query_fields(('location_id', 'page', 'per_page', 'start', 'end'))

@@ -83,6 +83,25 @@
         </div>
       </div>
     </div>
+    <div class="card border-warning mb-3">
+      <div class="card-body">
+        <h3 class="h5">Activation corrections</h3>
+        <p class="mb-2">Accounting stays active after activation; it does not need to be reactivated. The activation date, currency, opening journals, FIFO layers and source receivables remain immutable. If the opening review missed a cash, bank, tax, capital or supplier balance, post a dated correction here. Corrections add an audit trail and never rewrite or duplicate the original activation.</p>
+        <p class="small text-muted">Use Inventory, Debts, Purchases or Assets for corrections owned by those workflows. A correction in a locked period is rejected. If a correction itself is wrong, post the opposite correction rather than deleting history.</p>
+        <div class="d-flex flex-wrap gap-2">
+          <button id="accounting-correct-activation-balance" type="button" class="btn btn-outline-warning">Correct activation balance</button>
+          <button id="accounting-add-activation-payable" type="button" class="btn btn-outline-warning">Add missed supplier balance</button>
+        </div>
+      </div>
+    </div>
+    <div id="accounting-reset-panel" class="card border-danger mb-3" hidden>
+      <div class="card-body">
+        <h3 class="h5 text-danger">Danger zone: erase all accounting</h3>
+        <p>This permanently deletes every accounting configuration, journal, line, invoice snapshot, payable, asset, FIFO layer/allocation, location and accounting request receipt. Sales, products, physical stock, debts, purchases, returns, payments, users and branches are not deleted. They will be reviewed again if accounting is activated later.</p>
+        <p class="small text-muted">Only a boss can continue. The append-only system audit log retains the boss, time, reason, prior activation, deleted record counts/totals and a SHA-256 fingerprint of the erased ledger. The ledger itself cannot be recovered from that fingerprint.</p>
+        <button id="accounting-reset" type="button" class="btn btn-danger">Erase all accounting data…</button>
+      </div>
+    </div>
     <div id="accounting-tabs" class="nav nav-tabs flex-nowrap overflow-auto mb-3" role="tablist" aria-label="Accounting workspace">
       {% for key, label in [('statements', 'Statements'), ('journals', 'Journals'), ('expenses', 'Expenses'), ('assets', 'Assets'), ('receivables', 'Receivables'), ('payables', 'Payables'), ('inventory', 'Inventory'), ('invoices', 'Invoices')] %}
       <button type="button" id="accounting-tab-{{ key }}" class="nav-link{% if loop.first %} active{% endif %}" role="tab" aria-selected="{{ 'true' if loop.first else 'false' }}" aria-controls="accounting-panel" tabindex="{{ '0' if loop.first else '-1' }}" data-accounting-tab="{{ key }}">{{ label }}</button>
