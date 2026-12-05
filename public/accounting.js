@@ -29,11 +29,31 @@
     if (className) result.className = className;
     return result;
   }
-  function button(text, callback, className = "btn btn-outline-secondary") {
-    const result = node("button", text, className);
+  function button(text, callback, className = "btn btn-outline-secondary", icon = null) {
+    const result = node("button", icon ? null : text, className);
     result.type = "button";
+    if (icon) {
+      const glyph = node("i", null, `bi ${icon}`);
+      glyph.setAttribute("aria-hidden", "true");
+      result.append(glyph, node("span", text));
+    }
     result.addEventListener("click", callback);
     return result;
+  }
+  function badge(text, tone = "neutral") {
+    return node("span", text, `accounting-badge accounting-badge-${tone}`);
+  }
+  function skeleton(rows = 5) {
+    const card = node("div", null, "accounting-skeleton-card");
+    card.setAttribute("role", "status");
+    card.setAttribute("aria-label", "Loading live records");
+    const widths = ["38%", "100%", "94%", "98%", "86%", "92%"];
+    for (let i = 0; i < rows; i++) {
+      const bar = node("div", null, "accounting-skeleton-row");
+      bar.style.width = widths[i % widths.length];
+      card.append(bar);
+    }
+    return card;
   }
   function message(target, text) {
     target.textContent = text || "";
@@ -159,16 +179,24 @@
     wrap.append(input, caption); parent.append(wrap);
     return input;
   }
-  function table(title, columns, items) {
-    const wrap = node("div", null, "table-responsive");
+  function table(title, columns, items, opts = null) {
+    const compact = Boolean(opts && opts.compact);
+    const card = node("div", null, "accounting-table-card");
+    const headerBar = node("div", null, "accounting-table-header");
+    headerBar.append(
+      node("div", title, "accounting-table-title"),
+      node("span", `${items.length} ${items.length === 1 ? "row" : "rows"}`, "accounting-table-count")
+    );
+    const wrap = node("div", null, compact ? "table-responsive accounting-table-scroll-compact" : "table-responsive");
     wrap.tabIndex = 0; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", title);
     const grid = node("table", null, "table table-hover align-middle mb-0");
-    grid.append(node("caption", title, "caption-top"));
+    grid.append(node("caption", title, "visually-hidden"));
     const head = node("thead"), header = node("tr"), body = node("tbody");
     columns.forEach(([label, , numeric]) => {
       const th = node("th", label, numeric ? "accounting-money" : ""); th.scope = "col"; header.append(th);
     });
     head.append(header);
+    const fragment = document.createDocumentFragment();
     items.forEach(item => {
       const tr = node("tr");
       columns.forEach(([, render, numeric]) => {
@@ -177,13 +205,14 @@
         if (content instanceof Node) td.append(content); else td.textContent = String(content ?? "—");
         tr.append(td);
       });
-      body.append(tr);
+      fragment.append(tr);
     });
     if (!items.length) {
       const tr = node("tr"), td = node("td", "No entries for this scope and filters.", "text-muted py-4 text-center");
-      td.colSpan = columns.length; tr.append(td); body.append(tr);
+      td.colSpan = columns.length; tr.append(td); fragment.append(tr);
     }
-    grid.append(head, body); wrap.append(grid); return wrap;
+    body.append(fragment);
+    grid.append(head, body); wrap.append(grid); card.append(headerBar, wrap); return card;
   }
   function clearResults() {
     ++state.list; ++state.detail;
@@ -426,17 +455,22 @@
     if (!state.live || !usable() || !online()) { error("Refresh live accounting data before opening a form."); return; }
     const host = el("editor"); host.replaceChildren(); host.hidden = false;
     const body = node("div", null, "card-body");
-    const heading = node("h3", title, "h5"); heading.tabIndex = -1;
-    body.append(heading, node("p", `${help}${locationRequired ? ` Location: ${locationName(el("location").value)}.` : ""} Required fields are marked *.`, "text-muted"));
+    const headerRow = node("div", null, "d-flex align-items-start justify-content-between gap-2 mb-2");
+    const heading = node("h3", title, "h5 mb-0"); heading.tabIndex = -1;
+    const closeIcon = node("button", null, "btn-close");
+    closeIcon.type = "button"; closeIcon.setAttribute("aria-label", "Discard form");
+    closeIcon.addEventListener("click", closeEditor);
+    headerRow.append(heading, closeIcon);
+    body.append(headerRow, node("p", `${help}${locationRequired ? ` Location: ${locationName(el("location").value)}.` : ""} Required fields are marked *.`, "text-muted small"));
     const form = node("form"); form.autocomplete = "off";
     const fields = node("fieldset"); fields.append(node("legend", title, "visually-hidden"));
     const row = node("div", null, "row g-3"); fields.append(row);
     const controls = buildFields(row, fields);
     const alert = node("div", null, "alert alert-danger mt-3"); alert.hidden = true; alert.tabIndex = -1; alert.setAttribute("role", "alert");
-    const progress = node("p", "", "mt-3"); progress.setAttribute("role", "status"); progress.setAttribute("aria-live", "polite");
-    const actions = node("div", null, "d-flex flex-wrap gap-2 mt-3");
+    const progress = node("p", "", "mt-3 small text-muted"); progress.setAttribute("role", "status"); progress.setAttribute("aria-live", "polite");
+    const actions = node("div", null, "d-flex flex-wrap gap-2 mt-3 pt-2 border-top");
     const submit = node("button", "Post to ledger", "btn btn-primary"); submit.type = "submit";
-    const cancel = button("Discard form", closeEditor);
+    const cancel = button("Discard form", closeEditor, "btn btn-outline-secondary");
     actions.append(submit, cancel); form.append(fields, alert, progress, actions); body.append(form); host.append(body);
     const op = {form, fields, error: alert, progress, submit, cancel, identity: identity(),
       location: locationRequired ? writeLocation(branchOnly, centralOnly) : null,
@@ -447,6 +481,10 @@
       event.preventDefault();
       saveOperation(op, () => buildPayload(controls, op), path, closeEditorAfterSuccess);
     });
+    if (typeof host.scrollIntoView === "function") {
+      const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      host.scrollIntoView({behavior: reduced ? "auto" : "smooth", block: "nearest"});
+    }
     heading.focus(); syncControls();
   }
   function closeEditorAfterSuccess() {
@@ -680,9 +718,12 @@
     return null;
   }
   function exportLinks(parent, path, filters, t = token()) {
-    ["pdf", "xlsx"].forEach(format => {
+    [["pdf", "PDF / Print", "bi-printer"], ["xlsx", "Excel (XLSX)", "bi-file-earmark-spreadsheet"]].forEach(([format, label, icon]) => {
       const route = `${API}${path}?${query({...filters, format})}`;
-      const link = node("a", format === "pdf" ? "PDF / Print" : "Excel (XLSX)", "btn btn-outline-secondary");
+      const link = node("a", null, "btn btn-outline-secondary");
+      const glyph = node("i", null, `bi ${icon}`);
+      glyph.setAttribute("aria-hidden", "true");
+      link.append(glyph, node("span", label));
       link.dataset.accountingExport = "true";
       const href = navigationURL(route);
       if (!href) { link.setAttribute("aria-disabled", "true"); return; }
@@ -720,11 +761,20 @@
       state.tab === "invoices" ? [["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] : [];
     el("kind-group").hidden = !kinds.length; options(el("kind"), kinds);
     const toolbar = el("toolbar"); toolbar.replaceChildren();
-    const actions = {statements: [["Lock period…", periodLock]], journals: [["New manual journal", newJournal]],
-      expenses: [["Record expense", newExpense]], assets: [["Register asset", newAsset]], receivables: [],
-      payables: [["Add non-stock bill", newBill], ["Return purchase stock", () => purchaseReturn()]],
-      inventory: [["Correct shop count", adjustInventory]], invoices: []};
-    actions[state.tab].forEach(([label, action]) => toolbar.append(button(label, action, label.startsWith("Lock") ? "btn btn-outline-danger" : "btn btn-outline-primary")));
+    const actions = {
+      statements: [["Lock period…", periodLock, "btn btn-outline-danger", "bi-lock"]],
+      journals: [["New manual journal", newJournal, "btn btn-primary", "bi-plus-lg"]],
+      expenses: [["Record expense", newExpense, "btn btn-primary", "bi-plus-lg"]],
+      assets: [["Register asset", newAsset, "btn btn-primary", "bi-plus-lg"]],
+      receivables: [],
+      payables: [
+        ["Add non-stock bill", newBill, "btn btn-primary", "bi-plus-lg"],
+        ["Return purchase stock", () => purchaseReturn(), "btn btn-outline-secondary", "bi-arrow-return-left"],
+      ],
+      inventory: [["Correct shop count", adjustInventory, "btn btn-primary", "bi-sliders"]],
+      invoices: [],
+    };
+    actions[state.tab].forEach(([label, action, variant, icon]) => toolbar.append(button(label, action, variant, icon)));
     updateScope(); syncControls();
   }
   function updateScope() {
@@ -743,57 +793,102 @@
     return result;
   }
   function rowActions(item, actions) {
-    const group = node("div", null, "d-flex flex-wrap gap-2"); const t = token(), seq = state.list;
-    actions.forEach(([label, action]) => {
+    const group = node("div", null, "d-flex flex-nowrap gap-1"); const t = token(), seq = state.list;
+    actions.forEach(([label, action, variant = "btn btn-outline-primary btn-sm", icon = null]) => {
       const control = button(label, () => {
         if (current(t) && seq === state.list && state.live && online()) action(item);
         else error("This entry is no longer current. Refresh before acting.");
-      }, "btn btn-outline-primary"); control.dataset.accountingAction = "true"; group.append(control);
+      }, variant, icon); control.dataset.accountingAction = "true"; group.append(control);
     });
     return group;
   }
   function journalLines(item) {
-    const detail = node("details"); detail.append(node("summary", `${item.lines?.length || 0} lines`));
+    const detail = node("details", null, "accounting-lines-details");
+    detail.append(node("summary", `${item.lines?.length || 0} lines`));
     detail.append(table(`Journal #${item.id} lines`, [["Location", line => locationName(line.location_id)], ["Account", line => line.account_code],
-      ["Debit", line => displayMoney(line.debit), true], ["Credit", line => displayMoney(line.credit), true]], item.lines || [])); return detail;
+      ["Debit", line => displayMoney(line.debit), true], ["Credit", line => displayMoney(line.credit), true]], item.lines || [], {compact: true}));
+    return detail;
+  }
+  function sourceBadge(type) {
+    const tone = type === "manual" ? "info" : type === "expense" ? "warning" : "neutral";
+    return badge(String(type || "—").replace(/_/g, " "), tone);
   }
   function renderList(data) {
     const definitions = {
-      journals: [["Date", x => x.date], ["Journal", x => `#${x.id}`], ["Memo", x => x.memo], ["Source", x => x.source_type], ["Lines", journalLines],
-        ["Actions", x => ["manual", "expense"].includes(x.source_type) ? rowActions(x, [["Reverse…", reverseJournal]]) : "Source workflow"]],
-      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code], ["Paid from", x => x.paid_from], ["Amount", x => displayMoney(x.amount), true]],
+      journals: [["Date", x => x.date], ["Journal", x => `#${x.id}`], ["Memo", x => x.memo], ["Source", x => sourceBadge(x.source_type)], ["Lines", journalLines],
+        ["Actions", x => ["manual", "expense"].includes(x.source_type)
+          ? rowActions(x, [["Reverse…", reverseJournal, "btn btn-outline-danger btn-sm", "bi-arrow-counterclockwise"]])
+          : badge("Source workflow", "neutral")]],
+      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code], ["Paid from", x => badge(x.paid_from || "—", "neutral")], ["Amount", x => displayMoney(x.amount), true]],
       assets: [["Asset", x => x.name], ["Category", x => x.category], ["Acquired", x => x.acquired_on], ["Cost", x => displayMoney(x.cost), true],
         ["Salvage", x => displayMoney(x.salvage_value), true], ["Life (months)", x => x.life_months, true], ["Depreciation", x => displayMoney(x.accumulated_depreciation), true],
-        ["Carrying value", x => displayMoney(x.carrying_value), true], ["Status", x => x.status],
-        ["Actions", x => x.status === "disposed" ? "Disposed" : rowActions(x, [["Depreciate…", item => assetAction(item, false)], ["Dispose…", item => assetAction(item, true)]])]],
+        ["Carrying value", x => displayMoney(x.carrying_value), true], ["Status", x => badge(x.status || "—", x.status === "disposed" ? "neutral" : "success")],
+        ["Actions", x => x.status === "disposed"
+          ? badge("Disposed", "neutral")
+          : rowActions(x, [
+              ["Depreciate…", item => assetAction(item, false), "btn btn-outline-secondary btn-sm", "bi-graph-down-arrow"],
+              ["Dispose…", item => assetAction(item, true), "btn btn-outline-danger btn-sm", "bi-trash3"],
+            ])]],
       receivables: [["Customer", x => x.customer_name], ["Sale", x => x.sale_id], ["Branch", x => x.branch_id], ["Due", x => x.due_date],
         ["Original amount", x => displayMoney(x.amount), true], ["Balance", x => displayMoney(x.balance), true],
-        ["Actions", x => Number(x.balance) > 0 ? rowActions(x, [["Receive payment", item => payment("receivables", item)]]) : "Settled"]],
+        ["Actions", x => Number(x.balance) > 0
+          ? rowActions(x, [["Receive payment", item => payment("receivables", item), "btn btn-outline-primary btn-sm", "bi-cash-stack"]])
+          : badge("Settled", "success")]],
       payables: [["Supplier", x => `${x.supplier_name} (#${x.supplier_id})`], ["Reference", x => x.reference], ["Invoice date", x => x.invoice_date], ["Due", x => x.due_date],
         ["Total", x => displayMoney(x.total), true], ["Balance", x => displayMoney(x.balance), true],
-        ["Actions", x => rowActions(x, [...(Number(x.balance) > 0 ? [["Pay supplier", item => payment("payables", item)]] : []), ["Return stock…", purchaseReturn]])]],
+        ["Actions", x => rowActions(x, [
+          ...(Number(x.balance) > 0 ? [["Pay supplier", item => payment("payables", item), "btn btn-outline-primary btn-sm", "bi-credit-card"]] : []),
+          ["Return stock…", purchaseReturn, "btn btn-outline-secondary btn-sm", "bi-arrow-return-left"],
+        ])]],
       inventory: [["Product", x => `${x.product_name} (#${x.product_id})`], ["Location", x => x.location_name], ["Quantity", x => x.quantity, true], ["FIFO value", x => displayMoney(x.value), true]],
-      invoices: [["Number", x => x.number], ["Kind", x => x.kind], ["Date", x => x.date], ["Total", x => displayMoney(x.total), true], ["Actions", x => rowActions(x, [["View snapshot", invoiceDetails]])]],
+      invoices: [["Number", x => x.number], ["Kind", x => badge(String(x.kind || "—").replace(/-/g, " "), "info")], ["Date", x => x.date], ["Total", x => displayMoney(x.total), true],
+        ["Actions", x => rowActions(x, [["View snapshot", invoiceDetails, "btn btn-outline-primary btn-sm", "bi-eye"]])]],
     };
+    if (state.tab === "inventory") {
+      const kpiGrid = node("div", null, "accounting-kpi-grid");
+      const kpiCard = node("div", null, "accounting-kpi-card");
+      kpiCard.append(
+        node("div", "Total remaining FIFO value", "accounting-kpi-label"),
+        node("div", `${displayMoney(data.total_value)} ${state.status.currency}`, "accounting-kpi-value")
+      );
+      kpiGrid.append(kpiCard);
+      el("results").append(kpiGrid);
+    }
     const caption = `${labels[state.tab]} · ${selectedLocation()?.name || "All locations"} · ${state.status.currency}`;
     el("results").append(table(caption, definitions[state.tab], data.items));
-    if (state.tab === "inventory") el("results").append(node("p", `Total remaining FIFO value: ${displayMoney(data.total_value)} ${state.status.currency}`, "fw-semibold mt-3"));
   }
   function renderStatements(data, params) {
     const scope = selectedLocation()?.name || "All locations";
+    const totalEntries = Object.entries(data.totals || {});
+    if (totalEntries.length) {
+      const kpiGrid = node("div", null, "accounting-kpi-grid");
+      totalEntries.forEach(([name, amount]) => {
+        const kpiCard = node("div", null, "accounting-kpi-card");
+        kpiCard.append(
+          node("div", name.replace(/_/g, " "), "accounting-kpi-label"),
+          node("div", `${displayMoney(amount)} ${data.currency || state.status?.currency || ""}`.trim(), "accounting-kpi-value")
+        );
+        kpiGrid.append(kpiCard);
+      });
+      el("results").append(kpiGrid);
+    }
     el("results").append(table(`${data.title} · ${scope} · ${data.start || params.start} through ${data.end || params.end} · ${data.currency}`,
       [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label], ["Amount", row => displayMoney(row.amount), true]], data.rows || []));
-    const totals = node("dl", null, "row mt-3");
-    Object.entries(data.totals || {}).forEach(([name, amount]) => { totals.append(node("dt", name.replace(/_/g, " "), "col-7 col-md-5"), node("dd", displayMoney(amount), "col-5 col-md-7")); });
-    el("results").append(totals); exportLinks(el("toolbar"), "/statements/export", params);
+    exportLinks(el("toolbar"), "/statements/export", params);
   }
   function paginate(data) {
     const nav = el("pagination"); nav.replaceChildren();
     if (!["journals", "payables", "invoices"].includes(state.tab)) { nav.hidden = true; return; }
     const total = Math.max(1, Number(data.total_pages) || 1);
-    const previous = button("Previous", () => { if (!acknowledgeDraft()) return; state.page--; loadList(); }); previous.disabled = state.page <= 1;
-    const next = button("Next", () => { if (!acknowledgeDraft()) return; state.page++; loadList(); }); next.disabled = state.page >= total;
-    nav.append(previous, node("span", `Page ${data.page || state.page} of ${total}`, "small text-muted"), next); nav.hidden = false;
+    const currentPage = data.page || state.page;
+    const controls = node("div", null, "d-flex flex-wrap gap-2 align-items-center");
+    const previous = button("Previous", () => { if (!acknowledgeDraft()) return; state.page--; loadList(); }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
+    previous.disabled = state.page <= 1;
+    const next = button("Next", () => { if (!acknowledgeDraft()) return; state.page++; loadList(); }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
+    next.disabled = state.page >= total;
+    controls.append(previous, next);
+    const summary = node("span", `Page ${currentPage} of ${total} · ${state.items.length} ${state.items.length === 1 ? "entry" : "entries"} on this page`, "small text-muted");
+    nav.append(summary, controls); nav.hidden = false;
   }
   async function loadList() {
     clearResults(); message(el("error"), "");
@@ -804,7 +899,7 @@
     let params;
     try { params = filters(); } catch (failure) { error(failure.message); return; }
     const t = token(), seq = ++state.list, tab = state.tab;
-    el("results").append(node("p", "Loading live records…", "text-muted py-3")); el("results").setAttribute("aria-busy", "true");
+    el("results").append(skeleton(5)); el("results").setAttribute("aria-busy", "true");
     try {
       const data = await request(`${API}/${tab}?${query(params)}`);
       if (!current(t) || seq !== state.list || tab !== state.tab) return;
@@ -825,7 +920,7 @@
     if (Array.isArray(value)) {
       if (value.length && value.every(item => item && typeof item === "object" && !Array.isArray(item))) {
         const keys = [...new Set(value.flatMap(item => Object.keys(item)))];
-        return table("Snapshot entries", keys.map(key => [key.replace(/_/g, " "), item => snapshotNode(item[key], depth + 1)]), value);
+        return table("Snapshot entries", keys.map(key => [key.replace(/_/g, " "), item => snapshotNode(item[key], depth + 1)]), value, {compact: true});
       }
       const list = node("ul"); value.forEach(item => { const entry = node("li"); entry.append(snapshotNode(item, depth + 1)); list.append(entry); }); return list;
     }
@@ -843,8 +938,13 @@
       if (!current(t) || seq !== state.detail || list !== state.list) return;
       const body = node("div", null, "card-body"); const title = node("h3", `Invoice ${item.number}`, "h5"); title.tabIndex = -1;
       const tools = node("div", null, "d-flex flex-wrap gap-2 mb-3"); exportLinks(tools, `/invoices/${id(item.id)}/export`, {}, t);
-      tools.append(button("Close snapshot", () => { ++state.detail; host.replaceChildren(); host.hidden = true; }));
-      body.append(title, tools, snapshotNode(data.snapshot ?? data)); host.replaceChildren(body); title.focus();
+      tools.append(button("Close snapshot", () => { ++state.detail; host.replaceChildren(); host.hidden = true; }, "btn btn-outline-secondary", "bi-x-lg"));
+      body.append(title, tools, snapshotNode(data.snapshot ?? data)); host.replaceChildren(body);
+      if (typeof host.scrollIntoView === "function") {
+        const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        host.scrollIntoView({behavior: reduced ? "auto" : "smooth", block: "nearest"});
+      }
+      title.focus();
     } catch (failure) { if (current(t) && seq === state.detail && list === state.list) { host.replaceChildren(); host.hidden = true; error(failure.message); } }
   }
 
@@ -866,7 +966,8 @@
     state.epoch++; const t = token(), seq = ++state.load;
     state.live = false; state.loading = true; clearResults();
     el("opening-summary").replaceChildren(); el("opening-warnings").replaceChildren(); el("opening-warnings").hidden = true;
-    el("book-status").textContent = ""; message(el("error"), ""); el("loading").hidden = false; syncControls();
+    el("book-status").textContent = ""; message(el("error"), ""); el("loading").hidden = false;
+    el("refresh-icon")?.classList.add("accounting-spin"); syncControls();
     try {
       const status = await request(`${API}/status`);
       if (!current(t) || seq !== state.load) return;
@@ -908,7 +1009,7 @@
     } catch (failure) {
       if (current(t) && seq === state.load) { state.opening = null; updateEquity(); error(failure.message); }
     } finally {
-      if (seq === state.load) { state.loading = false; el("loading").hidden = true; syncControls(); }
+      if (seq === state.load) { state.loading = false; el("loading").hidden = true; el("refresh-icon")?.classList.remove("accounting-spin"); syncControls(); }
     }
     if (current(t) && state.live && state.status.configured) await loadList();
   }
@@ -932,7 +1033,8 @@
   el("refresh").addEventListener("click", loadAccounting);
   el("location").addEventListener("change", () => { state.page = 1; updateScope(); loadList(); });
   el("filter-form").addEventListener("submit", event => { event.preventDefault(); state.page = 1; loadList(); });
-  ["start", "end", "kind"].forEach(name => el(name).addEventListener("change", clearResults));
+  ["start", "end"].forEach(name => el(name).addEventListener("change", clearResults));
+  el("kind").addEventListener("change", () => { state.page = 1; loadList(); });
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => {
       if (!acknowledgeDraft() || state.pending || !usable()) return;

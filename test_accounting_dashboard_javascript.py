@@ -293,20 +293,53 @@ def test_accounting_layout_scopes_table_and_grid_safeguards():
 
     assert '#accounting-section .row > *' in source
     assert 'min-width: 0; max-width: 100%;' in source
-    assert '#accounting-section .table-responsive { max-height: none; scrollbar-gutter: auto; }' in source
-    assert '#accounting-section .table-responsive thead th { position: static; box-shadow: none; }' in source
+    assert '#accounting-section .table-responsive {' in source
+    assert 'max-height: min(56vh, 520px);' in source
+    assert 'overflow: auto;' in source
+    assert 'overscroll-behavior: contain;' in source
+    assert 'scrollbar-gutter: stable;' in source
+    assert '#accounting-section .table-responsive.accounting-table-scroll-compact {' in source
+    assert '#accounting-section .table-responsive thead th {' in source
+    assert 'position: sticky;' in source
+    assert 'top: 0;' in source
     assert '#accounting-section .table th:not(.accounting-money) { white-space: normal; }' in source
-    assert '#accounting-section .accounting-money { text-align: right; white-space: nowrap; }' in source
+    assert '#accounting-section .accounting-money {' in source
+    assert 'text-align: right;' in source
+    assert 'white-space: nowrap;' in source
 
 
 def test_accounting_navigation_and_filters_keep_space_on_narrow_screens():
     source = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
 
     assert 'class="nav nav-tabs flex-nowrap overflow-auto mb-3"' in source
-    assert '#accounting-tabs .nav-link { flex: 0 0 auto; }' in source
+    assert '#accounting-tabs .nav-link {' in source
+    assert 'flex: 0 0 auto;' in source
     assert source.count('class="col-12 col-sm-6 col-lg-3"') == 2
     assert 'class="col-12 col-sm-auto"><button type="submit" class="btn btn-outline-primary w-100">' in source
     assert 'class="alert alert-warning mt-3"' in source
+
+
+def test_accounting_tables_use_individual_scroll_frames_and_compact_nested_tables():
+    source = SOURCE.read_text(encoding='utf-8')
+    table_fn = _function(source, 'table')
+    journal_lines_fn = _function(source, 'journalLines')
+    snapshot_fn = _function(source, 'snapshotNode')
+
+    assert 'accounting-table-card' in table_fn
+    assert 'accounting-table-header' in table_fn
+    assert 'accounting-table-scroll-compact' in table_fn
+    assert 'document.createDocumentFragment()' in table_fn
+    assert '{compact: true}' in journal_lines_fn
+    assert '{compact: true}' in snapshot_fn
+
+
+def test_accounting_workspace_places_primary_tabs_before_collapsible_admin_drawers():
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert template.index('id="accounting-tabs"') < template.index('id="accounting-correct-activation-balance"')
+    assert template.index('id="accounting-panel"') < template.index('id="accounting-reset-panel"')
+    assert '<details class="accounting-drawer">' in template
+    assert 'accounting-btn-amber' in template
 
 
 def test_accounting_dynamic_form_actions_have_explicit_spacing():
