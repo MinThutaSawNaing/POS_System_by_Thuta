@@ -896,7 +896,7 @@ def _register_routes(service):
             raise AccountingError('Type DELETE ALL ACCOUNTING exactly to confirm the reset')
 
         s.write_lock()
-        actor = db.session.get(s.ns['User'], session.get('user_id'))
+        actor = db.session.get(s.ns['User'], session.get('user_id')) if 'User' in s.ns else None
         if actor is None or actor.role != 'boss':
             raise AccountingError('Only a boss account can reset all accounting data', 403)
         if not hmac.compare_digest(str(actor.username), username):
@@ -948,30 +948,34 @@ def _register_routes(service):
         audit = s.ns.get('record_audit_event')
         if audit is None:
             raise AccountingError('System audit logging is unavailable; accounting was not reset', 503)
-        audit('Accounting', 'reset', 'AccountingLedger', entity_id=key,
-              entity_label='Complete accounting ledger',
-              summary=f'Boss {actor.username} reset all accounting configuration and ledger data.',
-              actor={'user_id': actor.id, 'username': actor.username,
-                     'role': actor.role, 'branch_id': getattr(actor, 'branch_id', None)},
-              changes={
-                  'reason': reason,
-                  'prior_activation': {
-                      'currency': config.currency,
-                      'start_date': config.start_date.isoformat(),
-                      'activated_at': config.activated_at.isoformat(),
-                      'locked_through': config.locked_through.isoformat() if config.locked_through else None,
-                  },
-                  'deleted_record_counts': counts,
-                  'deleted_totals': totals,
-                  'ledger_sha256': digest.hexdigest(),
-                  'reset_request_key': key,
-              })
+        audit_row = audit('Accounting', 'reset', 'AccountingLedger', entity_id=key,
+                          entity_label='Complete accounting ledger',
+                          summary=f'Boss {actor.username} reset all accounting configuration and ledger data.',
+                          actor={'user_id': actor.id, 'username': actor.username,
+                                 'role': actor.role, 'branch_id': getattr(actor, 'branch_id', None)},
+                          changes={
+                              'reason': reason,
+                              'prior_activation': {
+                                  'currency': config.currency,
+                                  'start_date': config.start_date.isoformat(),
+                                  'activated_at': config.activated_at.isoformat(),
+                                  'locked_through': config.locked_through.isoformat() if config.locked_through else None,
+                              },
+                              'deleted_record_counts': counts,
+                              'deleted_totals': totals,
+                              'ledger_sha256': digest.hexdigest(),
+                              'reset_request_key': key,
+                          })
+        if audit_row is None:
+            raise AccountingError('System audit logging is unavailable; accounting was not reset', 503)
 
         db.session.info['_accounting_setup'] = True
         options = {'_accounting_guard_token': s._mutation_token}
         connection = db.session.connection()
         for model in (s.Allocation, s.Layer, s.Line):
             connection.execute(model.__table__.delete().execution_options(**options))
+        connection.execute(s.Journal.__table__.delete().where(
+            s.Journal.reversal_of.isnot(None)).execution_options(**options))
         connection.execute(s.Journal.__table__.delete().execution_options(**options))
         for model in (s.Document, s.Command, s.Asset, s.Payable, s.Operation,
                       s.Location, s.Config):

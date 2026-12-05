@@ -385,3 +385,4 @@ def test_boss_only_accounting_reset_requires_password_exact_phrase_and_external_
     assert 'locationRequired: false' in reset
     assert 'locationRequired = true' in editor
     assert 'el("reset-panel").hidden = !status.accounting_reset_allowed' in source
+    assert 'response?.message || "Saved to the ledger. Refreshing live balances…"' in _function(source, 'saveOperation')

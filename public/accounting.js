@@ -399,12 +399,12 @@
     message(op.error, ""); op.progress.textContent = "Posting to the live ledger…"; syncControls();
     const requestIdentity = identity();
     try {
-      await request(API + path, payload);
+      const response = await request(API + path, payload);
       if (requestIdentity !== identity() || !usable()) return;
       op.key = null; op.payload = null; op.uncertain = false;
       op.progress.textContent = "Saved successfully.";
       success();
-      message(el("notice"), "Saved to the ledger. Refreshing live balances…");
+      message(el("notice"), response?.message || "Saved to the ledger. Refreshing live balances…");
     } catch (failure) {
       if (requestIdentity !== identity() || !usable()) return;
       op.uncertain = !failure.definite;
@@ -884,8 +884,11 @@
         state.opening = opening; renderOpening(opening);
         await loadPaymentBlockers();
         if (!current(t) || seq !== state.load) return;
-        if (!state.setup) state.setup = {form: el("setup-form"), fields: el("setup-fields"), error: el("setup-error"), progress: el("setup-progress"),
-          submit: el("activate"), submitLabel: "Activate with reviewed balances", identity: who, key: null, uncertain: false};
+        if (!state.setup) {
+          el("setup-progress").textContent = "";
+          state.setup = {form: el("setup-form"), fields: el("setup-fields"), error: el("setup-error"), progress: el("setup-progress"),
+            submit: el("activate"), submitLabel: "Activate with reviewed balances", identity: who, key: null, uncertain: false};
+        }
       } else {
         state.opening = null;
         state.paymentBlockers = []; renderPaymentBlockers({payments: []});

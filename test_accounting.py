@@ -909,12 +909,25 @@ class AccountingTests(unittest.TestCase):
         with self.client.session_transaction() as current:
             current['role'] = 'boss'
         original_audit = self.service.ns['record_audit_event']
+        self.service.ns['record_audit_event'] = lambda *args, **kwargs: None
+        self.post('/reset', self.reset_payload(), status=503)
+        self.assertIsNotNone(self.service.config())
+        self.assertGreater(self.service.Journal.query.count(), 0)
         self.service.ns['record_audit_event'] = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError('audit failed'))
         with self.assertRaises(RuntimeError):
             self.client.post('/api/accounting/reset', json=self.reset_payload())
         self.assertIsNotNone(self.service.config())
         self.assertGreater(self.service.Journal.query.count(), 0)
         self.service.ns['record_audit_event'] = original_audit
+        location = self.service.location(None).id
+        manual = self.post('/journals', {
+            'key': 'manual-before-reset', 'date': self.today.isoformat(), 'memo': 'Reversible entry',
+            'lines': [
+                {'location_id': location, 'account_code': 'CASH', 'debit': '5.00', 'credit': '0.00'},
+                {'location_id': location, 'account_code': 'CAPITAL', 'debit': '0.00', 'credit': '5.00'},
+            ]})
+        self.post(f'/journals/{manual["journal"]["id"]}/reverse', {
+            'key': 'reverse-before-reset', 'date': self.today.isoformat()})
         self.post('/reset', self.reset_payload())
         reactivated = self.client.post('/api/accounting/setup', json={
             'key': 'reactivate-after-reset', 'confirm': True, 'stock_costs_reviewed': True,
