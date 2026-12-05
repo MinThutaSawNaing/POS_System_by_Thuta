@@ -796,6 +796,7 @@ def _install_guards(service):
                service.DailyBalance, service.JournalLocation,
                service.InventorySummary, service.RollupState)
     protected = {cls.__tablename__ for cls in classes}
+    service.protected_tables = frozenset(protected)
     mutable_columns = {
         service.Asset: {'accumulated_minor', 'status', 'last_depreciation_date'},
         service.Payable: {'balance_minor'},

@@ -62,11 +62,7 @@ def world(backend):
         # Reset rows, not ~50 tables and their indexes, for every permission
         # parameter. Keep the real startup schema/indexes under test too.
         accounting = m.accounting
-        protected = {model.__tablename__ for model in (
-            accounting.Config, accounting.Location, accounting.Journal, accounting.Line,
-            accounting.Asset, accounting.Payable, accounting.Document, accounting.Command,
-            accounting.Layer, accounting.Allocation, accounting.Operation,
-        )}
+        protected = set(accounting.protected_tables)
         for table in reversed(m.db.metadata.sorted_tables):
             if table.name in protected:
                 # These permission scenarios never activate accounting; retain the
