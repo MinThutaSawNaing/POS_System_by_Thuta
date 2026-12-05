@@ -314,6 +314,9 @@ def test_accounting_navigation_and_filters_keep_space_on_narrow_screens():
     assert 'class="nav nav-tabs flex-nowrap overflow-auto mb-3"' in source
     assert '#accounting-tabs .nav-link {' in source
     assert 'flex: 0 0 auto;' in source
+    assert 'overflow-y: hidden;' in source
+    assert 'scrollbar-width: none;' in source
+    assert '#accounting-tabs::-webkit-scrollbar { display: none; }' in source
     assert source.count('class="col-12 col-sm-6 col-lg-3"') == 2
     assert 'class="col-12 col-sm-auto"><button type="submit" class="btn btn-outline-primary w-100">' in source
     assert 'class="alert alert-warning mt-3"' in source

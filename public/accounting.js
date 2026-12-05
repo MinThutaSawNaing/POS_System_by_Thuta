@@ -760,6 +760,7 @@
     const kinds = state.tab === "statements" ? [["profit-loss", "Profit and loss"], ["balance-sheet", "Balance sheet"], ["trial-balance", "Trial balance"]] :
       state.tab === "invoices" ? [["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] : [];
     el("kind-group").hidden = !kinds.length; options(el("kind"), kinds);
+    if (el("filter-wrap")) el("filter-wrap").hidden = !dates && !kinds.length;
     const toolbar = el("toolbar"); toolbar.replaceChildren();
     const actions = {
       statements: [["Lock period…", periodLock, "btn btn-outline-danger", "bi-lock"]],
