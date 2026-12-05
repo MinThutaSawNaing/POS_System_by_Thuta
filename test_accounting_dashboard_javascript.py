@@ -445,3 +445,173 @@ def test_accounting_beginner_guide_button_and_modal_cover_setup_and_all_tabs():
         'Invoices',
     ):
         assert topic in template
+
+
+def test_accounting_all_tables_cap_at_120_rows_and_use_cursor_pagination():
+    source = SOURCE.read_text(encoding='utf-8')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert 'const PAGE_SIZE = 120;' in source
+    assert 'content-visibility: auto;' in template
+    assert 'contain: layout style;' in template
+    assert 'id="accounting-search"' in template
+    assert 'id="accounting-payment-blockers-pagination"' in template
+
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'table', 'paginate', 'filters', 'date', 'resetPaging'))
+    script = f"""
+const PAGE_SIZE = 120;
+const PAGED_TABS = new Set(["journals", "expenses", "assets", "receivables", "payables", "inventory", "invoices"]);
+const DATE_TABS = new Set(["statements", "journals", "expenses", "invoices"]);
+const SEARCH_PLACEHOLDERS = {{journals: "j", expenses: "e", assets: "a", receivables: "r", payables: "p", inventory: "i", invoices: "v"}};
+const emptyPaging = () => ({{cursor: null, stack: [], nextCursor: null, hasMore: false, page: 1}});
+class Node {{
+  constructor(tag) {{
+    this.tagName = tag; this.children = []; this.listeners = {{}}; this.attributes = {{}};
+    this.textContent = ''; this.className = ''; this.disabled = false; this.hidden = false;
+    this.scrollTop = 99; this.value = '';
+  }}
+  append(...items) {{
+    for (const item of items) {{
+      if (item && item.isFragment) this.children.push(...item.children);
+      else this.children.push(item);
+    }}
+  }}
+  replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+  setAttribute(k, v) {{ this.attributes[k] = v; }}
+  addEventListener(k, fn) {{ (this.listeners[k] ||= []).push(fn); }}
+  click() {{ (this.listeners.click || []).forEach(fn => fn()); }}
+}}
+const document = {{
+  createElement: tag => new Node(tag),
+  createDocumentFragment: () => ({{isFragment: true, children: [], append(...items) {{ this.children.push(...items); }}}}),
+}};
+const elements = {{}};
+const el = id => elements[id] ||= new Node('div');
+const state = {{tab: 'journals', paging: emptyPaging(), items: []}};
+let loaded = 0;
+function acknowledgeDraft() {{ return true; }}
+function loadList() {{ loaded++; }}
+{helpers}
+// 1) In-memory table() slices 300 rows into 120 + 120 + 60 pages.
+const rows300 = Array.from({{length: 300}}, (_, i) => ({{id: i + 1}}));
+const card = table('Big Snapshot', [['ID', r => r.id, true]], rows300);
+const tbody = card.children[1].children[0].children[2];
+const pager = card.children[2];
+const countPage1 = tbody.children.length;
+const pagerBtns = () => pager.children[1].children;
+pagerBtns()[2].click(); // Next -> page 2
+const countPage2 = tbody.children.length;
+pagerBtns()[2].click(); // Next -> page 3
+const countPage3 = tbody.children.length;
+pagerBtns()[0].click(); // First -> page 1
+const countBack1 = tbody.children.length;
+
+// 2) Cursor pagination works across all 7 register tabs with per_page=120 and no page param.
+elements.location = {{value: ''}};
+elements.start = {{value: '2026-01-01'}};
+elements.end = {{value: '2026-12-05'}};
+elements.kind = {{value: ''}};
+elements.search = {{value: ''}};
+const perTab = {{}};
+for (const tab of PAGED_TABS) {{
+  state.tab = tab;
+  resetPaging();
+  state.items = Array.from({{length: 120}}, (_, i) => ({{id: i + 1}}));
+  const f1 = filters();
+  paginate({{has_more: true, next_cursor: 'tok-' + tab, per_page: 120}});
+  const nav = el('pagination');
+  const btns = nav.children[1].children;
+  btns[2].click(); // Next
+  const f2 = filters();
+  btns[1].click(); // Previous
+  const fBack = filters();
+  perTab[tab] = {{
+    hidden: nav.hidden,
+    perPage: f1.per_page,
+    hasOffsetPage: 'page' in f1,
+    nextCursor: f2.cursor,
+    backCursor: fBack.cursor || null,
+  }};
+}}
+console.log(JSON.stringify({{countPage1, countPage2, countPage3, countBack1, perTab, loaded}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert (out['countPage1'], out['countPage2'], out['countPage3'], out['countBack1']) == (120, 120, 60, 120)
+    assert out['loaded'] == 14
+    for tab in ('journals', 'expenses', 'assets', 'receivables', 'payables', 'inventory', 'invoices'):
+        assert out['perTab'][tab] == {
+            'hidden': False,
+            'perPage': 120,
+            'hasOffsetPage': False,
+            'nextCursor': f'tok-{tab}',
+            'backCursor': None,
+        }
+
+
+def test_journal_lines_lazy_load_on_expand_with_120_row_pagination():
+    source = SOURCE.read_text(encoding='utf-8')
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'table', 'query', 'id', 'displayMoney', 'money', 'cents', 'fromCents', 'journalLines'))
+    script = f"""
+const API = '/api/accounting';
+const PAGE_SIZE = 120;
+const emptyPaging = () => ({{cursor: null, stack: [], nextCursor: null, hasMore: false, page: 1}});
+class Node {{
+  constructor(tag) {{
+    this.tagName = tag; this.children = []; this.listeners = {{}}; this.attributes = {{}};
+    this.textContent = ''; this.className = ''; this.disabled = false; this.open = false; this.value = '';
+  }}
+  append(...items) {{
+    for (const item of items) {{
+      if (item && item.isFragment) this.children.push(...item.children);
+      else this.children.push(item);
+    }}
+  }}
+  replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+  setAttribute(k, v) {{ this.attributes[k] = v; }}
+  addEventListener(k, fn) {{ (this.listeners[k] ||= []).push(fn); }}
+  emit(k) {{ (this.listeners[k] || []).forEach(fn => fn()); }}
+}}
+const document = {{
+  createElement: tag => new Node(tag),
+  createDocumentFragment: () => ({{isFragment: true, children: [], append(...items) {{ this.children.push(...items); }}}}),
+}};
+const el = () => ({{value: '2'}});
+const state = {{list: 1}};
+const token = () => ({{id: 1}});
+const current = () => true;
+const locationName = v => 'Loc ' + v;
+const urls = [];
+async function request(url) {{
+  urls.push(url);
+  return {{
+    items: [{{location_id: 2, account_code: 'CASH', debit: '10.00', credit: '0.00'}}],
+    has_more: true, next_cursor: 'line-next-1', per_page: 120,
+  }};
+}}
+{helpers}
+(async () => {{
+  const widget = journalLines({{id: 77, line_count: 250}});
+  const beforeExpandRequests = urls.length;
+  const summaryText = widget.children[0].textContent;
+  widget.open = true;
+  widget.emit('toggle');
+  await new Promise(r => setImmediate(r));
+  const firstUrl = urls[0];
+  // Click Next inside nested journal lines pager.
+  const pager = widget.children[1].children[1];
+  pager.children[1].children[1].emit('click');
+  await new Promise(r => setImmediate(r));
+  console.log(JSON.stringify({{beforeExpandRequests, summaryText, urls}}));
+}})();
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['beforeExpandRequests'] == 0
+    assert out['summaryText'] == '250 lines'
+    assert out['urls'][0] == '/api/accounting/journals/77/lines?location_id=2&per_page=120'
+    assert out['urls'][1] == '/api/accounting/journals/77/lines?location_id=2&per_page=120&cursor=line-next-1'

@@ -150,6 +150,22 @@
       border: 1px solid var(--surface-border, #e0e0e0);
       border-radius: 0.5rem;
       overflow: hidden;
+      contain: layout style;
+    }
+    #accounting-section .table tbody tr {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 44px;
+    }
+    #accounting-section .accounting-inline-pager {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.5rem var(--acc-pad-x);
+      background: var(--gray-10, #f4f4f4);
+      border-top: 1px solid var(--surface-border, #e0e0e0);
+      font-size: 0.8125rem;
     }
     #accounting-section .accounting-table-header {
       display: flex;
@@ -459,6 +475,7 @@
         </div>
         <p id="accounting-payment-blockers-status" class="small mt-2 mb-0" role="status" aria-live="polite"></p>
         <div id="accounting-payment-blockers-list" class="list-group accounting-payment-blockers-scroll mt-3"></div>
+        <nav id="accounting-payment-blockers-pagination" class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2" aria-label="Captured payment pages" hidden></nav>
       </section>
       <form id="accounting-setup-form" autocomplete="off">
         <fieldset id="accounting-setup-fields">
@@ -533,8 +550,12 @@
           <div id="accounting-filter-wrap" class="accounting-filter-wrap">
             <form id="accounting-filter-form" class="row g-3 align-items-end">
               <div id="accounting-kind-group" class="col-12 col-sm-6 col-lg-4">
-                <label for="accounting-kind" class="form-label">Report type</label>
+                <label id="accounting-kind-label" for="accounting-kind" class="form-label">Report type</label>
                 <select id="accounting-kind" class="form-select"></select>
+              </div>
+              <div id="accounting-search-group" class="col-12 col-md-6 col-lg-4" hidden>
+                <label for="accounting-search" class="form-label">Quick search (prefix / #ID)</label>
+                <input id="accounting-search" type="search" class="form-control" maxlength="120" placeholder="Search prefix or #ID" autocomplete="off">
               </div>
               <div id="accounting-start-group" class="col-12 col-sm-6 col-lg-3">
                 <label for="accounting-start" class="form-label">From</label>

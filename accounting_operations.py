@@ -6,7 +6,9 @@ import hashlib
 import json
 
 from flask import has_request_context, request
-from sqlalchemy import event, func, inspect, select
+from sqlalchemy import event, func, inspect, select, text
+
+from accounting_paging import ACCOUNTING_PAGE_SIZE, encode_cursor, prefix_pattern, seek_asc_pair
 
 
 def install_operations(service):
@@ -29,8 +31,16 @@ def install_operations(service):
         remaining = db.Column(db.Integer, nullable=False)
         value_minor = db.Column(db.BigInteger, nullable=False)
         remaining_minor = db.Column(db.BigInteger, nullable=False)
-        __table_args__ = (db.CheckConstraint('quantity > 0 AND remaining >= 0 AND remaining <= quantity'),
-                          db.CheckConstraint('value_minor >= 0 AND remaining_minor >= 0 AND remaining_minor <= value_minor'),)
+        __table_args__ = (
+            db.CheckConstraint('quantity > 0 AND remaining >= 0 AND remaining <= quantity'),
+            db.CheckConstraint('value_minor >= 0 AND remaining_minor >= 0 AND remaining_minor <= value_minor'),
+            db.Index('idx_acc_layer_active_loc_prod', 'location_id', 'product_id', 'remaining', 'remaining_minor',
+                     sqlite_where=text('remaining > 0'), postgresql_where=text('remaining > 0')),
+            db.Index('idx_acc_layer_fifo', 'location_id', 'product_id', 'received_at', 'id',
+                     sqlite_where=text('remaining > 0'), postgresql_where=text('remaining > 0')),
+            db.Index('idx_acc_layer_wh_active', 'warehouse_id', 'remaining',
+                     sqlite_where=text('remaining > 0'), postgresql_where=text('remaining > 0')),
+        )
 
     class AccountingAllocation(db.Model):
         __tablename__ = 'accounting_allocation'
@@ -173,40 +183,82 @@ def install_operations(service):
 
     def opening_preview():
         locations, warnings, unvalued = [], [], []
-        for branch in Branch.query.order_by(Branch.id).all():
-            quantity, value = 0, 0
-            for product in Product.query.filter_by(branch_id=branch.id).filter(Product.stock != 0).yield_per(500):
-                if product.stock < 0:
-                    warnings.append(f'Negative stock: {product.name} ({branch.name})')
-                quantity += product.stock
-                if product.cost is None:
-                    unvalued.append({'product_id': product.id, 'name': product.name, 'quantity': product.stock, 'location': branch.name})
-                else:
-                    value += value_for(product.stock, product.cost)
-            ar = sum(parse_money(str(debt.balance)) for debt in Debt.query.filter_by(branch_id=branch.id).filter(Debt.balance > 0).yield_per(500))
-            locations.append({'branch_id': branch.id, 'name': branch.name,
-                              'stock_quantity': quantity, 'stock_value': money(value), 'receivables': money(ar)})
-        quantity, value = 0, 0
-        for batch in Warehouse.query.filter(Warehouse.quantity != 0).yield_per(500):
-            if batch.quantity < 0:
-                warnings.append(f'Negative warehouse quantity: batch {batch.id}')
-            quantity += batch.quantity
-            if batch.unit_cost is None:
-                unvalued.append({'product_id': batch.product_id, 'name': f'Batch {batch.id}', 'quantity': batch.quantity, 'location': 'Central Warehouse'})
+        extra_warnings = 0
+        max_warnings = ACCOUNTING_PAGE_SIZE
+        max_unvalued = ACCOUNTING_PAGE_SIZE
+
+        def add_warning(msg):
+            nonlocal extra_warnings
+            if len(warnings) < max_warnings:
+                warnings.append(msg)
             else:
-                value += value_for(batch.quantity, batch.unit_cost)
+                extra_warnings += 1
+
+        branches = db.session.execute(select(Branch.id, Branch.name).order_by(Branch.id)).all()
+        branch_names = {bid: bname for bid, bname in branches}
+        stock_totals = {bid: [0, 0] for bid, _ in branches}
+        for pid, pname, bid, stock, cost in db.session.execute(
+            select(Product.id, Product.name, Product.branch_id, Product.stock, Product.cost)
+            .where(Product.stock != 0)
+        ).yield_per(2000):
+            if bid is None:
+                continue
+            bucket = stock_totals.get(bid)
+            if bucket is None:
+                continue
+            if stock < 0:
+                add_warning(f'Negative stock: {pname} ({branch_names[bid]})')
+            bucket[0] += stock
+            if cost is None:
+                if len(unvalued) < max_unvalued:
+                    unvalued.append({'product_id': pid, 'name': pname, 'quantity': stock, 'location': branch_names[bid]})
+            else:
+                bucket[1] += value_for(stock, cost)
+
+        ar_totals = defaultdict(int)
+        for bid, balance in db.session.execute(
+            select(Debt.branch_id, Debt.balance).where(Debt.balance > 0, Debt.branch_id.isnot(None))
+        ).yield_per(2000):
+            ar_totals[bid] += parse_money(str(balance))
+
+        for bid, bname in branches:
+            qty, val = stock_totals[bid]
+            locations.append({'branch_id': bid, 'name': bname,
+                              'stock_quantity': qty, 'stock_value': money(val),
+                              'receivables': money(ar_totals[bid])})
+
+        quantity, value = 0, 0
+        for wid, pid, wqty, ucost in db.session.execute(
+            select(Warehouse.id, Warehouse.product_id, Warehouse.quantity, Warehouse.unit_cost)
+            .where(Warehouse.quantity != 0)
+        ).yield_per(2000):
+            if wqty < 0:
+                add_warning(f'Negative warehouse quantity: batch {wid}')
+            quantity += wqty
+            if ucost is None:
+                if len(unvalued) < max_unvalued:
+                    unvalued.append({'product_id': pid, 'name': f'Batch {wid}', 'quantity': wqty, 'location': 'Central Warehouse'})
+            else:
+                value += value_for(wqty, ucost)
+
         unbilled = 0
-        for item in POLine.query.join(PO).filter(POLine.received_qty > 0,
-                ~PO.id.in_(select(Invoice.purchase_order_id))).yield_per(500):
-            unbilled += value_for(item.received_qty, item.unit_cost)
+        for rqty, ucost in db.session.execute(
+            select(POLine.received_qty, POLine.unit_cost).join(PO).where(
+                POLine.received_qty > 0, ~PO.id.in_(select(Invoice.purchase_order_id))
+            )
+        ).yield_per(2000):
+            unbilled += value_for(rqty, ucost)
+
         if Product.query.filter(Product.stock > 0, Product.branch_id.is_(None)).first():
-            warnings.append('Stock without a shop must be assigned before activation.')
+            add_warning('Stock without a shop must be assigned before activation.')
         if Debt.query.filter(Debt.balance > 0, Debt.branch_id.is_(None)).first():
-            warnings.append('Receivables without a shop must be assigned before activation.')
+            add_warning('Receivables without a shop must be assigned before activation.')
+        if extra_warnings:
+            warnings.append(f'And {extra_warnings:,} additional pre-activation warnings.')
         warnings.append('Synchronize all offline checkouts and complete or reconcile pending payment captures before activation.')
         return {'date': service.today().isoformat(), 'currency': ns['get_currency_code'](),
                 'locations': locations, 'warehouse': {'quantity': quantity, 'value': money(value)},
-                'unbilled_receipts': money(unbilled), 'unvalued_stock': unvalued[:100], 'warnings': warnings}
+                'unbilled_receipts': money(unbilled), 'unvalued_stock': unvalued, 'warnings': warnings}
 
     def activate(data):
         if service.config():
@@ -307,22 +359,82 @@ def install_operations(service):
         db.session.flush()
         return {'success': True, 'start_date': today.isoformat(), 'currency': preview['currency']}
 
-    def inventory_report(location_id=None):
+    def inventory_report(location_id=None, *, per_page=ACCOUNTING_PAGE_SIZE, cursor=None, search=''):
         require_active()
-        query = db.session.query(Layer.location_id, Layer.product_id,
-            func.sum(Layer.remaining), func.sum(Layer.remaining_minor)).filter(Layer.remaining > 0)
+        service.ensure_rollups_synced()
+        size = max(1, min(int(per_page), ACCOUNTING_PAGE_SIZE))
+
+        summary_q = db.session.query(
+            func.coalesce(func.sum(service.InventorySummary.total_quantity), 0),
+            func.coalesce(func.sum(service.InventorySummary.total_value_minor), 0),
+        )
         if location_id is not None:
-            query = query.filter(Layer.location_id == location_id)
-        groups = query.group_by(Layer.location_id, Layer.product_id).order_by(Layer.location_id, Layer.product_id)
-        rows = groups.limit(1001).all()
-        if len(rows) > 1000:
-            raise AccountingError('Select a shop or narrow inventory before requesting more than 1,000 costed items', 413)
-        products = {p.id: p.name for p in Product.query.filter(Product.id.in_([r[1] for r in rows])).all()}
-        locations = {location.id: location.name for location in service.Location.query.all()}
-        items = [{'location_id': loc, 'location_name': locations[loc], 'product_id': product,
-                  'product_name': products.get(product, f'Archived product {product}'), 'quantity': qty, 'value': money(value)}
-                 for loc, product, qty, value in rows]
-        return {'items': items, 'total_value': money(sum(row[3] for row in rows))}
+            summary_q = summary_q.filter(service.InventorySummary.location_id == location_id)
+        total_quantity, total_value_minor = summary_q.one()
+
+        product_filter_ids = None
+        term = (search or '').strip()
+        if term:
+            cleaned = term[1:] if term.startswith('#') else term
+            if cleaned.isdigit() and int(cleaned) > 0:
+                product_filter_ids = [int(cleaned)]
+            else:
+                pattern = prefix_pattern(term)
+                found_ids = set()
+                for col in (Product.name, Product.barcode, Product.sku):
+                    if col is None:
+                        continue
+                    for (pid,) in db.session.query(Product.id).filter(
+                        col.like(pattern, escape='\\')
+                    ).order_by(col.collate('NOCASE'), Product.id).limit(500).all():
+                        found_ids.add(pid)
+                if not found_ids:
+                    return {
+                        'items': [],
+                        'per_page': size,
+                        'has_more': False,
+                        'next_cursor': None,
+                        'total_value': money(int(total_value_minor or 0)),
+                        'total_quantity': int(total_quantity or 0),
+                    }
+                product_filter_ids = sorted(found_ids)
+
+        def base():
+            query = db.session.query(
+                Layer.location_id, Layer.product_id,
+                func.sum(Layer.remaining), func.sum(Layer.remaining_minor),
+            ).filter(Layer.remaining > 0)
+            if location_id is not None:
+                query = query.filter(Layer.location_id == location_id)
+            if product_filter_ids is not None:
+                query = query.filter(Layer.product_id.in_(product_filter_ids))
+            return query.group_by(Layer.location_id, Layer.product_id)
+
+        rows, has_more = seek_asc_pair(base, Layer.location_id, Layer.product_id, size, cursor)
+        product_ids = {r[1] for r in rows}
+        location_ids = {r[0] for r in rows}
+        products = dict(
+            db.session.query(Product.id, Product.name).filter(Product.id.in_(product_ids)).all()
+        ) if product_ids else {}
+        locations = dict(
+            db.session.query(service.Location.id, service.Location.name)
+            .filter(service.Location.id.in_(location_ids)).all()
+        ) if location_ids else {}
+        items = [
+            {'location_id': loc, 'location_name': locations.get(loc, f'Location {loc}'),
+             'product_id': product, 'product_name': products.get(product, f'Archived product {product}'),
+             'quantity': int(qty), 'value': money(int(val))}
+            for loc, product, qty, val in rows
+        ]
+        next_cursor = encode_cursor([rows[-1][0], rows[-1][1]]) if (has_more and rows and has_request_context()) else None
+        return {
+            'items': items,
+            'per_page': size,
+            'has_more': bool(has_more),
+            'next_cursor': next_cursor,
+            'total_value': money(int(total_value_minor or 0)),
+            'total_quantity': int(total_quantity or 0),
+        }
 
     def post_receipt(receipt):
         if not service.config() or posted(f'receipt:{receipt.id}'):

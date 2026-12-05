@@ -5,10 +5,31 @@
   if (!root) return;
   const el = name => document.getElementById(`accounting-${name}`);
   const API = "/api/accounting";
+  const PAGE_SIZE = 120;
+  const PAGED_TABS = new Set(["journals", "expenses", "assets", "receivables", "payables", "inventory", "invoices"]);
+  const DATE_TABS = new Set(["statements", "journals", "expenses", "invoices"]);
+  const SEARCH_PLACEHOLDERS = {
+    journals: "Search memo prefix or #ID",
+    expenses: "Search payee prefix or #ID",
+    assets: "Search asset name prefix or #ID",
+    receivables: "Search customer prefix or #sale ID",
+    payables: "Search reference prefix or #ID",
+    inventory: "Search product name, SKU, barcode or #ID",
+    invoices: "Search invoice number prefix or #ID",
+  };
   const tabs = [...root.querySelectorAll("[data-accounting-tab]")];
+  const emptyPaging = () => ({cursor: null, stack: [], nextCursor: null, hasMore: false, page: 1});
   const state = {identity: null, epoch: 0, load: 0, list: 0, detail: 0, status: null,
-    opening: null, tab: "statements", page: 1, live: false, loading: false, pending: false,
+    opening: null, tab: "statements", paging: emptyPaging(), blockerPaging: emptyPaging(),
+    listAbort: null, searchTimer: null, live: false, loading: false, pending: false,
     editor: null, setup: null, items: [], serial: 0, paymentBlockers: [], resolvingPayments: false};
+  function resetPaging() { state.paging = emptyPaging(); }
+  function abortListRequest() {
+    if (state.listAbort) {
+      try { state.listAbort.abort(); } catch (_) {}
+      state.listAbort = null;
+    }
+  }
   const identity = () => typeof inventoryIdentity === "function" ? inventoryIdentity() : null;
   const allowed = () => typeof hasCapability === "function" && hasCapability("section.accounting") && hasCapability("admin");
   const online = () => navigator.onLine !== false &&
@@ -118,11 +139,23 @@
   }
   function token() { return {identity: identity(), epoch: state.epoch}; }
   function current(t) { return t.identity === identity() && t.identity === state.identity && t.epoch === state.epoch && usable(); }
-  async function request(path, body) {
+  async function request(path, body, requestOptions = null) {
     if (!online()) throw new Error("Accounting requires a live connection. Reconnect, refresh and retry; nothing is queued offline.");
     if (!usable()) throw new Error("Account or branch changed. Reload the dashboard before continuing.");
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 30000);
+    let timedOut = false;
+    const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, 30000);
+    const external = requestOptions?.signal || null;
+    const onExternalAbort = () => controller.abort();
+    if (external) {
+      if (external.aborted) {
+        clearTimeout(timeout);
+        const cancelled = new Error("Request cancelled.");
+        cancelled.aborted = true;
+        throw cancelled;
+      }
+      external.addEventListener("abort", onExternalAbort, {once: true});
+    }
     try {
       // The dashboard fetch wrapper adds the rendered account and branch headers.
       const response = await fetch(path, {method: body ? "POST" : "GET", cache: "no-store",
@@ -140,9 +173,19 @@
       if (!data || response.redirected) throw new Error("The server did not return accounting JSON. Check your sign-in and connection.");
       return data;
     } catch (failure) {
-      if (failure.name === "AbortError") throw new Error("The request timed out. Its outcome has not been confirmed.");
+      if (failure.name === "AbortError") {
+        if (!timedOut && external?.aborted) {
+          const cancelled = new Error("Request cancelled.");
+          cancelled.aborted = true;
+          throw cancelled;
+        }
+        throw new Error("The request timed out. Its outcome has not been confirmed.");
+      }
       throw failure;
-    } finally { clearTimeout(timeout); }
+    } finally {
+      clearTimeout(timeout);
+      if (external) external.removeEventListener("abort", onExternalAbort);
+    }
   }
   function options(select, choices, placeholder) {
     select.replaceChildren();
@@ -181,12 +224,15 @@
   }
   function table(title, columns, items, opts = null) {
     const compact = Boolean(opts && opts.compact);
+    const pageLimit = typeof PAGE_SIZE === "number" ? PAGE_SIZE : 120;
+    const maxRows = Math.max(1, Math.min(Number(opts?.pageSize) || pageLimit, pageLimit));
+    const list = Array.isArray(items) ? items : [];
+    const totalPages = Math.max(1, Math.ceil(list.length / maxRows));
+    let localPage = 1;
     const card = node("div", null, "accounting-table-card");
     const headerBar = node("div", null, "accounting-table-header");
-    headerBar.append(
-      node("div", title, "accounting-table-title"),
-      node("span", `${items.length} ${items.length === 1 ? "row" : "rows"}`, "accounting-table-count")
-    );
+    const countBadge = node("span", "", "accounting-table-count");
+    headerBar.append(node("div", title, "accounting-table-title"), countBadge);
     const wrap = node("div", null, compact ? "table-responsive accounting-table-scroll-compact" : "table-responsive");
     wrap.tabIndex = 0; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", title);
     const grid = node("table", null, "table table-hover align-middle mb-0");
@@ -196,25 +242,51 @@
       const th = node("th", label, numeric ? "accounting-money" : ""); th.scope = "col"; header.append(th);
     });
     head.append(header);
-    const fragment = document.createDocumentFragment();
-    items.forEach(item => {
-      const tr = node("tr");
-      columns.forEach(([, render, numeric]) => {
-        const td = node("td", null, numeric ? "accounting-money" : "text-break");
-        const content = render(item);
-        if (content instanceof Node) td.append(content); else td.textContent = String(content ?? "—");
-        tr.append(td);
+    const inlinePager = totalPages > 1 ? node("div", null, "accounting-inline-pager") : null;
+    function renderSlice() {
+      const start = (localPage - 1) * maxRows;
+      const slice = list.slice(start, start + maxRows);
+      countBadge.textContent = totalPages > 1
+        ? `Showing ${start + 1}–${start + slice.length} of ${list.length} rows (${maxRows}/page)`
+        : `${slice.length} ${slice.length === 1 ? "row" : "rows"}`;
+      const fragment = document.createDocumentFragment();
+      slice.forEach(item => {
+        const tr = node("tr");
+        columns.forEach(([, render, numeric]) => {
+          const td = node("td", null, numeric ? "accounting-money" : "text-break");
+          const content = render(item);
+          if (content instanceof Node) td.append(content); else td.textContent = String(content ?? "—");
+          tr.append(td);
+        });
+        fragment.append(tr);
       });
-      fragment.append(tr);
-    });
-    if (!items.length) {
-      const tr = node("tr"), td = node("td", "No entries for this scope and filters.", "text-muted py-4 text-center");
-      td.colSpan = columns.length; tr.append(td); fragment.append(tr);
+      if (!slice.length) {
+        const tr = node("tr"), td = node("td", "No entries for this scope and filters.", "text-muted py-4 text-center");
+        td.colSpan = columns.length; tr.append(td); fragment.append(tr);
+      }
+      body.replaceChildren(fragment);
+      wrap.scrollTop = 0;
+      if (inlinePager) {
+        inlinePager.replaceChildren();
+        const controls = node("div", null, "d-flex flex-wrap gap-1 align-items-center");
+        const firstBtn = button("First", () => { localPage = 1; renderSlice(); }, "btn btn-outline-secondary btn-sm", "bi-chevron-double-left");
+        const prevBtn = button("Previous", () => { if (localPage > 1) { localPage--; renderSlice(); } }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
+        const nextBtn = button("Next", () => { if (localPage < totalPages) { localPage++; renderSlice(); } }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
+        firstBtn.disabled = localPage <= 1;
+        prevBtn.disabled = localPage <= 1;
+        nextBtn.disabled = localPage >= totalPages;
+        controls.append(firstBtn, prevBtn, nextBtn);
+        inlinePager.append(node("span", `Page ${localPage} of ${totalPages} · max ${maxRows} rows per page`, "text-muted"), controls);
+      }
     }
-    body.append(fragment);
-    grid.append(head, body); wrap.append(grid); card.append(headerBar, wrap); return card;
+    renderSlice();
+    grid.append(head, body); wrap.append(grid);
+    if (inlinePager) card.append(headerBar, wrap, inlinePager);
+    else card.append(headerBar, wrap);
+    return card;
   }
   function clearResults() {
+    abortListRequest();
     ++state.list; ++state.detail;
     state.items = [];
     el("results").replaceChildren(); el("pagination").replaceChildren(); el("pagination").hidden = true;
@@ -228,6 +300,7 @@
     el("refresh").disabled = state.pending || state.loading || Boolean(state.editor?.uncertain || state.setup?.uncertain);
     el("filter-form").querySelectorAll("input,select,button").forEach(input => { input.disabled = blocked; });
     el("toolbar").querySelectorAll("button").forEach(input => { input.disabled = blocked || !state.live; });
+    el("pagination").querySelectorAll("button").forEach(input => { if (blocked) input.disabled = true; });
     el("setup-fields").disabled = blocked || !state.opening || Boolean(state.setup?.uncertain);
     el("activate").disabled = blocked || state.paymentBlockers.length > 0 || (!state.opening && !state.setup?.uncertain);
     el("complete-all-payments").disabled = blocked || !state.paymentBlockers.length;
@@ -350,7 +423,9 @@
 
   function renderPaymentBlockers(data) {
     const section = el("payment-blockers"), list = el("payment-blockers-list");
-    state.paymentBlockers = Array.isArray(data?.payments) ? data.payments : [];
+    const pager = el("payment-blockers-pagination");
+    const limit = typeof PAGE_SIZE === "number" ? PAGE_SIZE : 120;
+    state.paymentBlockers = Array.isArray(data?.payments) ? data.payments.slice(0, limit) : [];
     list.replaceChildren();
     state.paymentBlockers.forEach(payment => {
       const row = node("div", null, "list-group-item bg-transparent");
@@ -364,14 +439,46 @@
       layout.append(details, action); row.append(layout); list.append(row);
     });
     section.hidden = !state.paymentBlockers.length;
+    const more = Boolean(data?.has_more || data?.truncated);
     message(el("payment-blockers-status"), state.paymentBlockers.length
-      ? `${state.paymentBlockers.length}${data?.truncated ? "+" : ""} captured payment${state.paymentBlockers.length === 1 ? "" : "s"} block activation.`
+      ? `${state.paymentBlockers.length}${more ? "+" : ""} captured payment${state.paymentBlockers.length === 1 ? "" : "s"} block activation.`
       : "No captured payments are waiting for sale completion.");
+    if (pager) {
+      pager.replaceChildren();
+      const paging = state.blockerPaging || {page: 1, stack: [], cursor: null};
+      paging.hasMore = more;
+      paging.nextCursor = data?.next_cursor || null;
+      if (more || paging.page > 1) {
+        const controls = node("div", null, "d-flex flex-wrap gap-2 align-items-center");
+        const prev = button("Previous", () => {
+          if (!paging.stack.length) return;
+          paging.cursor = paging.stack.pop();
+          paging.page = Math.max(1, paging.page - 1);
+          loadPaymentBlockers();
+        }, "btn btn-outline-danger btn-sm", "bi-chevron-left");
+        prev.disabled = paging.page <= 1;
+        const next = button("Next", () => {
+          if (!paging.hasMore || !paging.nextCursor) return;
+          paging.stack.push(paging.cursor);
+          paging.cursor = paging.nextCursor;
+          paging.page += 1;
+          loadPaymentBlockers();
+        }, "btn btn-outline-danger btn-sm", "bi-chevron-right");
+        next.disabled = !paging.hasMore || !paging.nextCursor;
+        controls.append(prev, next);
+        pager.append(node("span", `Page ${paging.page} · showing ${state.paymentBlockers.length} (max ${limit} per page)`, "small text-muted"), controls);
+        pager.hidden = false;
+      } else {
+        pager.hidden = true;
+      }
+    }
     syncControls();
   }
 
-  async function loadPaymentBlockers() {
-    const data = await request(`${API}/payment-blockers`);
+  async function loadPaymentBlockers(reset = false) {
+    if (reset) state.blockerPaging = emptyPaging();
+    const qs = query({per_page: PAGE_SIZE, cursor: state.blockerPaging.cursor});
+    const data = await request(`${API}/payment-blockers?${qs}`);
     renderPaymentBlockers(data);
   }
 
@@ -381,7 +488,7 @@
     if (action) action.textContent = "Completing…";
     try {
       await request(`${API}/payment-blockers/${encodeURIComponent(paymentId)}/complete`, {});
-      await loadPaymentBlockers();
+      await loadPaymentBlockers(true);
       if (!state.paymentBlockers.length) {
         message(el("notice"), "All captured payments now have completed sales. Activation is available after the opening review refreshes.");
         await loadAccounting();
@@ -754,13 +861,24 @@
       tab.classList.toggle("active", active); tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1; });
     el("panel").setAttribute("aria-labelledby", `accounting-tab-${state.tab}`);
     el("panel-title").textContent = labels[state.tab]; el("panel-help").textContent = helps[state.tab];
-    const dates = ["statements", "journals"].includes(state.tab);
+    const dates = DATE_TABS.has(state.tab);
+    const datesRequired = state.tab === "statements";
     el("start-group").hidden = !dates; el("end-group").hidden = !dates;
-    el("start").required = dates; el("end").required = dates;
+    el("start").required = datesRequired; el("end").required = datesRequired;
     const kinds = state.tab === "statements" ? [["profit-loss", "Profit and loss"], ["balance-sheet", "Balance sheet"], ["trial-balance", "Trial balance"]] :
-      state.tab === "invoices" ? [["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] : [];
+      state.tab === "invoices" ? [["", "All document types"], ["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] :
+      state.tab === "assets" ? [["", "All statuses"], ["active", "Active only"], ["disposed", "Disposed only"]] :
+      state.tab === "payables" ? [["", "All bills"], ["true", "Unpaid balance only"]] : [];
+    const kindLabels = {statements: "Report type", invoices: "Document type", assets: "Asset status", payables: "Payment status"};
+    if (el("kind-label")) el("kind-label").textContent = kindLabels[state.tab] || "Filter";
     el("kind-group").hidden = !kinds.length; options(el("kind"), kinds);
-    if (el("filter-wrap")) el("filter-wrap").hidden = !dates && !kinds.length;
+    const searchable = Boolean(SEARCH_PLACEHOLDERS[state.tab]);
+    if (el("search-group")) el("search-group").hidden = !searchable;
+    if (el("search")) {
+      el("search").value = "";
+      el("search").placeholder = SEARCH_PLACEHOLDERS[state.tab] || "Search prefix or #ID";
+    }
+    if (el("filter-wrap")) el("filter-wrap").hidden = !dates && !kinds.length && !searchable;
     const toolbar = el("toolbar"); toolbar.replaceChildren();
     const actions = {
       statements: [["Lock period…", periodLock, "btn btn-outline-danger", "bi-lock"]],
@@ -785,12 +903,25 @@
   }
   function filters() {
     const result = {location_id: el("location").value};
-    if (["statements", "journals"].includes(state.tab)) {
-      result.start = date(el("start").value, "From date"); result.end = date(el("end").value, "Through date");
-      if (result.start > result.end) throw new Error("From date cannot be after Through date.");
+    if (DATE_TABS.has(state.tab)) {
+      const startVal = el("start").value.trim(), endVal = el("end").value.trim();
+      if (state.tab === "statements" || startVal) result.start = date(startVal, "From date");
+      if (state.tab === "statements" || endVal) result.end = date(endVal, "Through date");
+      if (result.start && result.end && result.start > result.end) throw new Error("From date cannot be after Through date.");
     }
-    if (["statements", "invoices"].includes(state.tab)) result.kind = el("kind").value;
-    if (["journals", "payables", "invoices"].includes(state.tab)) result.page = state.page;
+    if (state.tab === "statements" || state.tab === "invoices") {
+      if (el("kind").value) result.kind = el("kind").value;
+    } else if (state.tab === "assets" && el("kind").value) {
+      result.status = el("kind").value;
+    } else if (state.tab === "payables" && el("kind").value) {
+      result.only_open = el("kind").value;
+    }
+    const q = el("search")?.value?.trim();
+    if (q && SEARCH_PLACEHOLDERS[state.tab]) result.q = q;
+    if (PAGED_TABS.has(state.tab)) {
+      result.per_page = PAGE_SIZE;
+      if (state.paging.cursor) result.cursor = state.paging.cursor;
+    }
     return result;
   }
   function rowActions(item, actions) {
@@ -805,9 +936,65 @@
   }
   function journalLines(item) {
     const detail = node("details", null, "accounting-lines-details");
-    detail.append(node("summary", `${item.lines?.length || 0} lines`));
-    detail.append(table(`Journal #${item.id} lines`, [["Location", line => locationName(line.location_id)], ["Account", line => line.account_code],
-      ["Debit", line => displayMoney(line.debit), true], ["Credit", line => displayMoney(line.credit), true]], item.lines || [], {compact: true}));
+    const count = Number.isInteger(item.line_count) ? item.line_count : (item.lines?.length || 0);
+    detail.append(node("summary", `${count} ${count === 1 ? "line" : "lines"}`));
+    const bodyHost = node("div");
+    detail.append(bodyHost);
+    const cols = [["Location", line => locationName(line.location_id)], ["Account", line => line.account_code],
+      ["Debit", line => displayMoney(line.debit), true], ["Credit", line => displayMoney(line.credit), true]];
+    const t = token(), seq = state.list, locId = el("location").value;
+    const linePaging = emptyPaging();
+    let loaded = false, inFlight = false;
+    async function loadLinesPage() {
+      if (inFlight || !current(t) || seq !== state.list) return;
+      inFlight = true;
+      bodyHost.replaceChildren(node("div", "Loading journal lines…", "small text-muted py-1"));
+      try {
+        const qs = query({location_id: locId, per_page: PAGE_SIZE, cursor: linePaging.cursor});
+        const data = await request(`${API}/journals/${id(item.id)}/lines?${qs}`);
+        if (!current(t) || seq !== state.list) return;
+        const rows = Array.isArray(data.items) ? data.items : [];
+        linePaging.hasMore = Boolean(data.has_more);
+        linePaging.nextCursor = data.next_cursor || null;
+        loaded = true;
+        bodyHost.replaceChildren(table(`Journal #${item.id} lines`, cols, rows, {compact: true}));
+        if (linePaging.hasMore || linePaging.page > 1) {
+          const nav = node("div", null, "accounting-inline-pager border rounded-bottom");
+          const controls = node("div", null, "d-flex flex-wrap gap-1");
+          const prev = button("Previous", () => {
+            if (!linePaging.stack.length) return;
+            linePaging.cursor = linePaging.stack.pop();
+            linePaging.page = Math.max(1, linePaging.page - 1);
+            loadLinesPage();
+          }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
+          prev.disabled = linePaging.page <= 1;
+          const next = button("Next", () => {
+            if (!linePaging.hasMore || !linePaging.nextCursor) return;
+            linePaging.stack.push(linePaging.cursor);
+            linePaging.cursor = linePaging.nextCursor;
+            linePaging.page += 1;
+            loadLinesPage();
+          }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
+          next.disabled = !linePaging.hasMore || !linePaging.nextCursor;
+          controls.append(prev, next);
+          nav.append(node("span", `Page ${linePaging.page} · ${rows.length} lines (max ${PAGE_SIZE}/page)`, "text-muted"), controls);
+          bodyHost.append(nav);
+        }
+      } catch (failure) {
+        if (current(t) && seq === state.list) {
+          bodyHost.replaceChildren(node("div", failure.message, "small text-danger py-1"));
+        }
+      } finally { inFlight = false; }
+    }
+    detail.addEventListener("toggle", () => {
+      if (!detail.open || loaded || inFlight) return;
+      if (Array.isArray(item.lines)) {
+        loaded = true;
+        bodyHost.replaceChildren(table(`Journal #${item.id} lines`, cols, item.lines, {compact: true}));
+        return;
+      }
+      loadLinesPage();
+    });
     return detail;
   }
   function sourceBadge(type) {
@@ -853,6 +1040,14 @@
         node("div", `${displayMoney(data.total_value)} ${state.status.currency}`, "accounting-kpi-value")
       );
       kpiGrid.append(kpiCard);
+      if (data.total_quantity != null) {
+        const qtyCard = node("div", null, "accounting-kpi-card");
+        qtyCard.append(
+          node("div", "Total remaining units", "accounting-kpi-label"),
+          node("div", Number(data.total_quantity).toLocaleString(), "accounting-kpi-value")
+        );
+        kpiGrid.append(qtyCard);
+      }
       el("results").append(kpiGrid);
     }
     const caption = `${labels[state.tab]} · ${selectedLocation()?.name || "All locations"} · ${state.status.currency}`;
@@ -879,41 +1074,68 @@
   }
   function paginate(data) {
     const nav = el("pagination"); nav.replaceChildren();
-    if (!["journals", "payables", "invoices"].includes(state.tab)) { nav.hidden = true; return; }
-    const total = Math.max(1, Number(data.total_pages) || 1);
-    const currentPage = data.page || state.page;
+    if (!PAGED_TABS.has(state.tab)) { nav.hidden = true; return; }
+    state.paging.hasMore = Boolean(data.has_more);
+    state.paging.nextCursor = data.next_cursor || null;
+    const perPage = Math.min(Number(data.per_page) || PAGE_SIZE, PAGE_SIZE);
     const controls = node("div", null, "d-flex flex-wrap gap-2 align-items-center");
-    const previous = button("Previous", () => { if (!acknowledgeDraft()) return; state.page--; loadList(); }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
-    previous.disabled = state.page <= 1;
-    const next = button("Next", () => { if (!acknowledgeDraft()) return; state.page++; loadList(); }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
-    next.disabled = state.page >= total;
-    controls.append(previous, next);
-    const summary = node("span", `Page ${currentPage} of ${total} · ${state.items.length} ${state.items.length === 1 ? "entry" : "entries"} on this page`, "small text-muted");
+    const first = button("First", () => {
+      if (!acknowledgeDraft() || state.paging.page <= 1) return;
+      resetPaging(); loadList();
+    }, "btn btn-outline-secondary btn-sm", "bi-chevron-double-left");
+    first.disabled = state.paging.page <= 1;
+    const previous = button("Previous", () => {
+      if (!acknowledgeDraft() || !state.paging.stack.length) return;
+      state.paging.cursor = state.paging.stack.pop();
+      state.paging.page = Math.max(1, state.paging.page - 1);
+      loadList();
+    }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
+    previous.disabled = state.paging.page <= 1;
+    const next = button("Next", () => {
+      if (!acknowledgeDraft() || !state.paging.hasMore || !state.paging.nextCursor) return;
+      state.paging.stack.push(state.paging.cursor);
+      state.paging.cursor = state.paging.nextCursor;
+      state.paging.page += 1;
+      loadList();
+    }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
+    next.disabled = !state.paging.hasMore || !state.paging.nextCursor;
+    controls.append(first, previous, next);
+    const tail = state.paging.hasMore ? "More records available" : "End of records";
+    const summary = node("span", `Page ${state.paging.page} · ${state.items.length} ${state.items.length === 1 ? "row" : "rows"} shown (max ${perPage}/page) · ${tail}`, "small text-muted");
     nav.append(summary, controls); nav.hidden = false;
   }
   async function loadList() {
     clearResults(); message(el("error"), "");
     if (!state.live || !online() || !usable()) { error("Reconnect and refresh to load live accounting records."); return; }
-    if (!selectedLocation() && !["statements", "inventory", "invoices", "journals"].includes(state.tab)) {
+    if (!selectedLocation() && !["statements", "inventory", "invoices", "journals", "expenses", "assets", "receivables", "payables"].includes(state.tab)) {
       el("results").append(node("p", "Choose a specific location to view this operational register.", "alert alert-info")); return;
     }
     let params;
     try { params = filters(); } catch (failure) { error(failure.message); return; }
     const t = token(), seq = ++state.list, tab = state.tab;
+    const controller = new AbortController();
+    state.listAbort = controller;
     el("results").append(skeleton(5)); el("results").setAttribute("aria-busy", "true");
     try {
-      const data = await request(`${API}/${tab}?${query(params)}`);
+      const data = await request(`${API}/${tab}?${query(params)}`, null, {signal: controller.signal});
       if (!current(t) || seq !== state.list || tab !== state.tab) return;
       el("results").replaceChildren();
       if (tab === "statements") renderStatements(data, params);
       else {
         if (!Array.isArray(data.items)) throw new Error("The accounting list response must contain items.");
-        state.items = data.items; renderList(data); paginate(data);
+        state.items = data.items.slice(0, PAGE_SIZE);
+        renderList({...data, items: state.items});
+        paginate(data);
       }
+      const scroller = el("results").querySelector(".table-responsive");
+      if (scroller) scroller.scrollTop = 0;
     } catch (failure) {
-      if (!current(t) || seq !== state.list) return;
+      if (failure?.aborted || !current(t) || seq !== state.list) return;
       el("results").replaceChildren(); error(failure.message);
-    } finally { if (seq === state.list) { el("results").removeAttribute("aria-busy"); syncControls(); } }
+    } finally {
+      if (state.listAbort === controller) state.listAbort = null;
+      if (seq === state.list) { el("results").removeAttribute("aria-busy"); syncControls(); }
+    }
   }
   function snapshotNode(value, depth = 0) {
     if (value == null || typeof value !== "object") return node("span", value == null ? "—" : value);
@@ -965,6 +1187,8 @@
       error("An earlier posting has an unconfirmed outcome. Retry it with its retained request key before refreshing."); return;
     }
     state.epoch++; const t = token(), seq = ++state.load;
+    resetPaging();
+    state.blockerPaging = emptyPaging();
     state.live = false; state.loading = true; clearResults();
     el("opening-summary").replaceChildren(); el("opening-warnings").replaceChildren(); el("opening-warnings").hidden = true;
     el("book-status").textContent = ""; message(el("error"), ""); el("loading").hidden = false;
@@ -984,7 +1208,7 @@
         const opening = await request(`${API}/opening`);
         if (!current(t) || seq !== state.load) return;
         state.opening = opening; renderOpening(opening);
-        await loadPaymentBlockers();
+        await loadPaymentBlockers(true);
         if (!current(t) || seq !== state.load) return;
         if (!state.setup) {
           el("setup-progress").textContent = "";
@@ -1032,14 +1256,24 @@
   el("complete-all-payments").addEventListener("click", completeAllPaymentBlockers);
   el("setup-form").addEventListener("input", updateEquity);
   el("refresh").addEventListener("click", loadAccounting);
-  el("location").addEventListener("change", () => { state.page = 1; updateScope(); loadList(); });
-  el("filter-form").addEventListener("submit", event => { event.preventDefault(); state.page = 1; loadList(); });
-  ["start", "end"].forEach(name => el(name).addEventListener("change", clearResults));
-  el("kind").addEventListener("change", () => { state.page = 1; loadList(); });
+  el("location").addEventListener("change", () => { resetPaging(); updateScope(); loadList(); });
+  el("filter-form").addEventListener("submit", event => { event.preventDefault(); resetPaging(); loadList(); });
+  ["start", "end"].forEach(name => el(name).addEventListener("change", () => { resetPaging(); clearResults(); }));
+  el("kind").addEventListener("change", () => { resetPaging(); loadList(); });
+  if (el("search")) {
+    el("search").addEventListener("input", () => {
+      if (state.searchTimer) clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(() => {
+        state.searchTimer = null;
+        if (!state.live || !usable() || !online()) return;
+        resetPaging(); loadList();
+      }, 250);
+    });
+  }
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => {
       if (!acknowledgeDraft() || state.pending || !usable()) return;
-      state.tab = tab.dataset.accountingTab; state.page = 1; configureTab(); loadList();
+      state.tab = tab.dataset.accountingTab; resetPaging(); configureTab(); loadList();
     });
     tab.addEventListener("keydown", event => {
       let target;
@@ -1051,7 +1285,8 @@
     });
   });
   function clearLiveAccounting() {
-    state.epoch++; state.live = false; clearResults(); state.opening = null;
+    if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+    state.epoch++; state.live = false; resetPaging(); clearResults(); state.opening = null;
     el("opening-summary").replaceChildren(); el("opening-warnings").replaceChildren(); el("opening-warnings").hidden = true;
     updateEquity(); error("Offline: financial data is unavailable. Drafts stay on this screen, but no accounting form can be submitted or queued."); syncControls();
   }
@@ -1076,6 +1311,9 @@
   // Leaving this SPA section discards rendered financial results, not an editable
   // form or its retry key. Re-entry always invokes the live section loader.
   new MutationObserver(() => {
-    if (!visible()) { state.epoch++; clearResults(); el("opening-summary").replaceChildren(); }
+    if (!visible()) {
+      if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
+      state.epoch++; resetPaging(); clearResults(); el("opening-summary").replaceChildren();
+    }
   }).observe(root, {attributes: true, attributeFilter: ["style", "hidden"]});
 })();

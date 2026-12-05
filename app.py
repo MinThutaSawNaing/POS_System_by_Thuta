@@ -3835,7 +3835,37 @@ with app.app_context():
         # Keep these explicit for databases created before the memory models
         # existed.  IF NOT EXISTS makes startup safe and idempotent on SQLite.
         'CREATE INDEX IF NOT EXISTS idx_memory_registry_owner ON memory_registry(user_id, branch_id, scope)',
-        'CREATE INDEX IF NOT EXISTS idx_memory_audit_actor_branch ON memory_audit(actor_user_id, branch_id, created_at)'
+        'CREATE INDEX IF NOT EXISTS idx_memory_audit_actor_branch ON memory_audit(actor_user_id, branch_id, created_at)',
+        # Accounting million-row scale indexes (covering, partial, and keyset-aligned).
+        'CREATE INDEX IF NOT EXISTS idx_acc_journal_date_id ON accounting_journal(date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_journal_type_date_id ON accounting_journal(source_type, date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_journal_memo_nocase ON accounting_journal(memo COLLATE NOCASE, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_line_journal_loc ON accounting_line(journal_id, location_id, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_line_account_ref ON accounting_line(account_code, reference, amount_minor)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_asset_loc_id ON accounting_asset(location_id, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_asset_status_id ON accounting_asset(status, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_asset_loc_status_id ON accounting_asset(location_id, status, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_asset_name_nocase ON accounting_asset(name COLLATE NOCASE, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_payable_loc_id ON accounting_payable(location_id, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_payable_open_id ON accounting_payable(id) WHERE balance_minor > 0',
+        'CREATE INDEX IF NOT EXISTS idx_acc_payable_loc_open_id ON accounting_payable(location_id, id) WHERE balance_minor > 0',
+        'CREATE INDEX IF NOT EXISTS idx_acc_payable_ref_nocase ON accounting_payable(reference COLLATE NOCASE, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_doc_date_id ON accounting_document(date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_doc_kind_date_id ON accounting_document(kind, date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_doc_loc_date_id ON accounting_document(location_id, date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_doc_loc_kind_date_id ON accounting_document(location_id, kind, date, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_doc_number_nocase ON accounting_document(number COLLATE NOCASE, id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_layer_active_loc_prod ON accounting_layer(location_id, product_id, remaining, remaining_minor) WHERE remaining > 0',
+        'CREATE INDEX IF NOT EXISTS idx_acc_layer_fifo ON accounting_layer(location_id, product_id, received_at, id) WHERE remaining > 0',
+        'CREATE INDEX IF NOT EXISTS idx_acc_layer_wh_active ON accounting_layer(warehouse_id, remaining) WHERE remaining > 0',
+        'CREATE INDEX IF NOT EXISTS idx_acc_daily_loc_date ON accounting_daily_balance(location_id, date, account_code, net_minor)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_daily_date_acc ON accounting_daily_balance(date, account_code, net_minor)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_jloc_loc_date_id ON accounting_journal_location(location_id, date, journal_id)',
+        'CREATE INDEX IF NOT EXISTS idx_acc_jloc_loc_type_date_id ON accounting_journal_location(location_id, source_type, date, journal_id)',
+        'CREATE INDEX IF NOT EXISTS idx_debt_active_id ON debt(id) WHERE balance > 0',
+        'CREATE INDEX IF NOT EXISTS idx_debt_branch_active_id ON debt(branch_id, id) WHERE balance > 0',
+        'CREATE INDEX IF NOT EXISTS idx_customer_name_nocase ON customer(name COLLATE NOCASE, id)',
+        'CREATE INDEX IF NOT EXISTS idx_payment_intent_blocker ON payment_intent(created_at, id) WHERE status = \'SUCCESS\' AND sale_transaction_id IS NULL',
     ]
     for index_sql in performance_indexes:
         try:

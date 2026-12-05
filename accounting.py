@@ -14,8 +14,15 @@ import re
 
 from flask import Blueprint, current_app, has_app_context, has_request_context, jsonify, request, session
 from sqlalchemy import event, func, inspect, select, text
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, attributes, selectinload
+
+from accounting_paging import (
+    ACCOUNTING_PAGE_SIZE, bounded_page_size, decode_cursor, encode_cursor,
+    page_response, prefix_pattern, search_query, seek_asc_id, seek_asc_pair,
+    seek_desc_id, seek_desc_pair, seek_prefix_asc,
+)
 
 
 ACCOUNTS = {
@@ -138,6 +145,11 @@ def _models(db):
         actor_id = db.Column(db.Integer)
         reversal_of = db.Column(db.Integer, db.ForeignKey('accounting_journal.id'), unique=True)
         lines = db.relationship('Line', back_populates='journal', lazy='selectin', order_by='Line.id')
+        __table_args__ = (
+            db.Index('idx_acc_journal_date_id', 'date', 'id'),
+            db.Index('idx_acc_journal_type_date_id', 'source_type', 'date', 'id'),
+            db.Index('idx_acc_journal_memo_nocase', text('memo COLLATE NOCASE'), 'id'),
+        )
 
     class Line(db.Model):
         __tablename__ = 'accounting_line'
@@ -148,7 +160,11 @@ def _models(db):
         amount_minor = db.Column(db.BigInteger, nullable=False)
         reference = db.Column(db.String(200))
         journal = db.relationship(Journal, back_populates='lines')
-        __table_args__ = (db.CheckConstraint(f'amount_minor != 0 AND amount_minor BETWEEN {-MAX_MINOR} AND {MAX_MINOR}'),)
+        __table_args__ = (
+            db.CheckConstraint(f'amount_minor != 0 AND amount_minor BETWEEN {-MAX_MINOR} AND {MAX_MINOR}'),
+            db.Index('idx_acc_line_journal_loc', 'journal_id', 'location_id', 'id'),
+            db.Index('idx_acc_line_account_ref', 'account_code', 'reference', 'amount_minor'),
+        )
 
     class Asset(db.Model):
         __tablename__ = 'accounting_asset'
@@ -168,6 +184,10 @@ def _models(db):
             db.CheckConstraint('salvage_minor >= 0 AND salvage_minor <= cost_minor'),
             db.CheckConstraint('accumulated_minor >= 0 AND accumulated_minor <= cost_minor - salvage_minor'),
             db.CheckConstraint("status IN ('active', 'disposed') AND life_months > 0"),
+            db.Index('idx_acc_asset_loc_id', 'location_id', 'id'),
+            db.Index('idx_acc_asset_status_id', 'status', 'id'),
+            db.Index('idx_acc_asset_loc_status_id', 'location_id', 'status', 'id'),
+            db.Index('idx_acc_asset_name_nocase', text('name COLLATE NOCASE'), 'id'),
         )
 
     class Payable(db.Model):
@@ -185,6 +205,12 @@ def _models(db):
             db.UniqueConstraint('supplier_id', 'reference', name='uq_accounting_supplier_reference'),
             db.CheckConstraint(f'total_minor >= 0 AND total_minor <= {MAX_MINOR}'),
             db.CheckConstraint('balance_minor >= 0 AND balance_minor <= total_minor'),
+            db.Index('idx_acc_payable_loc_id', 'location_id', 'id'),
+            db.Index('idx_acc_payable_open_id', 'id',
+                     sqlite_where=text('balance_minor > 0'), postgresql_where=text('balance_minor > 0')),
+            db.Index('idx_acc_payable_loc_open_id', 'location_id', 'id',
+                     sqlite_where=text('balance_minor > 0'), postgresql_where=text('balance_minor > 0')),
+            db.Index('idx_acc_payable_ref_nocase', text('reference COLLATE NOCASE'), 'id'),
         )
 
     class Document(db.Model):
@@ -200,6 +226,11 @@ def _models(db):
         __table_args__ = (
             db.CheckConstraint("kind IN ('sales', 'sales-return', 'purchase', 'purchase-return')"),
             db.CheckConstraint(f'total_minor >= 0 AND total_minor <= {MAX_MINOR}'),
+            db.Index('idx_acc_doc_date_id', 'date', 'id'),
+            db.Index('idx_acc_doc_kind_date_id', 'kind', 'date', 'id'),
+            db.Index('idx_acc_doc_loc_date_id', 'location_id', 'date', 'id'),
+            db.Index('idx_acc_doc_loc_kind_date_id', 'location_id', 'kind', 'date', 'id'),
+            db.Index('idx_acc_doc_number_nocase', text('number COLLATE NOCASE'), 'id'),
         )
 
     class Command(db.Model):
@@ -210,7 +241,53 @@ def _models(db):
         fingerprint = db.Column(db.String(64), nullable=False)
         response = db.Column(db.JSON, nullable=False)
 
-    models = {c.__name__: c for c in (Config, Location, Journal, Line, Asset, Payable, Document, Command)}
+    class DailyBalance(db.Model):
+        """Pre-aggregated daily account balances for O(days) statements at million-row scale."""
+        __tablename__ = 'accounting_daily_balance'
+        date = db.Column(db.Date, primary_key=True)
+        location_id = db.Column(db.Integer, db.ForeignKey('accounting_location.id'), primary_key=True)
+        account_code = db.Column(db.String(40), primary_key=True)
+        net_minor = db.Column(db.BigInteger, nullable=False, default=0)
+        debit_minor = db.Column(db.BigInteger, nullable=False, default=0)
+        credit_minor = db.Column(db.BigInteger, nullable=False, default=0)
+        line_count = db.Column(db.Integer, nullable=False, default=0)
+        __table_args__ = (
+            db.Index('idx_acc_daily_loc_date', 'location_id', 'date', 'account_code', 'net_minor'),
+            db.Index('idx_acc_daily_date_acc', 'date', 'account_code', 'net_minor'),
+        )
+
+    class JournalLocation(db.Model):
+        """Location-indexed journal lookup table to avoid O(N) correlated EXISTS scans."""
+        __tablename__ = 'accounting_journal_location'
+        location_id = db.Column(db.Integer, db.ForeignKey('accounting_location.id'), primary_key=True)
+        journal_id = db.Column(db.Integer, db.ForeignKey('accounting_journal.id'), primary_key=True)
+        date = db.Column(db.Date, nullable=False)
+        source_type = db.Column(db.String(48), nullable=False)
+        __table_args__ = (
+            db.Index('idx_acc_jloc_loc_date_id', 'location_id', 'date', 'journal_id'),
+            db.Index('idx_acc_jloc_loc_type_date_id', 'location_id', 'source_type', 'date', 'journal_id'),
+        )
+
+    class InventorySummary(db.Model):
+        """Per-location FIFO valuation totals maintained atomically for O(1) KPI reads."""
+        __tablename__ = 'accounting_inventory_summary'
+        location_id = db.Column(db.Integer, db.ForeignKey('accounting_location.id'), primary_key=True)
+        total_quantity = db.Column(db.BigInteger, nullable=False, default=0)
+        total_value_minor = db.Column(db.BigInteger, nullable=False, default=0)
+
+    class RollupState(db.Model):
+        """High-watermark tracker enabling instant O(1) rollup freshness checks."""
+        __tablename__ = 'accounting_rollup_state'
+        id = db.Column(db.Integer, primary_key=True, default=1)
+        last_line_id = db.Column(db.Integer, nullable=False, default=0)
+        last_journal_id = db.Column(db.Integer, nullable=False, default=0)
+        last_layer_id = db.Column(db.Integer, nullable=False, default=0)
+        __table_args__ = (db.CheckConstraint('id = 1'),)
+
+    models = {c.__name__: c for c in (
+        Config, Location, Journal, Line, Asset, Payable, Document, Command,
+        DailyBalance, JournalLocation, InventorySummary, RollupState,
+    )}
     db._accounting_models = models
     return models
 
@@ -319,12 +396,193 @@ class AccountingService:
         identity = inspect(obj).identity
         if identity is None or obj in self.db.session.deleted:
             raise AccountingError('Accounting record is not available for update', 409)
+        layer_delta = None
+        if model is getattr(self, 'Layer', None) and ('remaining' in values or 'remaining_minor' in values):
+            old_rem = int(obj.remaining or 0)
+            old_val = int(obj.remaining_minor or 0)
+            new_rem = int(values.get('remaining', old_rem))
+            new_val = int(values.get('remaining_minor', old_val))
+            dq, dv = new_rem - old_rem, new_val - old_val
+            if dq or dv:
+                layer_delta = (obj.location_id, dq, dv)
         criteria = [column == value for column, value in zip(mapper.primary_key, identity)]
         statement = model.__table__.update().where(*criteria).values(**values)
         self.db.session.execute(statement.execution_options(_accounting_guard_token=self._mutation_token))
+        if layer_delta is not None:
+            loc_id, dq, dv = layer_delta
+            self._upsert_inventory_summary(self.db.session.connection(), [(loc_id, dq, dv)])
         for key, value in values.items():
             attributes.set_committed_value(obj, key, value)
         return obj
+
+    def _upsert_inventory_summary(self, connection, deltas):
+        if not deltas:
+            return
+        table = self.InventorySummary.__table__
+        opts = {'_accounting_guard_token': self._mutation_token}
+        for loc_id, dq, dv in deltas:
+            stmt = sqlite_insert(table).values(
+                location_id=loc_id, total_quantity=dq, total_value_minor=dv,
+            )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=['location_id'],
+                set_={
+                    'total_quantity': table.c.total_quantity + stmt.excluded.total_quantity,
+                    'total_value_minor': table.c.total_value_minor + stmt.excluded.total_value_minor,
+                },
+            )
+            connection.execute(stmt.execution_options(**opts))
+
+    def _apply_flush_rollups(self, connection, new_lines, new_layers):
+        opts = {'_accounting_guard_token': self._mutation_token}
+        max_line_id = 0
+        max_journal_id = 0
+        max_layer_id = 0
+        if new_lines:
+            daily = defaultdict(lambda: [0, 0, 0, 0])
+            jlocs = {}
+            for line in new_lines:
+                if line.id and line.id > max_line_id:
+                    max_line_id = line.id
+                if line.journal_id and line.journal_id > max_journal_id:
+                    max_journal_id = line.journal_id
+                journal = line.journal
+                jdate = journal.date
+                jtype = journal.source_type
+                amt = int(line.amount_minor)
+                bucket = daily[(jdate, line.location_id, line.account_code)]
+                bucket[0] += amt
+                if amt > 0:
+                    bucket[1] += amt
+                else:
+                    bucket[2] += -amt
+                bucket[3] += 1
+                jlocs[(line.location_id, line.journal_id)] = (jdate, jtype)
+            daily_table = self.DailyBalance.__table__
+            for (jdate, loc_id, code), (net, deb, cred, cnt) in daily.items():
+                stmt = sqlite_insert(daily_table).values(
+                    date=jdate, location_id=loc_id, account_code=code,
+                    net_minor=net, debit_minor=deb, credit_minor=cred, line_count=cnt,
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=['date', 'location_id', 'account_code'],
+                    set_={
+                        'net_minor': daily_table.c.net_minor + stmt.excluded.net_minor,
+                        'debit_minor': daily_table.c.debit_minor + stmt.excluded.debit_minor,
+                        'credit_minor': daily_table.c.credit_minor + stmt.excluded.credit_minor,
+                        'line_count': daily_table.c.line_count + stmt.excluded.line_count,
+                    },
+                )
+                connection.execute(stmt.execution_options(**opts))
+            jloc_table = self.JournalLocation.__table__
+            jloc_rows = [
+                {'location_id': loc_id, 'journal_id': jid, 'date': jdate, 'source_type': jtype}
+                for (loc_id, jid), (jdate, jtype) in jlocs.items()
+            ]
+            if jloc_rows:
+                stmt = sqlite_insert(jloc_table).values(jloc_rows).on_conflict_do_nothing(
+                    index_elements=['location_id', 'journal_id']
+                )
+                connection.execute(stmt.execution_options(**opts))
+        if new_layers:
+            inv = defaultdict(lambda: [0, 0])
+            for layer in new_layers:
+                if layer.id and layer.id > max_layer_id:
+                    max_layer_id = layer.id
+                if layer.remaining or layer.remaining_minor:
+                    bucket = inv[layer.location_id]
+                    bucket[0] += int(layer.remaining)
+                    bucket[1] += int(layer.remaining_minor)
+            if inv:
+                self._upsert_inventory_summary(
+                    connection, [(loc_id, vals[0], vals[1]) for loc_id, vals in inv.items()]
+                )
+        if max_line_id or max_journal_id or max_layer_id:
+            state_table = self.RollupState.__table__
+            stmt = sqlite_insert(state_table).values(
+                id=1,
+                last_line_id=max_line_id,
+                last_journal_id=max_journal_id,
+                last_layer_id=max_layer_id,
+            )
+            stmt = stmt.on_conflict_do_update(
+                index_elements=['id'],
+                set_={
+                    'last_line_id': func.max(state_table.c.last_line_id, stmt.excluded.last_line_id),
+                    'last_journal_id': func.max(state_table.c.last_journal_id, stmt.excluded.last_journal_id),
+                    'last_layer_id': func.max(state_table.c.last_layer_id, stmt.excluded.last_layer_id),
+                },
+            )
+            connection.execute(stmt.execution_options(**opts))
+
+    def ensure_rollups_synced(self):
+        """O(1) single-query watermark check; catches up upgraded or bulk-seeded DBs."""
+        row = self.db.session.execute(text(
+            'SELECT '
+            'COALESCE((SELECT last_line_id FROM accounting_rollup_state WHERE id = 1), 0), '
+            'COALESCE((SELECT last_journal_id FROM accounting_rollup_state WHERE id = 1), 0), '
+            'COALESCE((SELECT last_layer_id FROM accounting_rollup_state WHERE id = 1), 0), '
+            'COALESCE((SELECT MAX(id) FROM accounting_line), 0), '
+            'COALESCE((SELECT MAX(id) FROM accounting_journal), 0), '
+            'COALESCE((SELECT MAX(id) FROM accounting_layer), 0)'
+        )).one()
+        last_line, last_journal, last_layer, max_line, max_journal, max_layer = row
+        if last_line >= max_line and last_journal >= max_journal and last_layer >= max_layer:
+            return
+        opts = {'_accounting_guard_token': self._mutation_token}
+        conn = self.db.session.connection()
+        if max_line > last_line:
+            conn.execute(text(
+                'INSERT INTO accounting_daily_balance '
+                '(date, location_id, account_code, net_minor, debit_minor, credit_minor, line_count) '
+                'SELECT j.date, l.location_id, l.account_code, '
+                'SUM(l.amount_minor), '
+                'SUM(CASE WHEN l.amount_minor > 0 THEN l.amount_minor ELSE 0 END), '
+                'SUM(CASE WHEN l.amount_minor < 0 THEN -l.amount_minor ELSE 0 END), '
+                'COUNT(l.id) '
+                'FROM accounting_line l '
+                'JOIN accounting_journal j ON j.id = l.journal_id '
+                'WHERE l.id > :last_line AND l.id <= :max_line '
+                'GROUP BY j.date, l.location_id, l.account_code '
+                'ON CONFLICT(date, location_id, account_code) DO UPDATE SET '
+                'net_minor = net_minor + excluded.net_minor, '
+                'debit_minor = debit_minor + excluded.debit_minor, '
+                'credit_minor = credit_minor + excluded.credit_minor, '
+                'line_count = line_count + excluded.line_count'
+            ).execution_options(**opts), {'last_line': last_line, 'max_line': max_line})
+        if max_journal > last_journal:
+            conn.execute(text(
+                'INSERT OR IGNORE INTO accounting_journal_location (location_id, journal_id, date, source_type) '
+                'SELECT DISTINCT l.location_id, j.id, j.date, j.source_type '
+                'FROM accounting_journal j '
+                'JOIN accounting_line l ON l.journal_id = j.id '
+                'WHERE j.id > :last_journal AND j.id <= :max_journal'
+            ).execution_options(**opts), {'last_journal': last_journal, 'max_journal': max_journal})
+        if max_layer > last_layer:
+            conn.execute(self.InventorySummary.__table__.delete().execution_options(**opts))
+            conn.execute(text(
+                'INSERT INTO accounting_inventory_summary (location_id, total_quantity, total_value_minor) '
+                'SELECT location_id, COALESCE(SUM(remaining), 0), COALESCE(SUM(remaining_minor), 0) '
+                'FROM accounting_layer WHERE remaining > 0 GROUP BY location_id'
+            ).execution_options(**opts))
+        state_table = self.RollupState.__table__
+        stmt = sqlite_insert(state_table).values(
+            id=1,
+            last_line_id=max(last_line, max_line),
+            last_journal_id=max(last_journal, max_journal),
+            last_layer_id=max(last_layer, max_layer),
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=['id'],
+            set_={
+                'last_line_id': func.max(state_table.c.last_line_id, stmt.excluded.last_line_id),
+                'last_journal_id': func.max(state_table.c.last_journal_id, stmt.excluded.last_journal_id),
+                'last_layer_id': func.max(state_table.c.last_layer_id, stmt.excluded.last_layer_id),
+            },
+        )
+        conn.execute(stmt.execution_options(**opts))
+        if not (self.db.session.new or self.db.session.dirty or self.db.session.deleted):
+            self.db.session.commit()
 
     def _flush(self):
         # Source installers may call post from before_flush. SQLAlchemy will
@@ -483,12 +741,13 @@ class AccountingService:
             raise AccountingError('Invalid statement date range')
         # Balance sheet and trial balance are as-of reports, not period movement.
         since = start if kind == 'profit-loss' else config.start_date
-        query = self.db.session.query(self.Line.account_code, func.sum(self.Line.amount_minor)).join(
-            self.Journal, self.Line.journal_id == self.Journal.id).filter(
-                self.Journal.date >= since, self.Journal.date <= end)
+        self.ensure_rollups_synced()
+        query = self.db.session.query(
+            self.DailyBalance.account_code, func.sum(self.DailyBalance.net_minor)
+        ).filter(self.DailyBalance.date >= since, self.DailyBalance.date <= end)
         if location_id is not None:
-            query = query.filter(self.Line.location_id == location_id)
-        balances = dict(query.group_by(self.Line.account_code).all())
+            query = query.filter(self.DailyBalance.location_id == location_id)
+        balances = dict(query.group_by(self.DailyBalance.account_code).all())
         rows, totals = [], {}
         income = -sum(balances.get(code, 0) for code, a in ACCOUNTS.items() if a['type'] == 'income')
         expenses = sum(balances.get(code, 0) for code, a in ACCOUNTS.items() if a['type'] == 'expense')
@@ -533,7 +792,9 @@ def _install_guards(service):
     db._accounting_guards = True
     classes = (service.Journal, service.Line, service.Document, service.Command,
                service.Asset, service.Payable, service.Layer, service.Allocation,
-               service.Operation, service.Config, service.Location)
+               service.Operation, service.Config, service.Location,
+               service.DailyBalance, service.JournalLocation,
+               service.InventorySummary, service.RollupState)
     protected = {cls.__tablename__ for cls in classes}
     mutable_columns = {
         service.Asset: {'accumulated_minor', 'status', 'last_depreciation_date'},
@@ -553,6 +814,7 @@ def _install_guards(service):
         if not relevant:
             return
         active = service if has_app_context() and current_app.extensions.get('accounting') is service else None
+        pending_lines, pending_layers = [], []
         for obj in relevant:
             if obj in s.deleted:
                 raise AccountingError('Accounting records cannot be deleted', 409)
@@ -561,23 +823,39 @@ def _install_guards(service):
                     raise AccountingError('Accounting records must be created through the accounting service', 409)
                 if isinstance(obj, service.Line) and obj.journal not in s.new:
                     raise AccountingError('Cannot append lines to an existing journal', 409)
+                if isinstance(obj, service.Line):
+                    pending_lines.append(obj)
+                elif isinstance(obj, service.Layer):
+                    pending_layers.append(obj)
             elif s.is_modified(obj, include_collections=False):
                 raise AccountingError('Accounting records cannot be changed outside an authorized operation', 409)
         # Only ORM flush INSERTs are authorized. Bulk SQL cannot enter this path.
         connection = s.connection()
         connection.info['_accounting_insert_tables'] = protected
         s.info['_accounting_guard_connection'] = connection
+        if pending_lines:
+            s.info.setdefault('_acc_new_lines', []).extend(pending_lines)
+        if pending_layers:
+            s.info.setdefault('_acc_new_layers', []).extend(pending_layers)
 
     @event.listens_for(Session, 'after_flush_postexec')
     def after_flush(s, context):
         connection = s.info.pop('_accounting_guard_connection', None)
-        if connection is not None and not connection.closed:
-            connection.info.pop('_accounting_insert_tables', None)
+        new_lines = s.info.pop('_acc_new_lines', [])
+        new_layers = s.info.pop('_acc_new_layers', [])
+        try:
+            if connection is not None and not connection.closed and (new_lines or new_layers):
+                service._apply_flush_rollups(connection, new_lines, new_layers)
+        finally:
+            if connection is not None and not connection.closed:
+                connection.info.pop('_accounting_insert_tables', None)
 
     @event.listens_for(Session, 'after_commit')
     @event.listens_for(Session, 'after_rollback')
     def clear_config_cache(session):
         session.info.pop('_accounting_config_missing', None)
+        session.info.pop('_acc_new_lines', None)
+        session.info.pop('_acc_new_layers', None)
 
     @event.listens_for(service.Document, 'after_insert')
     def number_document(mapper, connection, target):
@@ -675,17 +953,11 @@ def _register_routes(service):
             raise AccountingError('Location must be a positive integer')
         return s.require_location(int(value)).id
 
-    def page_query(query, serializer):
-        def positive_param(name, default, maximum):
-            value = request.args.get(name, str(default))
-            if not re.fullmatch(r'[1-9][0-9]{0,8}', value) or int(value) > maximum:
-                raise AccountingError(f'Invalid {name}')
-            return int(value)
-        page = positive_param('page', 1, 10_000_000)
-        size = positive_param('per_page', 50, 100)
-        total = query.count()
-        return dict(items=[serializer(o) for o in query.offset((page - 1) * size).limit(size).all()],
-                    page=page, total_pages=(total + size - 1) // size, total=total)
+    def exact_id_term(term):
+        cleaned = term[1:] if term.startswith('#') else term
+        if re.fullmatch(r'[1-9][0-9]{0,9}', cleaned):
+            return int(cleaned)
+        return None
 
     def scoped(query, model, location_id):
         return query.filter(model.location_id == location_id) if location_id is not None else query
@@ -763,14 +1035,25 @@ def _register_routes(service):
         query_fields(())
         return jsonify(s.opening_preview())
 
-    def payment_blocker_dict(intent):
-        branch = db.session.get(s.ns['Branch'], intent.branch_id)
-        user = db.session.get(s.ns['User'], intent.user_id) if 'User' in s.ns else None
-        return dict(id=intent.id, order_id=intent.order_id, transaction_id=intent.transaction_id,
-                    amount=intent.amount, currency=intent.currency,
-                    branch_id=intent.branch_id, branch=branch.name if branch else f'Branch {intent.branch_id}',
-                    user_id=intent.user_id, cashier=getattr(user, 'username', None) or f'User {intent.user_id}',
-                    created_at=intent.created_at.isoformat() if intent.created_at else None)
+    def payment_blocker_dicts(rows):
+        branch_ids = {row.branch_id for row in rows if row.branch_id is not None}
+        user_ids = {row.user_id for row in rows if row.user_id is not None}
+        Branch = s.ns['Branch']
+        User = s.ns.get('User')
+        branches = dict(
+            db.session.query(Branch.id, Branch.name).filter(Branch.id.in_(branch_ids)).all()
+        ) if branch_ids else {}
+        users = dict(
+            db.session.query(User.id, User.username).filter(User.id.in_(user_ids)).all()
+        ) if (User is not None and user_ids) else {}
+        return [
+            dict(id=intent.id, order_id=intent.order_id, transaction_id=intent.transaction_id,
+                 amount=intent.amount, currency=intent.currency,
+                 branch_id=intent.branch_id, branch=branches.get(intent.branch_id, f'Branch {intent.branch_id}'),
+                 user_id=intent.user_id, cashier=users.get(intent.user_id) or f'User {intent.user_id}',
+                 created_at=intent.created_at.isoformat() if intent.created_at else None)
+            for intent in rows
+        ]
 
     def payment_recovery_actor():
         """Return the persisted actor for installation-wide activation recovery.
@@ -787,14 +1070,32 @@ def _register_routes(service):
 
     @route('/payment-blockers', setup=True)
     def payment_blockers():
-        query_fields(())
+        query_fields(('cursor', 'per_page'))
         payment_recovery_actor()
+        size = bounded_page_size(AccountingError)
+        raw_cursor = decode_cursor(('str', 'str'), AccountingError)
+        cursor_pair = None
+        if raw_cursor is not None:
+            try:
+                cursor_pair = (datetime.fromisoformat(raw_cursor[0]), raw_cursor[1])
+            except ValueError:
+                raise AccountingError('Invalid cursor or changed filters; restart from the first page') from None
         model = s.ns.get('PaymentIntent')
-        rows = [] if model is None else model.query.filter(
-            model.status == 'SUCCESS', model.sale_transaction_id.is_(None)).order_by(
-            model.created_at.asc(), model.id.asc()).limit(100).all()
-        return jsonify(success=True, payments=[payment_blocker_dict(row) for row in rows],
-                       total=len(rows), truncated=len(rows) == 100)
+        if model is None:
+            rows, has_more = [], False
+        else:
+            def base():
+                return model.query.filter(model.status == 'SUCCESS', model.sale_transaction_id.is_(None))
+            rows, has_more = seek_asc_pair(base, model.created_at, model.id, size, cursor_pair)
+        serialized = payment_blocker_dicts(rows)
+        next_values = [rows[-1].created_at.isoformat(), rows[-1].id] if has_more and rows else None
+        return jsonify(
+            success=True,
+            payments=serialized,
+            total=len(serialized),
+            truncated=has_more,
+            **page_response(serialized, size, has_more, next_values),
+        )
 
     @route('/payment-blockers/<payment_id>/complete', ('POST',), setup=True)
     def complete_payment_blocker(payment_id):
@@ -972,7 +1273,8 @@ def _register_routes(service):
         db.session.info['_accounting_setup'] = True
         options = {'_accounting_guard_token': s._mutation_token}
         connection = db.session.connection()
-        for model in (s.Allocation, s.Layer, s.Line):
+        for model in (s.DailyBalance, s.JournalLocation, s.InventorySummary, s.RollupState,
+                      s.Allocation, s.Layer, s.Line):
             connection.execute(model.__table__.delete().execution_options(**options))
         connection.execute(s.Journal.__table__.delete().where(
             s.Journal.reversal_of.isnot(None)).execution_options(**options))
@@ -985,43 +1287,203 @@ def _register_routes(service):
                        message='All accounting configuration and ledger data were deleted. The audit reset record was retained.')
 
     def journals_result(expenses=False):
-        query_fields(('location_id', 'page', 'per_page', 'start', 'end'))
+        allowed = ('location_id', 'cursor', 'per_page', 'start', 'end', 'q')
+        if not expenses:
+            allowed += ('include_lines',)
+        query_fields(allowed)
         location_id = location_filter()
-        query = s.Journal.query.options(selectinload(s.Journal.lines))
-        if expenses:
-            query = query.filter(s.Journal.source_type == 'expense')
-        if location_id is not None:
-            query = query.filter(s.Journal.lines.any(s.Line.location_id == location_id))
+        size = bounded_page_size(AccountingError)
+        q = search_query(AccountingError)
+        include_lines = (not expenses) and (request.args.get('include_lines') == 'true')
         start = s.external_date(request.args['start']) if request.args.get('start') else None
         end = s.external_date(request.args['end']) if request.args.get('end') else None
         if start and end and start > end:
             raise AccountingError('Start date must not follow end date')
-        if start:
-            query = query.filter(s.Journal.date >= start)
-        if end:
-            query = query.filter(s.Journal.date <= end)
-        def serialize(journal):
-            result = s.journal_dict(journal)
-            if location_id is not None:
-                result['lines'] = [l for l in result['lines'] if l['location_id'] == location_id]
+
+        journal_cols = (s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.source_type,
+                        s.Journal.source_key, s.Journal.currency, s.Journal.reversal_of)
+
+        def fetch_headers_by_ids(ordered_ids):
+            if not ordered_ids:
+                return []
+            by_id = {
+                row.id: row
+                for row in db.session.query(*journal_cols).filter(s.Journal.id.in_(ordered_ids)).all()
+            }
+            return [by_id[jid] for jid in ordered_ids if jid in by_id]
+
+        exact_id = exact_id_term(q) if q else None
+        if exact_id is not None:
+            decode_cursor(('int',), AccountingError)
+            hq = db.session.query(*journal_cols).filter(s.Journal.id == exact_id)
             if expenses:
-                expense = next((line for line in result['lines']
-                                if line['account_code'] not in ('CASH', 'BANK')), None)
-                payment = next((line for line in result['lines']
-                                if line['account_code'] in ('CASH', 'BANK')), None)
-                payee, separator, description = journal.memo.partition(': ')
-                result.update(payee=payee, description=description if separator else '',
-                              account_code=expense['account_code'] if expense else None,
-                              paid_from=payment['account_code'] if payment else None,
-                              amount=expense['debit'] if expense and expense['debit'] != '0.00' else
-                                     (expense['credit'] if expense else '0.00'),
-                              location_id=expense['location_id'] if expense else None)
-            return result
-        return jsonify(page_query(query.order_by(s.Journal.date.desc(), s.Journal.id.desc()), serialize))
+                hq = hq.filter(s.Journal.source_type == 'expense')
+            if start:
+                hq = hq.filter(s.Journal.date >= start)
+            if end:
+                hq = hq.filter(s.Journal.date <= end)
+            if location_id is not None:
+                s.ensure_rollups_synced()
+                hq = hq.join(
+                    s.JournalLocation,
+                    (s.JournalLocation.journal_id == s.Journal.id)
+                    & (s.JournalLocation.location_id == location_id),
+                )
+            headers = hq.limit(1).all()
+            has_more, next_values = False, None
+        elif q:
+            cursor_pair = decode_cursor(('str', 'int'), AccountingError)
+            pattern = prefix_pattern(q)
+            if location_id is not None:
+                s.ensure_rollups_synced()
+
+            def base_prefix():
+                query = db.session.query(*journal_cols)
+                if expenses:
+                    query = query.filter(s.Journal.source_type == 'expense')
+                if start:
+                    query = query.filter(s.Journal.date >= start)
+                if end:
+                    query = query.filter(s.Journal.date <= end)
+                if location_id is not None:
+                    query = query.join(
+                        s.JournalLocation,
+                        (s.JournalLocation.journal_id == s.Journal.id)
+                        & (s.JournalLocation.location_id == location_id),
+                    )
+                return query
+
+            headers, has_more = seek_prefix_asc(
+                base_prefix, s.Journal.memo, s.Journal.id, pattern, size, cursor_pair,
+            )
+            next_values = [headers[-1].memo, headers[-1].id] if has_more and headers else None
+        else:
+            cursor_pair = decode_cursor(('date', 'int'), AccountingError)
+            if location_id is not None:
+                s.ensure_rollups_synced()
+
+                def base_jloc():
+                    query = db.session.query(s.JournalLocation.date, s.JournalLocation.journal_id).filter(
+                        s.JournalLocation.location_id == location_id
+                    )
+                    if expenses:
+                        query = query.filter(s.JournalLocation.source_type == 'expense')
+                    return query
+
+                pairs, has_more = seek_desc_pair(
+                    base_jloc, s.JournalLocation.date, s.JournalLocation.journal_id,
+                    size, cursor_pair, min_primary=start, max_primary=end,
+                )
+                headers = fetch_headers_by_ids([row[1] for row in pairs])
+                next_values = [pairs[-1][0], pairs[-1][1]] if has_more and pairs else None
+            else:
+                def base_journal():
+                    query = db.session.query(*journal_cols)
+                    if expenses:
+                        query = query.filter(s.Journal.source_type == 'expense')
+                    return query
+
+                headers, has_more = seek_desc_pair(
+                    base_journal, s.Journal.date, s.Journal.id,
+                    size, cursor_pair, min_primary=start, max_primary=end,
+                )
+                next_values = [headers[-1].date, headers[-1].id] if has_more and headers else None
+
+        ids = [row.id for row in headers]
+        if expenses:
+            lines_by_journal = defaultdict(list)
+            if ids:
+                line_q = db.session.query(
+                    s.Line.journal_id, s.Line.location_id, s.Line.account_code,
+                    s.Line.amount_minor, s.Line.reference,
+                ).filter(s.Line.journal_id.in_(ids))
+                if location_id is not None:
+                    line_q = line_q.filter(s.Line.location_id == location_id)
+                for jid, loc_id, code, amt, ref in line_q.order_by(s.Line.journal_id, s.Line.id).all():
+                    lines_by_journal[jid].append((loc_id, code, amt, ref))
+            items = []
+            for row in headers:
+                jlines = lines_by_journal.get(row.id, ())
+                expense = next((l for l in jlines if l[1] not in ('CASH', 'BANK')), None)
+                payment = next((l for l in jlines if l[1] in ('CASH', 'BANK')), None)
+                payee, separator, description = row.memo.partition(': ')
+                amt_minor = abs(int(expense[2])) if expense else 0
+                items.append(dict(
+                    id=row.id, date=row.date.isoformat(), memo=row.memo,
+                    source_type=row.source_type, source_key=row.source_key,
+                    currency=row.currency, reversal_of=row.reversal_of,
+                    payee=payee, description=description if separator else '',
+                    account_code=expense[1] if expense else None,
+                    paid_from=payment[1] if payment else None,
+                    amount=money(amt_minor),
+                    location_id=expense[0] if expense else None,
+                ))
+            return jsonify(page_response(items, size, has_more, next_values))
+
+        line_counts = {}
+        if ids:
+            count_q = db.session.query(s.Line.journal_id, func.count(s.Line.id)).filter(s.Line.journal_id.in_(ids))
+            if location_id is not None:
+                count_q = count_q.filter(s.Line.location_id == location_id)
+            line_counts = dict(count_q.group_by(s.Line.journal_id).all())
+
+        lines_map = defaultdict(list)
+        if include_lines and ids:
+            line_q = db.session.query(
+                s.Line.journal_id, s.Line.location_id, s.Line.account_code,
+                s.Line.amount_minor, s.Line.reference,
+            ).filter(s.Line.journal_id.in_(ids))
+            if location_id is not None:
+                line_q = line_q.filter(s.Line.location_id == location_id)
+            for jid, loc_id, code, amt, ref in line_q.order_by(s.Line.journal_id, s.Line.id).all():
+                lines_map[jid].append(dict(
+                    location_id=loc_id, account_code=code,
+                    debit=money(max(amt, 0)), credit=money(max(-amt, 0)),
+                    reference=ref,
+                ))
+
+        items = []
+        for row in headers:
+            entry = dict(
+                id=row.id, date=row.date.isoformat(), memo=row.memo,
+                source_type=row.source_type, source_key=row.source_key,
+                currency=row.currency, reversal_of=row.reversal_of,
+                line_count=int(line_counts.get(row.id, 0)),
+            )
+            if include_lines:
+                entry['lines'] = lines_map.get(row.id, [])
+            items.append(entry)
+        return jsonify(page_response(items, size, has_more, next_values))
 
     @route('/journals')
     def journals():
         return journals_result()
+
+    @route('/journals/<int:journal_id>/lines')
+    def journal_lines(journal_id):
+        query_fields(('location_id', 'cursor', 'per_page'))
+        exists = db.session.query(s.Journal.id).filter(s.Journal.id == journal_id).first()
+        if exists is None:
+            raise AccountingError('Journal not found', 404)
+        location_id = location_filter()
+        size = bounded_page_size(AccountingError)
+        cursor_tuple = decode_cursor(('int',), AccountingError)
+        cursor_id = cursor_tuple[0] if cursor_tuple else None
+        query = db.session.query(
+            s.Line.id, s.Line.location_id, s.Line.account_code,
+            s.Line.amount_minor, s.Line.reference,
+        ).filter(s.Line.journal_id == journal_id)
+        if location_id is not None:
+            query = query.filter(s.Line.location_id == location_id)
+        rows, has_more = seek_asc_id(query, s.Line.id, size, cursor_id)
+        items = [
+            dict(id=row.id, location_id=row.location_id, account_code=row.account_code,
+                 debit=money(max(row.amount_minor, 0)), credit=money(max(-row.amount_minor, 0)),
+                 reference=row.reference)
+            for row in rows
+        ]
+        next_values = [rows[-1].id] if has_more and rows else None
+        return jsonify(page_response(items, size, has_more, next_values, journal_id=journal_id))
 
     @route('/journals', ('POST',))
     def create_journal():
@@ -1081,8 +1543,37 @@ def _register_routes(service):
 
     @route('/assets')
     def assets():
-        query_fields(('location_id', 'page', 'per_page'))
-        return jsonify(page_query(scoped(s.Asset.query, s.Asset, location_filter()).order_by(s.Asset.id.desc()), s.asset_dict))
+        query_fields(('location_id', 'status', 'cursor', 'per_page', 'q'))
+        location_id = location_filter()
+        status_val = (request.args.get('status') or '').strip()
+        if status_val and status_val not in ('active', 'disposed'):
+            raise AccountingError('Invalid asset status')
+        size = bounded_page_size(AccountingError)
+        q = search_query(AccountingError)
+        exact_id = exact_id_term(q) if q else None
+
+        def base():
+            query = scoped(s.Asset.query, s.Asset, location_id)
+            if status_val:
+                query = query.filter(s.Asset.status == status_val)
+            return query
+
+        if exact_id is not None:
+            decode_cursor(('int',), AccountingError)
+            rows = base().filter(s.Asset.id == exact_id).limit(1).all()
+            has_more, next_values = False, None
+        elif q:
+            cursor_pair = decode_cursor(('str', 'int'), AccountingError)
+            rows, has_more = seek_prefix_asc(
+                base, s.Asset.name, s.Asset.id, prefix_pattern(q), size, cursor_pair,
+            )
+            next_values = [rows[-1].name, rows[-1].id] if has_more and rows else None
+        else:
+            cursor_tuple = decode_cursor(('int',), AccountingError)
+            cursor_id = cursor_tuple[0] if cursor_tuple else None
+            rows, has_more = seek_desc_id(base(), s.Asset.id, size, cursor_id)
+            next_values = [rows[-1].id] if has_more and rows else None
+        return jsonify(page_response([s.asset_dict(row) for row in rows], size, has_more, next_values))
 
     @route('/assets', ('POST',))
     def create_asset():
@@ -1158,8 +1649,51 @@ def _register_routes(service):
 
     @route('/payables')
     def payables():
-        query_fields(('location_id', 'page', 'per_page'))
-        return jsonify(page_query(scoped(s.Payable.query, s.Payable, location_filter()).order_by(s.Payable.id.desc()), s.payable_dict))
+        query_fields(('location_id', 'only_open', 'cursor', 'per_page', 'q'))
+        location_id = location_filter()
+        only_open = request.args.get('only_open')
+        if only_open not in (None, '', 'true', 'false'):
+            raise AccountingError('Invalid only_open filter')
+        size = bounded_page_size(AccountingError)
+        q = search_query(AccountingError)
+        exact_id = exact_id_term(q) if q else None
+
+        def base():
+            query = scoped(s.Payable.query, s.Payable, location_id)
+            if only_open == 'true':
+                query = query.filter(s.Payable.balance_minor > 0)
+            return query
+
+        if exact_id is not None:
+            decode_cursor(('int',), AccountingError)
+            rows = base().filter(s.Payable.id == exact_id).limit(1).all()
+            has_more, next_values = False, None
+        elif q:
+            cursor_pair = decode_cursor(('str', 'int'), AccountingError)
+            rows, has_more = seek_prefix_asc(
+                base, s.Payable.reference, s.Payable.id, prefix_pattern(q), size, cursor_pair,
+            )
+            next_values = [rows[-1].reference, rows[-1].id] if has_more and rows else None
+        else:
+            cursor_tuple = decode_cursor(('int',), AccountingError)
+            cursor_id = cursor_tuple[0] if cursor_tuple else None
+            rows, has_more = seek_desc_id(base(), s.Payable.id, size, cursor_id)
+            next_values = [rows[-1].id] if has_more and rows else None
+
+        Supplier = s.ns['Supplier']
+        supplier_ids = {row.supplier_id for row in rows}
+        suppliers = dict(
+            db.session.query(Supplier.id, Supplier.name).filter(Supplier.id.in_(supplier_ids)).all()
+        ) if supplier_ids else {}
+        items = [
+            dict(id=p.id, location_id=p.location_id, supplier_id=p.supplier_id,
+                 supplier_name=suppliers.get(p.supplier_id, 'Deleted supplier'),
+                 reference=p.reference, invoice_date=p.invoice_date.isoformat(),
+                 due_date=p.due_date.isoformat() if p.due_date else None,
+                 total=money(p.total_minor), balance=money(p.balance_minor))
+            for p in rows
+        ]
+        return jsonify(page_response(items, size, has_more, next_values))
 
     @route('/payables', ('POST',))
     def create_payable():
@@ -1211,20 +1745,54 @@ def _register_routes(service):
 
     @route('/receivables')
     def receivables():
-        query_fields(('location_id', 'page', 'per_page'))
+        query_fields(('location_id', 'cursor', 'per_page', 'q'))
         location_id = location_filter()
+        size = bounded_page_size(AccountingError)
+        q = search_query(AccountingError)
+        cursor_tuple = decode_cursor(('int',), AccountingError)
+        cursor_id = cursor_tuple[0] if cursor_tuple else None
         Debt = s.ns['Debt']
-        query = Debt.query.filter(Debt.balance > 0)
+        Customer = s.ns['Customer']
+        query = db.session.query(
+            Debt.id, Debt.customer_id, Debt.branch_id, Debt.sale_id,
+            Debt.amount, Debt.balance, Debt.due_date,
+        ).filter(Debt.balance > 0)
         if location_id is not None:
             loc = s.require_location(location_id)
-            query = query.filter(Debt.branch_id == loc.branch_id) if loc.branch_id else query.filter(text('1=0'))
-        def serialize(debt):
-            return dict(id=debt.id, customer_name=debt.customer.name if debt.customer else 'Deleted customer',
-                        branch_id=debt.branch_id, sale_id=debt.sale_id, amount=money(parse_money(str(debt.amount))),
-                        balance=money(parse_money(str(debt.balance))),
-                        due_date=debt.due_date.date().isoformat() if isinstance(debt.due_date, datetime) else (
-                            debt.due_date.isoformat() if debt.due_date else None))
-        return jsonify(page_query(query.order_by(Debt.id.desc()), serialize))
+            if loc.branch_id is None:
+                return jsonify(page_response([], size, False, None))
+            query = query.filter(Debt.branch_id == loc.branch_id)
+        if q:
+            exact_id = exact_id_term(q)
+            if exact_id is not None:
+                query = query.filter((Debt.id == exact_id) | (Debt.sale_id == exact_id))
+            else:
+                customer_ids = [
+                    cid for (cid,) in db.session.query(Customer.id)
+                    .filter(Customer.name.like(prefix_pattern(q), escape='\\'))
+                    .order_by(Customer.name.collate('NOCASE'), Customer.id)
+                    .limit(500).all()
+                ]
+                if not customer_ids:
+                    return jsonify(page_response([], size, False, None))
+                query = query.filter(Debt.customer_id.in_(customer_ids))
+        rows, has_more = seek_desc_id(query, Debt.id, size, cursor_id)
+        cids = {row.customer_id for row in rows if row.customer_id is not None}
+        customers = dict(
+            db.session.query(Customer.id, Customer.name).filter(Customer.id.in_(cids)).all()
+        ) if cids else {}
+        items = [
+            dict(id=row.id,
+                 customer_name=customers.get(row.customer_id, 'Deleted customer'),
+                 branch_id=row.branch_id, sale_id=row.sale_id,
+                 amount=money(parse_money(str(row.amount))),
+                 balance=money(parse_money(str(row.balance))),
+                 due_date=row.due_date.date().isoformat() if isinstance(row.due_date, datetime) else (
+                     row.due_date.isoformat() if row.due_date else None))
+            for row in rows
+        ]
+        next_values = [rows[-1].id] if has_more and rows else None
+        return jsonify(page_response(items, size, has_more, next_values))
 
     @route('/receivables/<int:debt_id>/pay', ('POST',))
     def collect_receivable(debt_id):
@@ -1282,8 +1850,11 @@ def _register_routes(service):
 
     @route('/inventory')
     def inventory():
-        query_fields(('location_id',))
-        return jsonify(s.inventory_report(location_filter()))
+        query_fields(('location_id', 'cursor', 'per_page', 'q'))
+        size = bounded_page_size(AccountingError)
+        cursor_pair = decode_cursor(('int', 'int'), AccountingError)
+        q = search_query(AccountingError)
+        return jsonify(s.inventory_report(location_filter(), per_page=size, cursor=cursor_pair, search=q))
 
     @route('/inventory/adjust', ('POST',))
     def adjust_inventory():
@@ -1308,14 +1879,68 @@ def _register_routes(service):
 
     @route('/invoices')
     def invoices():
-        query_fields(('kind', 'location_id', 'page', 'per_page'))
-        query = scoped(s.Document.query, s.Document, location_filter())
+        query_fields(('kind', 'location_id', 'start', 'end', 'cursor', 'per_page', 'q'))
+        location_id = location_filter()
         kind = request.args.get('kind')
-        if kind:
-            if kind not in ('sales', 'sales-return', 'purchase', 'purchase-return'):
-                raise AccountingError('Invalid document kind')
-            query = query.filter_by(kind=kind)
-        return jsonify(page_query(query.order_by(s.Document.date.desc(), s.Document.id.desc()), s.document_dict))
+        if kind and kind not in ('sales', 'sales-return', 'purchase', 'purchase-return'):
+            raise AccountingError('Invalid document kind')
+        start = s.external_date(request.args['start']) if request.args.get('start') else None
+        end = s.external_date(request.args['end']) if request.args.get('end') else None
+        if start and end and start > end:
+            raise AccountingError('Start date must not follow end date')
+        size = bounded_page_size(AccountingError)
+        q = search_query(AccountingError)
+        exact_id = exact_id_term(q) if q else None
+        doc_cols = (s.Document.id, s.Document.source_key, s.Document.number,
+                    s.Document.kind, s.Document.date, s.Document.location_id, s.Document.total_minor)
+
+        def base():
+            # Column projection omits the large Document.snapshot JSON blob from list queries.
+            query = db.session.query(*doc_cols)
+            if location_id is not None:
+                query = query.filter(s.Document.location_id == location_id)
+            if kind:
+                query = query.filter(s.Document.kind == kind)
+            return query
+
+        if exact_id is not None:
+            decode_cursor(('int',), AccountingError)
+            dq = base().filter(s.Document.id == exact_id)
+            if start:
+                dq = dq.filter(s.Document.date >= start)
+            if end:
+                dq = dq.filter(s.Document.date <= end)
+            rows = dq.limit(1).all()
+            has_more, next_values = False, None
+        elif q:
+            cursor_pair = decode_cursor(('str', 'int'), AccountingError)
+
+            def base_prefix():
+                dq = base()
+                if start:
+                    dq = dq.filter(s.Document.date >= start)
+                if end:
+                    dq = dq.filter(s.Document.date <= end)
+                return dq
+
+            rows, has_more = seek_prefix_asc(
+                base_prefix, s.Document.number, s.Document.id, prefix_pattern(q), size, cursor_pair,
+            )
+            next_values = [rows[-1].number or '', rows[-1].id] if has_more and rows else None
+        else:
+            cursor_pair = decode_cursor(('date', 'int'), AccountingError)
+            rows, has_more = seek_desc_pair(
+                base, s.Document.date, s.Document.id, size, cursor_pair,
+                min_primary=start, max_primary=end,
+            )
+            next_values = [rows[-1].date, rows[-1].id] if has_more and rows else None
+
+        items = [
+            dict(id=row.id, source_key=row.source_key, number=row.number, kind=row.kind,
+                 date=row.date.isoformat(), location_id=row.location_id, total=money(row.total_minor))
+            for row in rows
+        ]
+        return jsonify(page_response(items, size, has_more, next_values))
 
     def get_document(document_id):
         doc = db.session.get(s.Document, document_id)
@@ -1398,8 +2023,10 @@ def _register_routes(service):
                 raise AccountingError('Accounting periods cannot be unlocked', 409)
             if through < config.start_date or through > s.today():
                 raise AccountingError('Lock date must be between activation and today', 400)
-            balances = db.session.query(s.Line.location_id, func.sum(s.Line.amount_minor)).join(
-                s.Journal, s.Line.journal_id == s.Journal.id).filter(s.Journal.date <= through).group_by(s.Line.location_id).all()
+            s.ensure_rollups_synced()
+            balances = db.session.query(
+                s.DailyBalance.location_id, func.sum(s.DailyBalance.net_minor)
+            ).filter(s.DailyBalance.date <= through).group_by(s.DailyBalance.location_id).all()
             if any(amount for _, amount in balances):
                 raise AccountingError('Cannot lock an unbalanced trial balance', 409)
             s._mutate(config, locked_through=through)
