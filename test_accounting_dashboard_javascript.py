@@ -386,3 +386,26 @@ def test_boss_only_accounting_reset_requires_password_exact_phrase_and_external_
     assert 'locationRequired = true' in editor
     assert 'el("reset-panel").hidden = !status.accounting_reset_allowed' in source
     assert 'response?.message || "Saved to the ledger. Refreshing live balances…"' in _function(source, 'saveOperation')
+
+
+def test_accounting_beginner_guide_button_and_modal_cover_setup_and_all_tabs():
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert 'id="accounting-help-btn"' in template
+    assert 'data-bs-target="#accounting-help-modal"' in template
+    assert 'bi-question-circle' in template
+    assert template.index('id="accounting-help-btn"') < template.index('id="accounting-refresh"')
+    assert 'id="accounting-help-modal"' in template
+    for topic in (
+        'Opening Bank Amount',
+        'Opening Supplier Amount',
+        'Statements',
+        'Journals',
+        'Expenses',
+        'Assets',
+        'Receivables',
+        'Payables',
+        'Inventory',
+        'Invoices',
+    ):
+        assert topic in template

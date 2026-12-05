@@ -19,7 +19,12 @@
       <p class="text-muted mb-1">Live books, reviewed opening balances and FIFO inventory.</p>
       <p id="accounting-book-status" class="small text-muted mb-0"></p>
     </div>
-    <button id="accounting-refresh" type="button" class="btn btn-outline-primary"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh live data</button>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <button id="accounting-help-btn" type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#accounting-help-modal" aria-label="Accounting beginner guide" title="Accounting beginner guide">
+        <i class="bi bi-question-circle" aria-hidden="true"></i>
+      </button>
+      <button id="accounting-refresh" type="button" class="btn btn-outline-primary"><i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>Refresh live data</button>
+    </div>
   </div>
   <div id="accounting-error" class="alert alert-danger" role="alert" tabindex="-1" hidden></div>
   <div id="accounting-notice" class="alert alert-info" role="status" aria-live="polite" hidden></div>
@@ -134,6 +139,118 @@
       <div id="accounting-results" aria-live="polite"></div>
       <nav id="accounting-pagination" class="d-flex flex-wrap gap-2 align-items-center my-3" aria-label="Accounting results pages" hidden></nav>
       <div id="accounting-document" class="card mt-3" hidden></div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="accounting-help-modal" tabindex="-1" aria-labelledby="accounting-help-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 class="modal-title h5" id="accounting-help-modal-title"><i class="bi bi-question-circle me-2" aria-hidden="true"></i>Accounting Beginner Guide</h3>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <p class="text-muted">A simple guide to what every section, balance, and button in the Accounting tab does.</p>
+
+          <h4 class="h6 mt-3">1. Before Activation (First-Time Setup)</h4>
+          <p class="small mb-2">Your existing stock value and customer debts are automatically loaded from the POS. You only add starting cash, bank, and unpaid supplier bills.</p>
+          <ul class="small">
+            <li><strong>Opening Bank Amount:</strong> The real money already sitting in your business bank account today. Click <strong>Add opening balance</strong> &rarr; choose <strong>BANK</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
+            <li><strong>Opening Cash Amount:</strong> The real cash already inside your shop cash drawer / till today. Click <strong>Add opening balance</strong> &rarr; choose <strong>CASH</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
+            <li><strong>Opening Tax Payable / Capital:</strong> Any tax you already owe (<strong>TAX_PAYABLE</strong>) or owner money put in (<strong>CAPITAL</strong>) &rarr; type the amount in <strong>Credit</strong>.</li>
+            <li><strong>Simple Debit vs. Credit rule:</strong> Money you <em>have</em> (Cash, Bank) goes in <strong>Debit</strong>. Money you <em>owe</em> (Tax, Capital) goes in <strong>Credit</strong>. Never enter both Debit and Credit on the same row.</li>
+            <li><strong>Opening Supplier Amount (Central Warehouse):</strong> Money you already owe to suppliers for old unpaid bills before today. Click <strong>Add opening supplier balance</strong> &rarr; pick the supplier, enter the bill reference and amount owed &rarr; this creates a starting unpaid bill in <strong>Payables</strong> (it does <em>not</em> add new stock).</li>
+            <li><strong>Captured Payments Warning:</strong> If a customer paid online but the sale did not finish saving, click <strong>Complete sale</strong> (or <strong>Try all safe completions</strong>) &rarr; finishes saving the sale safely without charging the customer again.</li>
+            <li><strong>Activate with reviewed balances</strong> button &rarr; turns on Accounting starting today using your reviewed numbers as the starting point.</li>
+          </ul>
+
+          <h4 class="h6 mt-3">2. Top Controls &amp; Safety Boxes (After Activation)</h4>
+          <ul class="small">
+            <li><strong>Refresh live data</strong> button &rarr; reloads the newest live balances and records from the server.</li>
+            <li><strong>Accounting location</strong> dropdown &rarr; choose <strong>All locations</strong> to view combined reports (read-only). Pick <strong>one shop</strong> or <strong>Central Warehouse</strong> before clicking any button that records money or stock.</li>
+            <li><strong>Correct activation balance</strong> button &rarr; use this if you forgot an opening Cash, Bank, Tax, or Capital amount at setup. Clicking it posts a safe dated correction entry without erasing history.</li>
+            <li><strong>Add missed supplier balance</strong> button &rarr; (Central Warehouse only) use this if you forgot an old unpaid supplier bill at setup. Clicking it adds that bill to Payables without adding duplicate stock.</li>
+            <li><strong>Erase all accounting data…</strong> button (Boss only) &rarr; permanently deletes all accounting books so you can start fresh. Your POS sales, products, physical stock, debts, purchases, users, and branches are <strong>not</strong> deleted.</li>
+          </ul>
+
+          <h4 class="h6 mt-3">3. All 8 Accounting Tabs — What Each Tab &amp; Button Does</h4>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Statements</h5>
+            <p class="mb-1">Shows your business financial reports: <strong>Profit and loss</strong> (income vs. expenses), <strong>Balance sheet</strong> (what you own vs. owe), and <strong>Trial balance</strong> (checks debits equal credits).</p>
+            <ul class="mb-0">
+              <li><strong>Apply filters</strong> &rarr; loads the report for your chosen location, report type, and date range.</li>
+              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; downloads the report for printing or sharing.</li>
+              <li><strong>Lock period…</strong> &rarr; freezes all accounting dates up to your chosen date so nobody can edit past numbers (<strong>cannot be undone</strong>).</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Journals</h5>
+            <p class="mb-1">Shows the complete list of every accounting entry recorded in the ledger.</p>
+            <ul class="mb-0">
+              <li><strong>New manual journal</strong> &rarr; lets you manually record a custom adjustment (for example, moving cash to bank). Total debits and credits must match for each location.</li>
+              <li><strong>Reverse…</strong> (on a manual or expense row) &rarr; cancels a mistake by posting an equal opposite entry while keeping the original record for audit history.</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Expenses</h5>
+            <p class="mb-1">Tracks day-to-day business costs that you have already paid (rent, utilities, salaries, general expenses).</p>
+            <ul class="mb-0">
+              <li><strong>Record expense</strong> &rarr; records a paid expense and deducts the amount from Cash or Bank. (If you have not paid the supplier yet, record it in <strong>Payables</strong> instead.)</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Assets</h5>
+            <p class="mb-1">Tracks long-term business equipment you own (computers, shelves, printers, vehicles) and their current value.</p>
+            <ul class="mb-0">
+              <li><strong>Register asset</strong> &rarr; adds a newly bought asset (paid from Cash/Bank) or an existing asset you already owned at activation (funded by Opening Equity).</li>
+              <li><strong>Depreciate…</strong> (on an asset row) &rarr; records how much value the asset lost over time. You enter the amount yourself; nothing runs automatically.</li>
+              <li><strong>Dispose…</strong> (on an asset row) &rarr; marks an asset as sold, broken, or retired and records any cash received and gain/loss.</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Receivables</h5>
+            <p class="mb-1">Shows money customers still owe you from credit sales.</p>
+            <ul class="mb-0">
+              <li><strong>Receive payment</strong> (on a customer row) &rarr; records cash or bank money received from the customer, lowers their unpaid balance, and updates the POS Debts tab automatically.</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Payables</h5>
+            <p class="mb-1">Shows money your business owes to suppliers. Managed under <strong>Central Warehouse</strong> only.</p>
+            <ul class="mb-0">
+              <li><strong>Add non-stock bill</strong> &rarr; records an unpaid supplier bill for services or non-stock expenses (stock purchase invoices appear automatically from the Purchases tab).</li>
+              <li><strong>Pay supplier</strong> (on a supplier row) &rarr; records paying a supplier from Cash or Bank and reduces the unpaid balance.</li>
+              <li><strong>Return purchase stock</strong> / <strong>Return stock…</strong> &rarr; returns warehouse stock batches to a supplier and reduces your bill (or records a refund into Cash/Bank).</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Inventory</h5>
+            <p class="mb-1">Shows your remaining stock value using FIFO (First-In, First-Out cost).</p>
+            <ul class="mb-0">
+              <li><strong>Correct shop count</strong> (Shop location only) &rarr; if your real shelf count does not match the system, click this to fix the quantity and automatically post the inventory adjustment journal.</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-0 small">
+            <h5 class="h6 mb-1">Invoices</h5>
+            <p class="mb-1">Stores frozen permanent copies of every Sales, Sales Return, Purchase, and Purchase Return document.</p>
+            <ul class="mb-0">
+              <li><strong>View snapshot</strong> (on an invoice row) &rarr; opens the exact saved invoice details as they were when created (even if product prices change later).</li>
+              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports that saved invoice snapshot.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Got it</button>
+        </div>
+      </div>
     </div>
   </div>
 </section>
