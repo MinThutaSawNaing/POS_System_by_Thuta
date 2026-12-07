@@ -22,7 +22,7 @@ def run_js(body, functions=(), role="cashier", setup=""):
     # Read afresh to pick up ongoing dashboard edits.
     source = DASHBOARD.read_text(encoding="utf-8")
     constants = []
-    for name in ("CASHIER_SECTIONS", "MANAGER_CAPABILITIES", "SECTION_LOADERS"):
+    for name in ("CASHIER_SECTIONS", "ACCOUNTING_SECTIONS", "MANAGER_CAPABILITIES", "SECTION_LOADERS"):
         ending = r"\n\s*\};" if name == "SECTION_LOADERS" else ";"
         match = re.search(rf"const {name} = .*?{ending}", source, re.S)
         assert match, f"missing {name}"
@@ -253,3 +253,89 @@ fetch = async (url, options) => {
     assert out["options"] == [{"value": "23", "textContent": "Customer (123)"}]
     assert out["selected"] == "23"
     assert out["warningHidden"] is True
+
+
+def test_accounting_role_section_and_capability_matrix():
+    accounting_allowed = ["accounting", "reports", "sales", "returns"]
+    accounting_denied = [
+        "dashboard", "pos", "products", "branch-inventory", "categories",
+        "promotions", "customers", "debts", "suppliers", "purchases",
+        "warehouse", "deliveries", "memory", "users", "logs", "settings",
+    ]
+    capabilities = (
+        [f"section.{name}" for name in accounting_allowed + accounting_denied]
+        + ["accounting", "reports.scope", "reports.export", "pos.checkout", "returns.write"]
+        + PRIVILEGED_ACTIONS
+    )
+    out = run_js(
+        f"console.log(JSON.stringify({json.dumps(capabilities)}.map(hasCapability)));",
+        role="accounting",
+    )
+    expected = (
+        [True] * len(accounting_allowed)
+        + [False] * len(accounting_denied)
+        + [True, True, True, False, False]
+        + [False] * len(PRIVILEGED_ACTIONS)
+    )
+    assert out == expected
+
+
+@pytest.mark.parametrize("saved", [None, "pos", "dashboard", "users", "logs", "settings", "unknown"])
+def test_accounting_defaults_to_accounting_section_on_disallowed_saved_tab(saved):
+    out = run_js(
+        f"savedSection = {json.dumps(saved)}; console.log(JSON.stringify(resolveStartSection()));",
+        functions=("resolveStartSection",),
+        role="accounting",
+    )
+    assert out == "accounting"
+
+
+@pytest.mark.parametrize("role,expected", [
+    ("boss", True),
+    ("manager", True),
+    ("accounting", False),
+    ("cashier", False),
+])
+def test_has_manager_access_grants_parity_to_boss_and_excludes_accounting_and_cashier(role, expected):
+    out = run_js(
+        "console.log(JSON.stringify(hasManagerAccess()));",
+        functions=("hasManagerAccess",),
+        role=role,
+    )
+    assert out is expected
+
+
+def test_accounting_branch_selector_loads_branch_list_for_reports_without_ai_or_payment_settings():
+    out = run_js("""
+loadBranchSelector();
+loadSettings();
+await tick();
+console.log(JSON.stringify({requests, aiLoads, paymentLoads, currentBranch, populated}));
+""", functions=("loadBranchSelector", "loadSettings", "settingsCacheKey"), role="accounting", setup="""
+let branchesList = [], populated = 0, aiLoads = 0, paymentLoads = 0;
+const BRANCHES_CACHE_KEY = 'branches', CURRENT_BRANCH_CACHE_KEY = 'current', SETTINGS_CACHE_KEY = 'settings';
+const APP_SETTINGS = {posName: 'Old', currencyCode: 'MMK', currencySuffix: 'Ks'};
+function currencySuffixFromCode() { return 'Ks'; }
+function applySettingsUI() {}
+function offlineCacheSet() {}
+function offlineCacheGet() { return null; }
+function populateBranchSelectors() { populated++; }
+function bindCurrentBranchUI() {}
+function applyCachedCurrentBranch() { throw new Error('Unexpected offline fallback'); }
+function loadAISettings() { aiLoads++; }
+function loadPaymentSettings() { paymentLoads++; }
+fetch = async (url, options) => {
+  requests.push({url, method: options?.method || 'GET'});
+  if (url === '/api/branches') return {ok: true, json: async () => [{id: 7, name: 'Main', is_active: true}]};
+  if (url === '/api/branches/current') return {ok: true, json: async () => ({id: 7, name: 'Main', is_active: true})};
+  return {ok: true, json: async () => ({branch_id: 7, pos_name: 'Shop', currency_code: 'MMK'})};
+};
+""")
+    assert out["requests"] == [
+        {"url": "/api/branches", "method": "GET"},
+        {"url": "/api/settings", "method": "GET"},
+        {"url": "/api/branches/current", "method": "GET"},
+    ]
+    assert out["aiLoads"] == 0
+    assert out["paymentLoads"] == 0
+    assert out["populated"] == 1

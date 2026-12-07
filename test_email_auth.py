@@ -1349,12 +1349,8 @@ def test_users_own_email_access_does_not_depend_on_roster_and_requires_password_
         session['role'] = role
 
     roster = c.get('/api/users')
-    if role == 'boss':
-        # Self-service must not broaden the legacy manager-only roster policy.
-        assert roster.status_code == 403
-    else:
-        assert roster.status_code == 200
-        assert any(user['id'] == world.users['manager'] for user in roster.get_json()) is (branch_index == 0)
+    assert roster.status_code == 200
+    assert any(user['id'] == world.users['manager'] for user in roster.get_json()) is (branch_index == 0)
 
     response = c.get('/')
     assert response.status_code == 200

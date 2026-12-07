@@ -31,7 +31,7 @@
     }
   }
   const identity = () => typeof inventoryIdentity === "function" ? inventoryIdentity() : null;
-  const allowed = () => typeof hasCapability === "function" && hasCapability("section.accounting") && hasCapability("admin");
+  const allowed = () => typeof hasCapability === "function" && hasCapability("section.accounting") && (hasCapability("accounting") || hasCapability("admin"));
   const online = () => navigator.onLine !== false &&
     !(typeof isBrowserOffline === "function" && isBrowserOffline()) &&
     !(typeof checkoutServerUnavailable !== "undefined" && checkoutServerUnavailable);

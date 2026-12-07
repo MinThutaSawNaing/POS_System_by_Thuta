@@ -51,15 +51,17 @@ console.log(JSON.stringify({{requests,downloads,toasts,exported,disabled:fields[
     assert out['disabled'] is False
 
 
-def test_export_preserves_scopes_and_is_manager_boss_only():
+def test_export_preserves_scopes_and_is_manager_boss_accounting_only():
     out = run_report('''
 fields['report-scope'].value='branch';fields['report-branch-selector'].value='9';
 exportReport();CURRENT_USER_ROLE='cashier';exportReport();
+CURRENT_USER_ROLE='accounting';fields['report-scope'].value='all';exportReport();
 CURRENT_USER_ROLE='boss';fields['report-scope'].value='all';exportReport();
 console.log(JSON.stringify({downloads}));
 ''')
     assert out['downloads'] == [
         '/api/reports/sales/export?start=2026-09-01&end=2026-09-30&scope=branch&report_branch_id=9',
+        '/api/reports/sales/export?start=2026-09-01&end=2026-09-30&scope=all',
         '/api/reports/sales/export?start=2026-09-01&end=2026-09-30&scope=all',
     ]
 
@@ -166,7 +168,7 @@ def test_report_markup_and_full_dashboard_javascript_syntax():
         assert f'for="{field}"' in section
     assert 'aria-live="polite"' in section
     assert 'Generate report' in section and 'Download Excel' in section
-    assert '{% if session.role in ["manager", "boss"] %}' in section
+    assert '{% if session.role in ["manager", "boss", "accounting"] %}' in section
     css = section.split('<style>')[1].split('</style>')[0]
     assert all(rule.strip().startswith('#reports-section') for rule in css.split('}') if rule.strip())
     scripts = re.findall(r'<script\b[^>]*>(.*?)</script>', source, re.S)

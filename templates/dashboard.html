@@ -26,6 +26,7 @@
       [hidden] { display: none !important; }
       .operational-workspace [data-capability="admin"],
       .operational-workspace [data-capability="catalog.write"],
+      .operational-workspace [data-capability="deliveries.write"],
       .operational-workspace [data-capability="labels"],
       .operational-workspace [data-capability="branches.switch"],
       .operational-workspace [data-capability="debts"] { display: none !important; }
@@ -2068,9 +2069,9 @@
             <i class="bi bi-arrow-left-right"></i>Returns
           </a>
         </li>
-        {% if session.role in ('manager', 'boss') %}
+        {% if session.role in ('manager', 'boss', 'accounting') %}
         <li class="nav-item">
-          <a class="nav-link" href="#" data-capability="admin" onclick="showSection('accounting')">
+          <a class="nav-link" href="#" data-capability="accounting" onclick="showSection('accounting')">
             <i class="bi bi-journal-bookmark"></i>Accounting
           </a>
         </li>
@@ -2164,8 +2165,13 @@
     <!-- Main Content -->
     <div class="main-content" id="main-content">
       <div id="operational-scope-note" class="workspace-scope-note bg-light rounded p-3 mb-3" {% if session.role in ('manager', 'boss') %}hidden{% endif %}>
+        {% if session.role == 'accounting' %}
+        <strong><i class="bi bi-journal-bookmark me-2"></i>Accounting workspace</strong>
+        <span class="d-block small text-muted mt-1">Manage live accounting books, statements, journals, expenses, assets, receivables, payables and FIFO valuation, and review multi-branch sales, returns and reports.</span>
+        {% else %}
         <strong><i class="bi bi-shop me-2"></i>Cashier workspace</strong>
         <span class="d-block small text-muted mt-1">Checkout, browse the catalog, and manage your own sales, returns and deliveries. Sales history and reports show your sales only.</span>
+        {% endif %}
       </div>
       <!-- Dashboard Section -->
       <div data-capability="admin" id="dashboard-section" style="display: none">
@@ -2975,7 +2981,7 @@
           </div>
         </div>
 
-        <div class="border rounded p-3 mb-3 small">
+        <div class="border rounded p-3 mb-3 small" data-capability="pos.checkout">
           <p class="text-muted mb-2">Saved sales sync automatically. Review or download records here if needed.</p>
           <div id="pending-sales-badge" class="text-warning mb-2" style="display: none" role="status"></div>
           <details id="checkout-recovery-panel">
@@ -3100,7 +3106,9 @@
         </div></div>
       </div>
 
+      {% if session.role in ('manager', 'boss', 'accounting') %}
       {% include 'accounting.html' %}
+      {% endif %}
 
       <!-- Reports Section -->
       <div id="reports-section" style="display: none">
@@ -3145,13 +3153,13 @@
           </div>
           <div class="col-12 col-md-3" id="report-scope-controls" style="display: none">
             <div class="report-scope-highlight h-100">
-              <label class="form-label" for="report-scope">Manager / Boss Report View</label>
+              <label class="form-label" for="report-scope">Branch Report View</label>
               <select id="report-scope" class="form-select">
                 <option value="current">Current Branch</option>
                 <option value="all">All Branches (Combined)</option>
                 <option value="branch">Individual Branch</option>
               </select>
-              <div class="form-text mb-0">Managers and Boss can switch between combined branch reports or a single branch report.</div>
+              <div class="form-text mb-0">Managers, Boss and Accounting can switch between combined branch reports or a single branch report.</div>
             </div>
           </div>
           <div class="col-12 col-md-3" id="report-branch-controls" style="display: none">
@@ -3167,14 +3175,14 @@
               <i class="bi bi-file-earmark-text"></i> <span>Generate report</span>
             </button>
           </div>
-          {% if session.role in ["manager", "boss"] %}
+          {% if session.role in ["manager", "boss", "accounting"] %}
           <div class="col-6 col-md-3 d-flex align-items-end">
             <button type="button" class="btn btn-outline-secondary w-100" onclick="exportReport()">
               <i class="bi bi-download"></i> <span>Download Excel</span>
             </button>
           </div>
-          {% endif %}
           <p class="report-note mb-0">Excel workbook includes the full sales register, daily summary and payment summary.</p>
+          {% endif %}
         </div>
 
         <p id="report-context" class="report-context">Choose a report period and scope, then generate your statement.</p>
@@ -6751,6 +6759,7 @@
                 >
                 <select class="form-select" id="add-role" required>
                   <option value="cashier">Cashier</option>
+                  <option value="accounting">Accounting</option>
                   <option value="manager">Manager</option>
                   <option value="boss">Boss</option>
                 </select>
@@ -6900,6 +6909,7 @@
                 >
                 <select class="form-select" id="edit-role" required>
                   <option value="cashier">Cashier</option>
+                  <option value="accounting">Accounting</option>
                   <option value="manager">Manager</option>
                   <option value="boss">Boss</option>
                 </select>
@@ -8588,16 +8598,33 @@
       }
 
       // Backend remains the security boundary. This allowlist keeps the operational
-      // workspace deliberate and prevents stale navigation from invoking admin loaders.
+      // and accounting workspaces deliberate and prevents stale navigation from invoking admin loaders.
       const CASHIER_SECTIONS = new Set(["pos", "products", "branch-inventory", "categories", "sales", "returns", "deliveries", "reports"]);
+      const ACCOUNTING_SECTIONS = new Set(["accounting", "reports", "sales", "returns"]);
       const MANAGER_CAPABILITIES = new Set(["catalog.write", "deliveries.write", "labels", "debts", "branches.switch", "admin"]);
       const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
 
       function hasCapability(capability) {
+        const role = String(CURRENT_USER_ROLE || "").toLowerCase();
+        const isAccounting = role === "accounting";
+        const isCashier = role === "cashier";
         if (capability.startsWith("section.")) {
           const section = capability.slice(8);
-          return Object.prototype.hasOwnProperty.call(SECTION_LOADERS, section) &&
-            (hasManagerOrBossAccess() || CASHIER_SECTIONS.has(section));
+          if (!Object.prototype.hasOwnProperty.call(SECTION_LOADERS, section)) return false;
+          if (hasManagerOrBossAccess()) return true;
+          if (isAccounting) {
+            return (typeof ACCOUNTING_SECTIONS !== "undefined"
+              ? ACCOUNTING_SECTIONS
+              : new Set(["accounting", "reports", "sales", "returns"])).has(section);
+          }
+          if (isCashier) return CASHIER_SECTIONS.has(section);
+          return false;
+        }
+        if (capability === "accounting" || capability === "reports.scope" || capability === "reports.export") {
+          return hasManagerOrBossAccess() || isAccounting;
+        }
+        if (capability === "pos.checkout" || capability === "returns.write") {
+          return hasManagerOrBossAccess() || isCashier;
         }
         return MANAGER_CAPABILITIES.has(capability) && hasManagerOrBossAccess();
       }
@@ -8641,7 +8668,7 @@
       }
 
       function hasManagerAccess() {
-        return String(CURRENT_USER_ROLE || "").toLowerCase() === "manager";
+        return hasManagerOrBossAccess();
       }
 
       function currencySuffixFromCode(code) {
@@ -11214,7 +11241,7 @@
       // ===== END BRANCH UNSAVED WORK =====
 
       function loadBranchSelector() {
-        if (!hasCapability("branches.switch")) {
+        if (!hasCapability("branches.switch") && !hasCapability("reports.scope")) {
           return fetch("/api/branches/current")
             .then((response) => {
               if (!response.ok) throw new Error("No active branch is available");
@@ -11409,7 +11436,8 @@
 
         if (!scopeControls || !branchControls || !scopeSelect) return;
 
-        if (!hasManagerOrBossAccess()) {
+        const canUseReportScope = hasManagerOrBossAccess() || String(CURRENT_USER_ROLE || "").toLowerCase() === "accounting";
+        if (!canUseReportScope) {
           scopeControls.style.display = "none";
           branchControls.style.display = "none";
           return;
@@ -11425,7 +11453,8 @@
         if (startDate) params.set("start", startDate);
         if (endDate) params.set("end", endDate);
 
-        if (hasManagerOrBossAccess()) {
+        const canUseReportScope = hasManagerOrBossAccess() || String(CURRENT_USER_ROLE || "").toLowerCase() === "accounting";
+        if (canUseReportScope) {
           const scope = document.getElementById("report-scope")?.value || "current";
           if (scope) params.set("scope", scope);
           if (scope === "branch") {
@@ -13474,7 +13503,7 @@
         // open - have been replaced by rendering the section that is shown.
         updatePendingSalesBadge();
         setConnectionStatus(isBrowserOffline() ? "offline" : "online");
-        syncPendingSales();
+        if (hasCapability("pos.checkout")) syncPendingSales();
         initAutoBarcodeScannerToggle();
         initPOSQuickAccessKeys();
 
@@ -15285,6 +15314,16 @@
       // The tab to open on boot: the last one the operator used, provided it still
       // exists and they are still allowed to see it - otherwise the dashboard.
       function resolveStartSection() {
+        const role = String(CURRENT_USER_ROLE || "").toLowerCase();
+        if (role === "accounting") {
+          const savedSection = localStorage.getItem(ACTIVE_SECTION_STORAGE_KEY);
+          if (savedSection && savedSection !== "accounting" && hasCapability(`section.${savedSection}`)) {
+            const sectionElement = document.getElementById(`${savedSection}-section`);
+            const savedNavLink = document.querySelector(`[onclick="showSection('${savedSection}')"]`);
+            if (sectionElement && savedNavLink) return savedSection;
+          }
+          return "accounting";
+        }
         if (!hasManagerOrBossAccess()) return "pos";
         let returnSection = null;
         try {
@@ -20291,9 +20330,9 @@
                                         <button class="btn btn-info" data-sale-action="view" aria-label="View sale">
                                             <i class="bi bi-info-circle"></i>
                                         </button>
-                                        <button class="btn btn-warning" data-sale-action="return" aria-label="Return or exchange sale">
+                                        ${hasCapability("returns.write") ? `<button class="btn btn-warning" data-sale-action="return" aria-label="Return or exchange sale">
                                             <i class="bi bi-arrow-left-right"></i>
-                                        </button>
+                                        </button>` : ''}
                                         <button class="btn btn-secondary" title="Returns &amp; Exchanges" data-sale-action="history" aria-label="Returns and exchanges">
                                             <i class="bi bi-list-check"></i>
                                         </button>
@@ -20302,7 +20341,7 @@
                                   </td>
                               `;
               row.querySelector('[data-sale-action="view"]').addEventListener("click", () => viewSaleDetails(sale.transaction_id));
-              row.querySelector('[data-sale-action="return"]').addEventListener("click", () => openReturnExchangeModal(sale.transaction_id));
+              row.querySelector('[data-sale-action="return"]')?.addEventListener("click", () => openReturnExchangeModal(sale.transaction_id));
               row.querySelector('[data-sale-action="history"]').addEventListener("click", () => showReturnsForTransaction(sale.transaction_id));
               row.querySelector('[data-sale-action="delete"]')?.addEventListener("click", () => showRecordDeletion("sales", sale.transaction_id));
               salesTable.appendChild(row);
@@ -20717,6 +20756,7 @@
       });
 
       function openReturnExchangeModal(transactionId) {
+        if (!requireCapability("returns.write")) return;
         if (returnExchangeSubmission.pending || returnExchangeSubmission.uncertain) {
           showToast("Resolve the unconfirmed return/exchange before opening another sale.", "warning");
           return;
@@ -21185,8 +21225,9 @@
           results.innerHTML = renderSalesReport(data);
           const scope = document.getElementById("report-scope");
           const branch = document.getElementById("report-branch-selector");
-          const scopeLabel = hasManagerOrBossAccess() && scope?.value === "all" ? "All branches (combined)"
-            : hasManagerOrBossAccess() && scope?.value === "branch" && branch?.value
+          const canUseReportScope = hasManagerOrBossAccess() || String(CURRENT_USER_ROLE || "").toLowerCase() === "accounting";
+          const scopeLabel = canUseReportScope && scope?.value === "all" ? "All branches (combined)"
+            : canUseReportScope && scope?.value === "branch" && branch?.value
               ? branch.options[branch.selectedIndex].text : currentBranch?.name || "Current branch";
           document.getElementById("report-context").textContent = `${document.getElementById("start-date").value} – ${document.getElementById("end-date").value} · ${scopeLabel}`;
           await Promise.all([initSalesChart(data), initPaymentChart(data)]);
@@ -21251,8 +21292,11 @@
               row.innerHTML = `
                 <td class="d-none d-sm-table-cell">${Number(user.id)}</td>
                 <td>${escapeHtml(user.username)}</td>
-                <td><span class="badge bg-${
-                  user.role === "manager" ? "primary" : "secondary"
+                <td><span class="badge ${
+                  user.role === "boss" ? "bg-dark"
+                  : user.role === "manager" ? "bg-primary"
+                  : user.role === "accounting" ? "bg-info text-dark"
+                  : "bg-secondary"
                 }">${escapeHtml(user.role)}</span></td>
                 <td><small>${escapeHtml(user.email || "Not linked")}</small><br><span class="badge bg-${user.two_factor_enabled ? "success" : "secondary"}">${user.two_factor_enabled ? "Two-step on" : "Password only"}</span></td>
                 <td>
@@ -22365,7 +22409,8 @@
       }
 
       function exportReport() {
-        if (!hasManagerOrBossAccess() || !validateReportDates()) return false;
+        const canExportReport = hasManagerOrBossAccess() || String(CURRENT_USER_ROLE || "").toLowerCase() === "accounting";
+        if (!canExportReport || !validateReportDates()) return false;
         const query = buildReportQuery(document.getElementById("start-date").value, document.getElementById("end-date").value);
         return openReportDownload(`/api/reports/sales/export?${query}`);
       }

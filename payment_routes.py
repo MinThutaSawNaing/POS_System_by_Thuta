@@ -498,13 +498,16 @@ def register_payment_routes(app, db, pos):
         recovery_actor = None
         if manager_recovery:
             manager = db.session.get(pos['User'], session.get('user_id')) if 'User' in pos else None
-            if manager is None or manager.role not in ('manager', 'boss'):
-                return jsonify(success=False, message='Manager or boss access required'), 403
+            if manager is None or manager.role not in ('manager', 'boss', 'accounting'):
+                return jsonify(success=False, message='Manager, boss, or accounting access required'), 403
             user = db.session.get(pos['User'], intent.user_id) if 'User' in pos else None
             if user is None:
                 return jsonify(success=False, message='The original cashier account no longer exists. Review this captured payment manually; do not pay again.'), 409
+            original_branch_id = session.get('branch_id')
+            if original_branch_id is None:
+                original_branch_id = manager.branch_id
             original = dict(user_id=manager.id, username=manager.username,
-                            role=manager.role, branch_id=manager.branch_id)
+                            role=manager.role, branch_id=original_branch_id)
             recovery_actor = dict(original)
             session.update(user_id=intent.user_id, username=getattr(user, 'username', None),
                            role=getattr(user, 'role', 'cashier'), branch_id=intent.branch_id)

@@ -78,3 +78,32 @@ def test_full_rendered_inline_javascript_parses(tmp_path):
     result = subprocess.run([shutil.which("node"), "--check", str(path)],
                             capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_accounting_shell_renders_accounting_workspace_and_hides_admin_and_ai():
+    html = render("accounting")
+    assert '<body class="operational-workspace">' in html
+    assert 'Accounting workspace' in html
+    assert 'onclick="showSection(\'accounting\')"' in html
+    assert 'id="accounting-section"' in html
+    assert 'data-capability="accounting"' in html
+    assert 'id="logs-section"' not in html
+    assert 'onclick="showSection(\'logs\')"' not in html
+    assert 'id="loliWidget"' not in html
+    assert 'Download Excel' in html
+    assert 'Excel workbook includes the full sales register' in html
+
+
+def test_cashier_shell_excludes_accounting_and_report_excel_note():
+    html = render("cashier")
+    assert 'id="accounting-section"' not in html
+    assert 'onclick="showSection(\'accounting\')"' not in html
+    reports = html.split('<!-- Reports Section -->', 1)[1].split('<!-- Promotions Section -->', 1)[0]
+    assert 'Download Excel' not in reports
+    assert 'Excel workbook includes the full sales register' not in reports
+
+
+def test_user_role_modals_include_all_four_roles():
+    html = render("boss")
+    for role in ("cashier", "accounting", "manager", "boss"):
+        assert f'<option value="{role}">' in html

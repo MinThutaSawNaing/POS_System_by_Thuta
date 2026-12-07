@@ -1070,7 +1070,7 @@ def serialize_product(product):
         'photo_filename': product.photo_filename,
         'photo_url': product_photo_url(product.photo_filename)
     }
-    if has_request_context() and session.get('role') == 'cashier':
+    if has_request_context() and session.get('role') not in ADMIN_ROLES:
         data.pop('cost', None)
         for key in ('reorder_point', 'reorder_quantity', 'reorder_enabled'):
             data.pop(key, None)
@@ -1238,10 +1238,15 @@ def login_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
+VALID_USER_ROLES = frozenset({'cashier', 'manager', 'boss', 'accounting'})
+ADMIN_ROLES = frozenset({'manager', 'boss'})
+ACCOUNTING_ROLES = frozenset({'manager', 'boss', 'accounting'})
+
+
 def manager_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if 'user_id' not in session or session.get('role') != 'manager':
+        if 'user_id' not in session or session.get('role') not in ADMIN_ROLES:
             return jsonify({'error': 'Manager access required'}), 403
         return f(*args, **kwargs)
     return decorated_function
@@ -1249,8 +1254,17 @@ def manager_required(f):
 def manager_or_boss_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if 'user_id' not in session or session.get('role') not in ('manager', 'boss'):
+        if 'user_id' not in session or session.get('role') not in ADMIN_ROLES:
             return jsonify({'error': 'Manager access required'}), 403
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def accounting_access_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session or session.get('role') not in ACCOUNTING_ROLES:
+            return jsonify({'error': 'Manager, boss, or accounting access required'}), 403
         return f(*args, **kwargs)
     return decorated_function
 
@@ -1258,20 +1272,37 @@ def manager_or_boss_required(f):
 def agent_required(f):
     """The AI assistant is a manager/owner capability.
 
-    Cashier accounts are denied outright: the assistant can change any record in
-    the active branch, which no cashier session is allowed to do.
+    Cashier and accounting accounts are denied outright: the assistant can
+    change operational records in the active branch, which neither role is
+    allowed to do.
     """
     @wraps(f)
     def decorated_function(*args, **kwargs):
         if 'user_id' not in session:
             return jsonify({'success': False, 'error': 'Unauthorized'}), 401
-        if session.get('role') not in ('manager', 'boss'):
+        role = session.get('role')
+        if role not in ADMIN_ROLES:
+            role_label = role if role in ('cashier', 'accounting') else 'this'
             return jsonify({
                 'success': False,
-                'message': 'The AI assistant is not available for cashier accounts',
+                'message': f'The AI assistant is not available for {role_label} accounts',
             }), 403
         return f(*args, **kwargs)
     return decorated_function
+
+
+# Deny by default: a newly added API must not silently become accounting-accessible.
+ACCOUNTING_API_METHODS = {
+    'api_auth_email': {'GET'}, 'api_user_email_start': {'POST'},
+    'api_user_email_verify': {'POST'}, 'api_user_email_resend': {'POST'},
+    'api_settings': {'GET'}, 'api_branches': {'GET'}, 'api_current_branch': {'GET'},
+    # Restricted inside api_suppliers to ?view=lookup for Accounting supplier pickers.
+    'api_suppliers': {'GET'},
+    'api_sales': {'GET'}, 'api_single_sale': {'GET'}, 'print_receipt': {'GET'},
+    'api_report_sales': {'GET'}, 'export_sales_report': {'GET'},
+    'api_returns_exchanges': {'GET'}, 'api_single_return_exchange': {'GET'},
+    'print_return_exchange_receipt': {'GET'}, 'export_returns_exchanges': {'GET'},
+}
 
 
 # Deny by default: a newly added API must not silently become cashier-accessible.
@@ -1366,12 +1397,25 @@ def prevent_api_response_storage(response):
 
 @app.before_request
 def enforce_cashier_api_permissions():
-    """Enforce capabilities before handlers, including mixed-method routes."""
+    """Enforce role API allowlists before handlers, including mixed-method routes."""
     if not request.path.startswith('/api/') or not request.endpoint:
         return None
-    if 'user_id' not in session or session.get('role') in ('manager', 'boss'):
+    role = session.get('role')
+    if 'user_id' not in session or role in ADMIN_ROLES:
         return None
-    if session.get('role') != 'cashier':
+    if role == 'accounting':
+        if request.path.startswith('/api/agent/'):
+            return jsonify({'success': False,
+                            'message': 'The AI assistant is not available for accounting accounts'}), 403
+        is_accounting_blueprint = request.endpoint.startswith('accounting.')
+        if not is_accounting_blueprint and request.method not in ACCOUNTING_API_METHODS.get(request.endpoint, set()):
+            return jsonify({'success': False, 'message': 'Manager access required'}), 403
+        branch_id = session.get('branch_id')
+        branch = db.session.get(Branch, branch_id) if branch_id else None
+        if not branch or not branch.is_active:
+            return jsonify({'success': False, 'message': 'No active branch assigned. Ask a manager to sign you in to an active branch.'}), 403
+        return None
+    if role != 'cashier':
         return jsonify({'success': False, 'message': 'Account role is not authorized'}), 403
     if request.path.startswith('/api/agent/'):
         # The AI assistant can change any record in the branch, so cashier
@@ -1413,7 +1457,7 @@ def resolve_report_scope():
     scope = (request.args.get('scope') or 'current').strip().lower()
     report_branch_id = request.args.get('report_branch_id')
 
-    if role not in ('manager', 'boss'):
+    if role not in ACCOUNTING_ROLES:
         return 'current', get_current_branch_id()
 
     if scope == 'all':
@@ -4005,7 +4049,7 @@ def api_settings():
             'ai_api_key_configured': bool(ai_api_key and len(ai_api_key) > 10)
         })
 
-    if session.get('role') != 'manager':
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     data = request.get_json() or {}
@@ -4603,8 +4647,8 @@ def api_branches():
         branches = Branch.query.order_by(Branch.is_default.desc(), Branch.name.asc()).all()
         return jsonify([branch.to_dict() for branch in branches])
     
-    # POST - Create new branch (manager only)
-    if session.get('role') != 'manager':
+    # POST - Create new branch (manager or boss only)
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
     
     data = request.get_json() or {}
@@ -4658,8 +4702,8 @@ def api_branch(branch_id):
     if request.method == 'GET':
         return jsonify(branch.to_dict())
     
-    # PUT and DELETE require manager access
-    if session.get('role') != 'manager':
+    # PUT and DELETE require manager or boss access
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
     
     if request.method == 'PUT':
@@ -4731,6 +4775,8 @@ def api_branch(branch_id):
 def api_switch_branch(branch_id):
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
     
     branch = db.session.get(Branch, branch_id)
     if not branch:
@@ -4761,7 +4807,7 @@ def api_set_default_branch(branch_id):
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
     
-    if session.get('role') != 'manager':
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
     
     branch = db.session.get(Branch, branch_id)
@@ -5200,12 +5246,14 @@ def api_categories():
             for row in rows:
                 row['product_count'] = product_counts.get(row['id'], 0)
                 row['supplier_count'] = supplier_counts.get(row['id'], 0)
-        if session.get('role') == 'cashier':
+        if session.get('role') not in ADMIN_ROLES:
             for row in rows:
                 row.pop('supplier_count', None)
         return jsonify(rows)
 
     elif request.method == 'POST':
+        if session.get('role') not in ADMIN_ROLES:
+            return jsonify({'success': False, 'message': 'Manager access required'}), 403
         # Create new category
         data = request.get_json() or {}
         name = (data.get('name') or '').strip()
@@ -5254,11 +5302,14 @@ def api_single_category(category_id):
 
     if request.method == 'GET':
         data = category.to_dict()
-        if session.get('role') == 'cashier':
+        if session.get('role') not in ADMIN_ROLES:
             data.pop('supplier_count', None)
         return jsonify(data)
 
-    elif request.method == 'PUT':
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
+
+    if request.method == 'PUT':
         data = request.get_json() or {}
         name = (data.get('name') or '').strip()
         
@@ -5329,6 +5380,8 @@ def api_categories_bulk_update():
     """Bulk update category assignments for products or suppliers"""
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
     
     data = request.get_json() or {}
     action = data.get('action')
@@ -5410,8 +5463,8 @@ def api_units():
             items.append(item)
         return jsonify({'items': items, 'unit_types': sorted(UNIT_TYPES)})
 
-    # Creating units is a manager action, like every other settings change.
-    if session.get('role') != 'manager':
+    # Creating units is a manager/boss action, like every other settings change.
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     data = request.get_json() or {}
@@ -5427,7 +5480,7 @@ def api_units():
 def api_single_unit(unit_id):
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
-    if session.get('role') != 'manager':
+    if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     unit = db.session.get(Unit, unit_id)
@@ -6825,6 +6878,8 @@ def print_barcode_labels():
     """Label sheet as a print-ready window page (32x19mm labels, 3 per row)."""
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     product_ids = []
     for chunk in str(request.form.get('product_ids') or '').split(','):
@@ -6896,6 +6951,8 @@ def print_barcode_labels():
 def generate_barcode_labels():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     data = request.get_json()
     if not data or 'product_ids' not in data:
@@ -7044,6 +7101,8 @@ def api_delete_sale_history(transaction_id):
 def api_create_sale():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ('manager', 'boss', 'cashier'):
+        return jsonify({'success': False, 'message': 'POS checkout is not available for this account role'}), 403
 
     data = request.get_json(silent=True)
     try:
@@ -7880,6 +7939,9 @@ def api_returns_exchanges():
         records = query.all()
         return jsonify([serialize_return_exchange(record) for record in records])
 
+    if session.get('role') not in ('manager', 'boss', 'cashier'):
+        return jsonify({'success': False, 'message': 'Creating returns or exchanges is not available for this account role'}), 403
+
     from return_operations import process_return_exchange
     result, status = process_return_exchange(
         db, globals(), request.get_json(silent=True),
@@ -8362,9 +8424,11 @@ def delivery_report_page():
     """
     if 'user_id' not in session:
         return redirect(url_for('login'))
+    if session.get('role') not in ('manager', 'boss', 'cashier'):
+        return jsonify({'success': False, 'message': 'Delivery reporting is not available for this account role'}), 403
     response = make_response(render_template(
         'delivery_report.html',
-        can_export=session.get('role') in ('manager', 'boss'),
+        can_export=session.get('role') in ADMIN_ROLES,
     ))
     response.headers['Cache-Control'] = 'private, no-store, max-age=0'
     response.headers['X-Content-Type-Options'] = 'nosniff'
@@ -8600,7 +8664,7 @@ def sales_report_query(branch_id):
 
 # --- Excel Export ---
 @app.route('/api/reports/sales/export', methods=['GET'])
-@manager_or_boss_required
+@accounting_access_required
 def export_sales_report():
     scope, branch_id = resolve_report_scope()
     try:
@@ -8688,6 +8752,8 @@ def api_report_sales():
 def api_dashboard_sales_data():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     branch_id = get_current_branch_id()
 
@@ -8726,6 +8792,8 @@ def api_dashboard_sales_data():
 def api_dashboard_top_products():
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     branch_id = get_current_branch_id()
 
@@ -8981,7 +9049,7 @@ def api_create_user():
     if not branch or not branch.is_active:
         return jsonify({'success': False, 'message': 'No active branch selected'}), 400
 
-    if data['role'] not in {'cashier', 'manager', 'boss'}:
+    if data['role'] not in VALID_USER_ROLES:
         return jsonify({'success': False, 'message': 'Invalid user role'}), 400
         
     if User.query.filter_by(username=data['username']).first():
@@ -9037,7 +9105,7 @@ def api_single_user(user_id):
             return jsonify(success=False, message='Use the verified email link/unlink flow.'), 400
 
         requested_role = data.get('role', user.role)
-        if requested_role not in {'cashier', 'manager', 'boss'}:
+        if requested_role not in VALID_USER_ROLES:
             return jsonify({'success': False, 'message': 'Invalid user role'}), 400
 
         # Changing an existing account's role can grant (or remove) manager
@@ -10187,8 +10255,13 @@ def api_supplier_categories():
 
 
 @app.route('/api/suppliers', methods=['GET', 'POST'])
-@manager_required
 def api_suppliers():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+    role = session.get('role')
+    if role not in ADMIN_ROLES:
+        if not (role == 'accounting' and request.method == 'GET' and request.args.get('view') == 'lookup'):
+            return jsonify({'error': 'Manager access required'}), 403
     branch_id = get_current_branch_id()
     
     if request.method == 'GET':

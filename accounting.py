@@ -901,7 +901,7 @@ def _install_guards(service):
 def _register_routes(service):
     s, db = service, service.db
     bp = Blueprint('accounting', __name__, url_prefix='/api/accounting')
-    authorize = s.ns['manager_or_boss_required']
+    authorize = s.ns.get('accounting_access_required') or s.ns['manager_or_boss_required']
 
     def route(path, methods=('GET',), setup=False):
         def decorate(fn):
@@ -992,8 +992,8 @@ def _register_routes(service):
         # Authentication session may have become stale since the decorator ran.
         if 'User' in s.ns:
             actor = db.session.get(s.ns['User'], session.get('user_id'))
-            if actor is None or actor.role not in ('manager', 'boss'):
-                raise AccountingError('Manager or boss access required', 403)
+            if actor is None or actor.role not in ('manager', 'boss', 'accounting'):
+                raise AccountingError('Manager, boss, or accounting access required', 403)
         if not setup:
             s.require_config()
         previous = s.Command.query.filter_by(key=receipt_key).first()
@@ -1060,13 +1060,14 @@ def _register_routes(service):
         """Return the persisted actor for installation-wide activation recovery.
 
         Accounting setup covers every location and activation is blocked by any
-        unresolved capture, so managers and bosses intentionally see all branches.
-        Never authorize this privileged recovery from mutable session role claims.
+        unresolved capture, so managers, bosses and accounting staff
+        intentionally see all branches. Never authorize this privileged recovery
+        from mutable session role claims.
         """
         model = s.ns.get('User')
         actor = db.session.get(model, session.get('user_id')) if model is not None else None
-        if actor is None or actor.role not in ('manager', 'boss'):
-            raise AccountingError('Manager or boss access required', 403)
+        if actor is None or actor.role not in ('manager', 'boss', 'accounting'):
+            raise AccountingError('Manager, boss, or accounting access required', 403)
         return actor
 
     @route('/payment-blockers', setup=True)
