@@ -1193,6 +1193,23 @@
         box-shadow: inset 0 -1px 0 var(--surface-border);
       }
 
+      .shifts-table-scroll {
+        max-height: min(52vh, 460px);
+        overflow: auto;
+        overscroll-behavior: contain;
+        scrollbar-gutter: stable;
+        border: 1px solid #edf0f5;
+        border-radius: 0.5rem;
+      }
+
+      .shifts-table-scroll thead th {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: #fff;
+        box-shadow: inset 0 -1px 0 var(--surface-border);
+      }
+
       .audit-details {
         margin: 0;
         max-width: 48rem;
@@ -4568,15 +4585,15 @@
         </div>
 
         <div class="card mb-3"><div class="card-body"><div class="row g-2 align-items-end">
-          <div class="col-12 col-lg-4"><label for="shifts-search" class="form-label small">Search</label><input id="shifts-search" class="form-control" placeholder="Shift #, cashier name, or notes" /></div>
-          <div class="col-6 col-md-3 col-lg-2"><label for="shifts-status-filter" class="form-label small">Status</label><select id="shifts-status-filter" class="form-select"><option value="">All statuses</option><option value="open">Open</option><option value="closed">Closed</option></select></div>
+          <div class="col-12 col-lg-4"><label for="shifts-search" class="form-label small">Search</label><input id="shifts-search" class="form-control" placeholder="Shift #, cashier name, or notes" onkeydown="if (event.key === 'Enter') applyShiftFilters()" /></div>
+          <div class="col-6 col-md-3 col-lg-2"><label for="shifts-status-filter" class="form-label small">Status</label><select id="shifts-status-filter" class="form-select" onchange="applyShiftFilters()"><option value="">All statuses</option><option value="open">Open</option><option value="closed">Closed</option></select></div>
           <div class="col-6 col-md-3 col-lg-2"><label for="shifts-start-filter" class="form-label small">From</label><input type="date" id="shifts-start-filter" class="form-control" /></div>
           <div class="col-6 col-md-3 col-lg-2"><label for="shifts-end-filter" class="form-label small">To</label><input type="date" id="shifts-end-filter" class="form-control" /></div>
           <div class="col-12 col-md-auto"><button type="button" class="btn btn-primary" onclick="applyShiftFilters()"><i class="bi bi-funnel me-1"></i>Apply</button> <button type="button" class="btn btn-outline-secondary" onclick="clearShiftFilters()">Clear</button></div>
         </div></div></div>
 
         <div class="card" id="shifts-list-card"><div class="card-body">
-          <div class="table-responsive audit-table-scroll"><table class="table table-hover align-middle mb-0">
+          <div class="table-responsive shifts-table-scroll" id="shifts-table-scroll" role="region" tabindex="0" aria-label="Cashier shifts list"><table class="table table-hover align-middle mb-0">
             <thead><tr>
               <th>Shift #</th>
               <th>Cashier</th>
@@ -4594,7 +4611,7 @@
             <tbody id="shifts-table"><tr><td colspan="12" class="text-center py-4 text-muted">Open this tab to view shifts.</td></tr></tbody>
           </table></div>
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
-            <small class="text-muted">Times shown in Asia/Yangon.</small>
+            <small class="text-muted" id="shifts-range-summary">Times shown in Asia/Yangon.</small>
             <div id="shifts-pagination" class="d-flex justify-content-start"></div>
           </div>
         </div></div>
@@ -12083,7 +12100,7 @@
         deliveries: 10,
         logs: 30,
         returns: 10,
-        shifts: 20,
+        shifts: 10,
       };
       
       // Inventory cursors are opaque server tokens, never offsets or page numbers.
@@ -21866,15 +21883,12 @@
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
                   ${isBlind
-                    ? `<button type="button" class="btn btn-sm btn-primary" onclick="showSection('cashier_report')">
-                        <i class="bi bi-cash-stack me-1"></i>Count Cash &amp; View Report
+                    ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">
+                        <i class="bi bi-file-earmark-bar-graph me-1"></i>My Shift Report
                       </button>`
                     : `<button type="button" class="btn btn-sm btn-outline-primary" onclick="viewShiftDetails(${Number(shift.id)})">
                         <i class="bi bi-eye me-1"></i>Details
                       </button>`}
-                  <button type="button" class="btn btn-sm btn-danger" onclick="openCloseShiftModal(${Number(shift.id)})">
-                    <i class="bi bi-stop-circle me-1"></i>End Shift
-                  </button>
                 </div>
               </div>
               ${isBlind
@@ -21895,16 +21909,11 @@
               ${shift.opening_notes ? `<div class="small text-muted mt-2"><i class="bi bi-sticky me-1"></i>${escapeHtml(shift.opening_notes)}</div>` : ""}
             </div>`;
         } else {
-          banner.className = "card border-warning-subtle bg-light mb-3";
+          banner.className = "card border-light bg-light mb-3";
           banner.innerHTML = `
-            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
-              <div>
-                <strong><i class="bi bi-clock me-1 text-warning"></i>No active shift open</strong>
-                <div class="small text-muted">Start a shift with your opening drawer float to track sales, cash totals, and closing variance.</div>
-              </div>
-              <button type="button" class="btn btn-success" onclick="openStartShiftModal()">
-                <i class="bi bi-play-circle me-1"></i>Start Shift
-              </button>
+            <div class="card-body py-2 px-3 d-flex align-items-center gap-2 small text-muted">
+              <i class="bi bi-clock text-secondary"></i>
+              <span>No active shift open. Use <strong>Start Shift</strong> above to begin tracking your drawer.</span>
             </div>`;
         }
       }
@@ -21994,10 +22003,11 @@
               table.innerHTML = data.items.map((shift) => {
                 const isOpen = shift.status === "open";
                 const isBlind = shift.report_unlocked === false;
+                const isOwnShift = String(shift.user_id) === String(CACHE_USER_ID);
                 const statusBadge = isOpen
                   ? '<span class="badge bg-success">Open</span>'
                   : '<span class="badge bg-secondary">Closed</span>';
-                const canClose = isOpen && (hasManagerOrBossAccess() || String(shift.user_id) === String(CACHE_USER_ID));
+                const canOverrideClose = isOpen && hasManagerOrBossAccess() && !isOwnShift;
                 const hiddenBadge = '<span class="badge bg-warning-subtle text-dark border"><i class="bi bi-lock-fill me-1"></i>Hidden</span>';
                 const cashRefundVal = Number(shift.cash_refunds_total || 0);
                 const changeGivenVal = Number(shift.change_given_total || 0);
@@ -22024,14 +22034,27 @@
                   <td class="text-end">${isBlind ? '<span class="text-muted">—</span>' : `${formatVarianceBadge(shift.cash_variance)}${noteHint}`}</td>
                   <td class="text-nowrap">
                     ${isBlind
-                      ? `<button type="button" class="btn btn-sm btn-primary me-1" onclick="showSection('cashier_report')">Count &amp; Report</button>`
-                      : `<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="viewShiftDetails(${Number(shift.id)})">View</button>`}
-                    ${canClose ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">End</button>` : ""}
+                      ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">Count &amp; End</button>`
+                      : `<button type="button" class="btn btn-sm btn-outline-primary${canOverrideClose ? " me-1" : ""}" onclick="viewShiftDetails(${Number(shift.id)})">View</button>`}
+                    ${canOverrideClose ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">End</button>` : ""}
                   </td>
                 </tr>`;
               }).join("");
             }
+            const rangeEl = document.getElementById("shifts-range-summary");
+            if (rangeEl) {
+              const totalCount = Number(data.total || 0);
+              if (!totalCount) {
+                rangeEl.textContent = "0 shifts · Asia/Yangon";
+              } else {
+                const startRow = (Number(data.page || 1) - 1) * Number(data.per_page || pageSize.shifts || 10) + 1;
+                const endRow = Math.min(startRow + (data.items?.length || 0) - 1, totalCount);
+                rangeEl.textContent = `Showing ${startRow}–${endRow} of ${totalCount} shifts · Asia/Yangon`;
+              }
+            }
             renderPagination("shifts", "shifts-pagination", data.total_pages || 1, loadShifts);
+            const scrollBox = document.getElementById("shifts-table-scroll");
+            if (scrollBox) scrollBox.scrollTop = 0;
           })
           .catch((error) => {
             if (requestGeneration !== shiftsRequestGeneration) return;
