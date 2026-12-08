@@ -85,9 +85,9 @@ function check(condition,message){if(!condition)throw new Error(message);}
         f'<script>{script}</script></body></html>', encoding="utf-8",
     )
     result = subprocess.run([
-        BROWSER, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run",
-        "--no-default-browser-check", f"--user-data-dir={tmp_path / 'profile'}",
+        BROWSER, "--headless", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
+        "--no-first-run", "--no-default-browser-check", f"--user-data-dir={tmp_path / 'profile'}",
         f"--window-size={width},{height}", "--virtual-time-budget=3000", "--dump-dom", page.as_uri(),
-    ], capture_output=True, text=True, encoding="utf-8", timeout=45)
+    ], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert result.returncode == 0, result.stderr
     assert 'data-test-result="passed"' in result.stdout, result.stdout[-5000:] + result.stderr[-1000:]

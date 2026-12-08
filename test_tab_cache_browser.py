@@ -89,8 +89,9 @@ try {
         '</body></html>', encoding="utf-8",
     )
     result = subprocess.run([
-        BROWSER, "--headless", "--disable-gpu", "--no-sandbox",
+        BROWSER, "--headless", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
+        "--no-first-run", "--no-default-browser-check",
         f"--user-data-dir={tmp_path / 'profile'}", "--virtual-time-budget=3000",
         "--dump-dom", page.as_uri(),
-    ], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    ], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert 'data-test-result="passed"' in result.stdout, result.stdout[-6000:] + result.stderr[-1000:]
