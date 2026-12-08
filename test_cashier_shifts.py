@@ -396,6 +396,63 @@ def test_login_and_logout_recorded_in_audit_logs_and_export(world):
     assert 'cashier_one' in body
 
 
+def test_backfill_links_unlinked_sales_and_returns_from_shift_window(world):
+    from datetime import datetime, timedelta
+    import pytz
+
+    m = world['m']
+    c1 = _client_as(world, 'cashier1')
+    mgr = _client_as(world, 'manager')
+
+    opened = c1.post('/api/shifts/open', json={'opening_cash': 100})
+    assert opened.status_code == 201
+    shift_id = opened.get_json()['shift']['id']
+
+    with m.app.app_context():
+        shift = m.db.session.get(m.CashierShift, shift_id)
+        # Simulate an unlinked sale and an unlinked cash return created during the shift window
+        yangon_now = datetime.now(pytz.timezone('Asia/Yangon')).replace(tzinfo=None) + timedelta(seconds=2)
+        unlinked_sale = m.Sale(
+            transaction_id='BACKFILL-SALE-1',
+            date=yangon_now,
+            total=500.0,
+            tax=0.0,
+            payment_method='cash',
+            cash_received=500.0,
+            user_id=world['users']['cashier1'].id,
+            branch_id=world['branches'][0].id,
+            shift_id=None,
+        )
+        m.db.session.add(unlinked_sale)
+        m.db.session.flush()
+        unlinked_return = m.ReturnExchange(
+            workflow_id='BACKFILL-RET-1',
+            mode='return',
+            original_sale_id=unlinked_sale.id,
+            return_total=150.0,
+            exchange_total=0.0,
+            net_total=-150.0,
+            refund_amount=150.0,
+            collected_amount=0.0,
+            settlement_method='cash',
+            user_id=world['users']['manager'].id,
+            shift_id=None,
+            created_at=shift.opened_at + timedelta(seconds=5),
+        )
+        m.db.session.add(unlinked_return)
+        m.db.session.commit()
+
+        stats = m.shift_operations.backfill_unlinked_shift_records(m.db, m._shift_models())
+        assert stats['sales_linked'] == 1
+        assert stats['returns_linked'] == 1
+
+    # Manager now sees both the backfilled sale and cash refund reflected on the shift
+    detail = mgr.get(f'/api/shifts/{shift_id}').get_json()['shift']
+    assert detail['total_sales'] == 500.0
+    assert detail['cash_refunds_total'] == 150.0
+    assert detail['expected_cash'] == 450.0  # 100 opening + 500 cash sale - 150 cash refund
+
+
 def test_dashboard_template_renders_shifts_and_auth_log_filters():
     from jinja2 import Environment, FileSystemLoader
     source = (Path(__file__).parent / 'templates' / 'dashboard.html').read_text(encoding='utf-8')

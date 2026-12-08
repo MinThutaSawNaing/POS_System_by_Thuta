@@ -3984,6 +3984,21 @@ with app.app_context():
                 db.session.rollback()
                 app.logger.warning(f'Could not add pinned to memory_registry: {e}')
 
+    try:
+        shift_operations.backfill_unlinked_shift_records(
+            db,
+            {
+                'CashierShift': CashierShift,
+                'Sale': Sale,
+                'ReturnExchange': ReturnExchange,
+                'User': User,
+                'Branch': Branch,
+            },
+        )
+    except Exception as e:
+        db.session.rollback()
+        app.logger.warning(f'Could not backfill unlinked shift records: {e}')
+
     # Mark complete only after every startup migration has succeeded.
     db.session.execute(text("INSERT OR IGNORE INTO schema_migration VALUES ('branch_stabilization_v2', CURRENT_TIMESTAMP)"))
     db.session.commit()

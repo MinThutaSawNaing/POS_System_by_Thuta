@@ -896,3 +896,134 @@ def get_today_cashier_report(db, models, *, user_id, role, branch_id):
         'latest_closed_shift': closed_reports[0] if closed_reports else None,
         'report_hidden': bool(serialized_active is not None and not serialized_active.get('report_unlocked')),
     }
+
+
+def _to_yangon_naive(dt):
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(SHIFT_TIMEZONE).replace(tzinfo=None)
+    return dt
+
+
+def backfill_unlinked_shift_records(db, models):
+    """Link existing unlinked sales and returns that occurred during a shift window.
+
+    Idempotent startup migration: only touches rows with ``shift_id IS NULL``
+    whose timestamp falls inside a matching shift's active window.
+    """
+    CashierShift = models['CashierShift']
+    Sale = models['Sale']
+    ReturnExchange = models['ReturnExchange']
+
+    shifts = (
+        db.session.query(CashierShift)
+        .order_by(CashierShift.opened_at.asc(), CashierShift.id.asc())
+        .all()
+    )
+    if not shifts:
+        return {'sales_linked': 0, 'returns_linked': 0, 'closed_shifts_updated': 0}
+
+    earliest_utc = min(s.opened_at for s in shifts if s.opened_at is not None)
+    earliest_local = _local_dt(earliest_utc).replace(tzinfo=None)
+
+    shift_windows = []
+    shift_by_id = {}
+    for s in shifts:
+        if s.opened_at is None:
+            continue
+        opened_local = _local_dt(s.opened_at).replace(tzinfo=None)
+        closed_local = _local_dt(s.closed_at).replace(tzinfo=None) if s.closed_at else None
+        shift_windows.append((s, opened_local, closed_local))
+        shift_by_id[s.id] = s
+
+    touched_closed_ids = set()
+    sales_linked = 0
+    returns_linked = 0
+
+    unlinked_sales = (
+        db.session.query(Sale)
+        .filter(Sale.shift_id.is_(None), Sale.date >= earliest_local)
+        .all()
+    )
+    for sale in unlinked_sales:
+        sale_local = _to_yangon_naive(sale.date)
+        if sale_local is None:
+            continue
+        for s, opened_local, closed_local in shift_windows:
+            if s.user_id != sale.user_id or s.branch_id != sale.branch_id:
+                continue
+            if sale_local >= opened_local and (closed_local is None or sale_local <= closed_local):
+                sale.shift_id = s.id
+                sales_linked += 1
+                if s.status == 'closed':
+                    touched_closed_ids.add(s.id)
+                break
+
+    if sales_linked:
+        db.session.flush()
+
+    unlinked_returns = (
+        db.session.query(ReturnExchange)
+        .filter(ReturnExchange.shift_id.is_(None), ReturnExchange.created_at >= earliest_utc)
+        .all()
+    )
+    for wf in unlinked_returns:
+        wf_utc = wf.created_at
+        if wf_utc is None:
+            continue
+        if wf_utc.tzinfo is not None:
+            wf_utc = wf_utc.astimezone(pytz.utc).replace(tzinfo=None)
+        orig_sale = db.session.get(Sale, wf.original_sale_id) if wf.original_sale_id else None
+        wf_branch_id = orig_sale.branch_id if orig_sale else None
+
+        matched = None
+        for s, _, _ in shift_windows:
+            if wf_branch_id is not None and s.branch_id != wf_branch_id:
+                continue
+            if s.user_id == wf.user_id and wf_utc >= s.opened_at and (s.closed_at is None or wf_utc <= s.closed_at):
+                matched = s
+                break
+
+        if matched is None and orig_sale and orig_sale.shift_id:
+            sale_shift = shift_by_id.get(orig_sale.shift_id)
+            if (
+                sale_shift is not None
+                and wf_utc >= sale_shift.opened_at
+                and (sale_shift.closed_at is None or wf_utc <= sale_shift.closed_at)
+            ):
+                matched = sale_shift
+
+        if matched is not None:
+            wf.shift_id = matched.id
+            returns_linked += 1
+            if wf.adjustment_sale_id:
+                adj = db.session.get(Sale, wf.adjustment_sale_id)
+                if adj is not None and adj.shift_id is None:
+                    adj.shift_id = matched.id
+            if matched.status == 'closed':
+                touched_closed_ids.add(matched.id)
+
+    if touched_closed_ids:
+        db.session.flush()
+        for sid in touched_closed_ids:
+            s = shift_by_id[sid]
+            metrics = compute_shift_metrics(db, models, s)
+            s.sales_count = metrics['sales_count']
+            s.total_sales = float(metrics['total_sales'])
+            s.cash_sales_total = float(metrics['cash_sales_total'])
+            s.non_cash_sales_total = float(metrics['non_cash_sales_total'])
+            s.refunds_total = float(metrics['refunds_total'])
+            s.expected_cash = float(metrics['expected_cash'])
+            if s.closing_cash is not None:
+                closing_dec = _dec(s.closing_cash)
+                s.cash_variance = float((closing_dec - metrics['expected_cash']).quantize(CENT, rounding=ROUND_HALF_UP))
+
+    if sales_linked or returns_linked:
+        db.session.commit()
+
+    return {
+        'sales_linked': sales_linked,
+        'returns_linked': returns_linked,
+        'closed_shifts_updated': len(touched_closed_ids),
+    }
