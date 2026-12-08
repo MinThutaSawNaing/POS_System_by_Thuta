@@ -399,6 +399,10 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
             .first()
             if ShiftModel is not None else None
         )
+        if active_shift is None and ShiftModel is not None and getattr(sale, 'shift_id', None):
+            sale_shift = db.session.get(ShiftModel, sale.shift_id)
+            if sale_shift is not None and sale_shift.status == 'open' and sale_shift.branch_id == sale.branch_id:
+                active_shift = sale_shift
         active_shift_id = active_shift.id if active_shift is not None else None
         adjustment = None
         if exchange_lines:

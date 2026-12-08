@@ -4587,13 +4587,14 @@
               <th>Opened</th>
               <th>Closed</th>
               <th class="text-end">Sales</th>
+              <th class="text-end">Cash Refunds</th>
               <th class="text-end">Opening Cash</th>
               <th class="text-end">Expected Cash</th>
               <th class="text-end">Closing Cash</th>
               <th class="text-end">Variance</th>
               <th>Actions</th>
             </tr></thead>
-            <tbody id="shifts-table"><tr><td colspan="11" class="text-center py-4 text-muted">Open this tab to view shifts.</td></tr></tbody>
+            <tbody id="shifts-table"><tr><td colspan="12" class="text-center py-4 text-muted">Open this tab to view shifts.</td></tr></tbody>
           </table></div>
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
             <small class="text-muted">Times shown in Asia/Yangon.</small>
@@ -20730,7 +20731,7 @@
       function loadReturns() {
         const table = document.getElementById("returns-table");
         if (!table) return;
-        table.innerHTML = '<tr><td colspan="11" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>';
+        table.innerHTML = '<tr><td colspan="12" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>';
 
         const params = returnsFilterParams(true);
         fetch(`/api/returns_exchanges?${params.toString()}`)
@@ -21335,6 +21336,9 @@
           modal.hide();
           invalidateProductsCache();
           sectionStateOf("returns").rendered = false;
+          sectionStateOf("shifts").rendered = false;
+          sectionStateOf("cashier_report").rendered = false;
+          if (typeof loadCurrentShiftStatus === "function") loadCurrentShiftStatus();
           loadProducts();
           loadProductsForPOS();
           loadSales();
@@ -21954,7 +21958,7 @@
         loadCurrentShiftStatus();
         const table = document.getElementById("shifts-table");
         if (!table) return;
-        table.innerHTML = '<tr><td colspan="11" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>';
+        table.innerHTML = '<tr><td colspan="12" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>';
 
         const params = new URLSearchParams();
         params.set("page", String(pageState.shifts || 1));
@@ -21984,7 +21988,7 @@
             setText("shifts-total-count", summary.total_count ?? data.total ?? 0);
 
             if (!data.items?.length) {
-              table.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-muted">No shifts found for these filters.</td></tr>';
+              table.innerHTML = '<tr><td colspan="12" class="text-center py-4 text-muted">No shifts found for these filters.</td></tr>';
             } else {
               table.innerHTML = data.items.map((shift) => {
                 const isOpen = shift.status === "open";
@@ -21994,6 +21998,12 @@
                   : '<span class="badge bg-secondary">Closed</span>';
                 const canClose = isOpen && (hasManagerOrBossAccess() || String(shift.user_id) === String(CACHE_USER_ID));
                 const hiddenBadge = '<span class="badge bg-warning-subtle text-dark border"><i class="bi bi-lock-fill me-1"></i>Hidden</span>';
+                const cashRefundVal = Number(shift.cash_refunds_total || 0);
+                const cashRefundCell = isBlind
+                  ? hiddenBadge
+                  : (cashRefundVal > 0
+                      ? `<span class="text-danger fw-semibold">-${escapeHtml(formatCurrency(cashRefundVal))}</span>`
+                      : `<span class="text-muted">${escapeHtml(formatCurrency(0))}</span>`);
                 const noteHint = shift.closing_notes
                   ? `<small class="text-muted gap-note-preview mt-1" title="${escapeHtml(shift.closing_notes)}"><i class="bi bi-chat-left-text me-1"></i>${escapeHtml(shift.closing_notes)}</small>`
                   : (shift.has_gap ? '<small class="text-danger d-block mt-1"><i class="bi bi-exclamation-circle me-1"></i>No gap note</small>' : "");
@@ -22004,6 +22014,7 @@
                   <td class="text-nowrap"><small>${escapeHtml(shift.opened_at_local || "—")}</small></td>
                   <td class="text-nowrap"><small>${escapeHtml(shift.closed_at_local || "—")}</small></td>
                   <td class="text-end text-nowrap">${isBlind ? hiddenBadge : `${Number(shift.sales_count || 0)}<br><small class="text-muted">${escapeHtml(formatCurrency(shift.total_sales))}</small>`}</td>
+                  <td class="text-end text-nowrap">${cashRefundCell}</td>
                   <td class="text-end text-nowrap">${escapeHtml(formatCurrency(shift.opening_cash))}</td>
                   <td class="text-end text-nowrap fw-semibold">${isBlind ? hiddenBadge : escapeHtml(formatCurrency(shift.expected_cash))}</td>
                   <td class="text-end text-nowrap">${shift.closing_cash !== null && shift.closing_cash !== undefined ? escapeHtml(formatCurrency(shift.closing_cash)) : '<span class="text-muted">—</span>'}</td>
@@ -22021,7 +22032,7 @@
           })
           .catch((error) => {
             if (requestGeneration !== shiftsRequestGeneration) return;
-            table.innerHTML = `<tr><td colspan="11" class="text-center py-4 text-danger">Failed to load shifts. ${escapeHtml(error.message)}</td></tr>`;
+            table.innerHTML = `<tr><td colspan="12" class="text-center py-4 text-danger">Failed to load shifts. ${escapeHtml(error.message)}</td></tr>`;
             renderPagination("shifts", "shifts-pagination", 1, loadShifts);
             sectionStateOf("shifts").rendered = false;
           });
@@ -22321,6 +22332,7 @@
                         <tr><td>Debit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.debit_card || 0))}</td></tr>
                         <tr><td>Mobile Payment</td><td class="text-end">${escapeHtml(formatCurrency(pb.mobile_payment || 0))}</td></tr>
                         <tr><td>Credit / Debt</td><td class="text-end">${escapeHtml(formatCurrency(pb.debt || 0))}</td></tr>
+                        ${Number(pb.other || 0) > 0 ? `<tr><td>Other</td><td class="text-end">${escapeHtml(formatCurrency(pb.other))}</td></tr>` : ""}
                         <tr class="table-light fw-bold"><td>Total Sales</td><td class="text-end">${escapeHtml(formatCurrency(s.total_sales))}</td></tr>
                       </tbody>
                     </table>
@@ -22460,6 +22472,7 @@
                         <tr><td>Debit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.debit_card || 0))}</td></tr>
                         <tr><td>Mobile Payment</td><td class="text-end">${escapeHtml(formatCurrency(pb.mobile_payment || 0))}</td></tr>
                         <tr><td>Credit / Debt</td><td class="text-end">${escapeHtml(formatCurrency(pb.debt || 0))}</td></tr>
+                        ${Number(pb.other || 0) > 0 ? `<tr><td>Other</td><td class="text-end">${escapeHtml(formatCurrency(pb.other))}</td></tr>` : ""}
                         <tr class="table-light fw-bold"><td>Total Shift Sales</td><td class="text-end">${escapeHtml(formatCurrency(shift.total_sales))}</td></tr>
                       </tbody>
                     </table>

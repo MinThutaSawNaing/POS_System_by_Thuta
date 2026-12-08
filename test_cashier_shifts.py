@@ -277,10 +277,13 @@ def test_cashier_shift_full_lifecycle_with_sales_split_returns_and_reconciliatio
     assert note_resp.status_code == 200
     assert note_resp.get_json()['shift']['closing_notes'] == '5.00 coin shortage on register'
 
-    # Manager sees the cashier's gap note in shift details
+    # Manager sees the cashier's gap note and cash refunds in shift list & details
+    mgr_list_closed = mgr.get('/api/shifts?status=closed').get_json()['items']
+    assert any(item['id'] == shift_id and item['cash_refunds_total'] == 100.0 for item in mgr_list_closed)
     mgr_review = mgr.get(f'/api/shifts/{shift_id}').get_json()['shift']
     assert mgr_review['closing_notes'] == '5.00 coin shortage on register'
     assert mgr_review['has_gap'] is True
+    assert mgr_review['cash_refunds_total'] == 100.0
 
     # Closing again returns 409
     again = c1.post(f'/api/shifts/{shift_id}/close', json={'closing_cash': 660})

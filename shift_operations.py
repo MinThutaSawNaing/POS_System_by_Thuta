@@ -265,7 +265,8 @@ def compute_shift_metrics(db, models, shift):
 
 
 def serialize_shift(db, models, shift, *, include_transactions=False,
-                    user_map=None, branch_map=None, blind=False):
+                    user_map=None, branch_map=None, blind=False,
+                    workflow_totals_map=None):
     """Serialize a CashierShift with live or finalized financial metrics.
 
     When ``blind=True`` (used for a cashier's own open shift before physical
@@ -341,6 +342,22 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
         closing_cash = float(_dec(shift.closing_cash)) if shift.closing_cash is not None else None
         cash_variance = float(_dec(shift.cash_variance)) if shift.cash_variance is not None else None
         has_gap = bool(cash_variance is not None and abs(cash_variance) >= 0.005)
+        total_refunds = float(_dec(shift.refunds_total))
+        wf_stats = workflow_totals_map.get(shift.id) if workflow_totals_map is not None else None
+        if wf_stats is not None:
+            returns_count = wf_stats['returns_count']
+            cash_refunds_total = float(wf_stats['cash_refunds'])
+            non_cash_refunds_total = float(wf_stats['non_cash_refunds'])
+            cash_collected_total = float(wf_stats['cash_collected'])
+            non_cash_collected_total = float(wf_stats['non_cash_collected'])
+            collected_total = float(wf_stats['cash_collected'] + wf_stats['non_cash_collected'])
+        else:
+            returns_count = 0
+            cash_refunds_total = total_refunds
+            non_cash_refunds_total = 0.0
+            cash_collected_total = 0.0
+            non_cash_collected_total = 0.0
+            collected_total = 0.0
         return {
             'id': shift.id,
             'shift_number': shift.shift_number,
@@ -364,16 +381,16 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
             'cash_variance': cash_variance,
             'has_gap': has_gap,
             'sales_count': int(shift.sales_count or 0),
-            'returns_count': None,
+            'returns_count': returns_count,
             'total_sales': float(_dec(shift.total_sales)),
             'cash_sales_total': float(_dec(shift.cash_sales_total)),
             'non_cash_sales_total': float(_dec(shift.non_cash_sales_total)),
-            'cash_refunds_total': None,
-            'non_cash_refunds_total': None,
-            'refunds_total': float(_dec(shift.refunds_total)),
-            'cash_collected_total': None,
-            'non_cash_collected_total': None,
-            'collected_total': None,
+            'cash_refunds_total': cash_refunds_total,
+            'non_cash_refunds_total': non_cash_refunds_total,
+            'refunds_total': total_refunds,
+            'cash_collected_total': cash_collected_total,
+            'non_cash_collected_total': non_cash_collected_total,
+            'collected_total': collected_total,
             'payment_breakdown': None,
             'opening_notes': shift.opening_notes,
             'closing_notes': shift.closing_notes,
@@ -704,6 +721,38 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
         CashierShift.opened_at < today_end,
     ).count()
 
+    closed_ids = [r.id for r in rows if r.status == 'closed']
+    workflow_totals_map = {}
+    if closed_ids:
+        ReturnExchange = models['ReturnExchange']
+        for sid in closed_ids:
+            workflow_totals_map[sid] = {
+                'returns_count': 0,
+                'cash_refunds': Decimal('0.00'),
+                'non_cash_refunds': Decimal('0.00'),
+                'cash_collected': Decimal('0.00'),
+                'non_cash_collected': Decimal('0.00'),
+            }
+        wf_rows = (
+            db.session.query(
+                ReturnExchange.shift_id,
+                ReturnExchange.settlement_method,
+                ReturnExchange.refund_amount,
+                ReturnExchange.collected_amount,
+            )
+            .filter(ReturnExchange.shift_id.in_(closed_ids))
+            .all()
+        )
+        for sid, settlement, refund, collected in wf_rows:
+            bucket = workflow_totals_map[sid]
+            bucket['returns_count'] += 1
+            if (settlement or 'cash').strip().lower() == 'cash':
+                bucket['cash_refunds'] += _dec(refund)
+                bucket['cash_collected'] += _dec(collected)
+            else:
+                bucket['non_cash_refunds'] += _dec(refund)
+                bucket['non_cash_collected'] += _dec(collected)
+
     return {
         'items': [
             serialize_shift(
@@ -711,6 +760,7 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
                 user_map=user_map,
                 branch_map=branch_map,
                 blind=(actor_role == 'cashier' and row.status == 'open'),
+                workflow_totals_map=workflow_totals_map,
             )
             for row in rows
         ],
