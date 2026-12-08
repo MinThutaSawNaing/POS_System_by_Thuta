@@ -106,9 +106,21 @@
     return fromCents(n);
   }
   function displayMoney(value) {
-    const text = String(value ?? "0");
-    try { return (text.startsWith("-") ? "-" : "") + money(text.replace(/^-/, "")); }
-    catch (_) { return text; }
+    const raw = String(value ?? "0").replace(/,/g, "").trim();
+    const negative = raw.startsWith("-");
+    const unsigned = negative ? raw.slice(1) : raw;
+    let normalized = unsigned;
+    if (typeof money === "function") {
+      try { normalized = money(unsigned); }
+      catch (_) { return String(value ?? "0"); }
+    } else if (!/^\d+(?:\.\d+)?$/.test(unsigned)) {
+      return String(value ?? "0");
+    }
+    const [whole, fraction = "00"] = normalized.split(".");
+    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    const dec = fraction.padEnd(2, "0").slice(0, 2);
+    const sign = negative && (whole !== "0" || dec !== "00") ? "-" : "";
+    return `${sign}${grouped}.${dec}`;
   }
   function date(value, label = "Date") {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T12:00:00Z`)) ||

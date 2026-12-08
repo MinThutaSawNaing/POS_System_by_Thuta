@@ -1083,44 +1083,59 @@
       .audit-action-badge { min-width: 4.5rem; text-transform: capitalize; }
 
       .pos-shift-bar {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        justify-content: space-between;
-        flex-wrap: wrap;
-        gap: 0.75rem;
-        padding: 0.65rem 1rem;
-        border-radius: 0.75rem;
-        border: 1px solid #dfe5ec;
-        background: #f8fafc;
-        margin-bottom: 0.85rem;
+        gap: 0.45rem;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #64748b;
+        font-size: 0.78rem;
+        line-height: 1.25;
       }
 
       .pos-shift-bar.is-open {
-        border-color: #b7e4c7;
-        background: #f2fbf5;
+        border-color: #dcebe1;
+        background: #fafdfb;
+        color: #4b5563;
       }
 
       .pos-shift-bar.is-closed {
-        border-color: #ffe0a3;
-        background: #fffaf0;
+        border-color: #e5e7eb;
+        background: #fafafa;
+        color: #6b7280;
+      }
+
+      .pos-shift-bar .pos-shift-link {
+        border: 0;
+        background: transparent;
+        padding: 0 0.15rem;
+        font-size: 0.78rem;
+        color: #475569;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+      }
+
+      .pos-shift-bar .pos-shift-link:hover {
+        color: #0f172a;
       }
 
       .shift-status-dot {
-        width: 0.6rem;
-        height: 0.6rem;
+        width: 0.45rem;
+        height: 0.45rem;
         border-radius: 50%;
         display: inline-block;
         flex: 0 0 auto;
       }
 
       .shift-status-dot.is-open {
-        background: #198754;
-        box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.18);
+        background: #22c55e;
       }
 
       .shift-status-dot.is-closed {
-        background: #f59f00;
-        box-shadow: 0 0 0 3px rgba(245, 159, 0, 0.18);
+        background: #9ca3af;
       }
 
       .shift-active-card {
@@ -2394,6 +2409,14 @@
               <i class="bi bi-building"></i>
               <span class="branch-name">-</span>
             </span>
+            {% if session.role in ('cashier', 'manager', 'boss') %}
+            <span id="pos-shift-bar" class="pos-shift-bar is-closed" role="status" aria-live="polite">
+              <span class="shift-status-dot is-closed" id="pos-shift-dot" aria-hidden="true"></span>
+              <span id="pos-shift-title">Shift…</span>
+              <button type="button" class="pos-shift-link" id="pos-start-shift-btn" onclick="openStartShiftModal()">Start</button>
+              <button type="button" class="pos-shift-link d-none" id="pos-end-shift-btn" onclick="openCloseActiveShiftModal()">End</button>
+            </span>
+            {% endif %}
           </div>
           <div class="d-flex gap-2 flex-wrap justify-content-end">
             <button class="btn btn-outline-secondary customer-screen-btn" type="button"
@@ -2419,32 +2442,6 @@
             </button>
           </div>
         </div>
-
-        {% if session.role in ('cashier', 'manager', 'boss') %}
-        <div id="pos-shift-bar" class="pos-shift-bar is-closed" role="status" aria-live="polite">
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="shift-status-dot is-closed" id="pos-shift-dot" aria-hidden="true"></span>
-            <strong id="pos-shift-title">Checking shift status…</strong>
-            <span class="small text-muted" id="pos-shift-meta"></span>
-          </div>
-          <div class="d-flex align-items-center gap-2 flex-wrap" id="pos-shift-actions">
-            <button type="button" class="btn btn-sm btn-success" id="pos-start-shift-btn" onclick="openStartShiftModal()">
-              <i class="bi bi-play-circle me-1"></i>Start Shift
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="pos-end-shift-btn" onclick="openCloseActiveShiftModal()">
-              <i class="bi bi-stop-circle me-1"></i>End Shift
-            </button>
-            {% if session.role == 'cashier' %}
-            <button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">
-              <i class="bi bi-file-earmark-bar-graph me-1"></i>My Shift Report
-            </button>
-            {% endif %}
-            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="showSection('shifts')">
-              <i class="bi bi-clock-history me-1"></i>Shifts
-            </button>
-          </div>
-        </div>
-        {% endif %}
 
         <div id="pos-catalog-notice" role="alert" hidden></div>
         <div id="pos-split-hint" class="pos-split-hint d-none d-lg-flex" role="note">
@@ -8970,9 +8967,15 @@
       }
 
       function formatCurrencyWithSymbol(value, symbol) {
-        const amount = Number(value) || 0;
+        const cleaned = typeof value === "string" ? value.replace(/,/g, "").trim() : value;
+        const parsed = Number(cleaned);
+        const amount = Number.isFinite(parsed) && parsed !== 0 ? parsed : 0;
         const currencySymbol = symbol || "$";
-        return `${amount.toFixed(2)} ${currencySymbol}`;
+        const formatted = amount.toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        return `${formatted} ${currencySymbol}`;
       }
 
       function formatCurrency(value) {
@@ -8981,13 +8984,13 @@
 
       function normalizeCurrencyInText(text) {
         return text
-          .replace(/\$\s*(-?\d+(?:\.\d+)?)/g, (_, amount) =>
+          .replace(/\$\s*(-?\d+(?:,\d{3})*(?:\.\d+)?)/g, (_, amount) =>
             formatCurrencyWithSymbol(amount, APP_SETTINGS.currencySuffix)
           )
-          .replace(/\b([A-Za-z]{2,5})\s*(-?\d+(?:\.\d+)?)\b/g, (_, symbol, amount) =>
+          .replace(/\b([A-Za-z]{2,5})\s*(-?\d+(?:,\d{3})*(?:\.\d+)?)\b/g, (_, symbol, amount) =>
             formatCurrencyWithSymbol(amount, symbol)
           )
-          .replace(/(-?\d+(?:\.\d+)?)\$/g, (_, amount) =>
+          .replace(/(-?\d+(?:,\d{3})*(?:\.\d+)?)\$/g, (_, amount) =>
             formatCurrencyWithSymbol(amount, APP_SETTINGS.currencySuffix)
           );
       }
@@ -21820,14 +21823,11 @@
           bar.classList.remove("is-closed");
           bar.classList.add("is-open");
           if (dot) { dot.classList.remove("is-closed"); dot.classList.add("is-open"); }
-          if (title) title.textContent = `Shift Active · ${shift.shift_number}`;
-          if (meta) {
-            if (shift.report_unlocked === false) {
-              meta.textContent = `Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)} · Sale report hidden until physical cash count`;
-            } else {
-              meta.textContent = `Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)} · ${shift.sales_count || 0} sale(s) (${formatCurrency(shift.total_sales)})`;
-            }
-          }
+          if (title) title.textContent = "Shift active";
+          bar.title = shift.report_unlocked === false
+            ? `${shift.shift_number} · Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)}`
+            : `${shift.shift_number} · Started ${shift.opened_at_local || "—"} · ${shift.sales_count || 0} sale(s) (${formatCurrency(shift.total_sales)})`;
+          if (meta) meta.textContent = "";
           startBtn?.classList.add("d-none");
           endBtn?.classList.remove("d-none");
           shiftsStartBtn?.classList.add("d-none");
@@ -21836,8 +21836,9 @@
           bar.classList.remove("is-open");
           bar.classList.add("is-closed");
           if (dot) { dot.classList.remove("is-open"); dot.classList.add("is-closed"); }
-          if (title) title.textContent = "No active shift";
-          if (meta) meta.textContent = "Start a shift to track your drawer cash and shift sales.";
+          if (title) title.textContent = "No shift";
+          bar.title = "No active shift open";
+          if (meta) meta.textContent = "";
           startBtn?.classList.remove("d-none");
           endBtn?.classList.add("d-none");
           shiftsStartBtn?.classList.remove("d-none");

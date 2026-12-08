@@ -119,6 +119,28 @@ console.log(JSON.stringify({{ total: getCurrentCartTotal() }}));
     assert run("cash_on_delivery") == 2000
 
 
+def test_format_currency_uses_thousand_separators():
+    source = DASHBOARD.read_text(encoding="utf-8")
+    fn = _javascript_function(source, "formatCurrencyWithSymbol")
+    script = fn + r"""
+console.log(JSON.stringify([
+  formatCurrencyWithSymbol(100000, 'MMK'),
+  formatCurrencyWithSymbol(1000000, 'MMK'),
+  formatCurrencyWithSymbol('1000000.5', 'MMK'),
+  formatCurrencyWithSymbol(-1234.5, 'MMK'),
+  formatCurrencyWithSymbol(-0, 'MMK'),
+]));
+"""
+    result = subprocess.run([NODE, "-e", script], check=True, capture_output=True, text=True)
+    assert json.loads(result.stdout) == [
+        "100,000.00 MMK",
+        "1,000,000.00 MMK",
+        "1,000,000.50 MMK",
+        "-1,234.50 MMK",
+        "0.00 MMK",
+    ]
+
+
 def test_checkout_money_rows_keep_their_colour_code():
     """Subtotal light green, tax yellow, coupon orange, delivery black, total bold green."""
     source = DASHBOARD.read_text(encoding="utf-8")

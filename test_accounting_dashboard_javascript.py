@@ -109,7 +109,7 @@ console.log(JSON.stringify({{hidden: elements['payment-blockers'].hidden, activa
     assert output['hidden'] is False
     assert output['activate'] is True
     assert output['status'] == '1 captured payment block activation.'
-    assert output['details'][0] == '5000.00 MMK'
+    assert output['details'][0] == '5,000.00 MMK'
     assert 'Main Shop' in output['details'][1]
     assert 'cashier-one' in output['details'][1]
     assert output['action'] == 'Complete sale'

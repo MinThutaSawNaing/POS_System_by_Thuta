@@ -37,5 +37,5 @@ console.log(JSON.stringify(outputs));
 '''
     result = subprocess.run([NODE, '-e', script], check=True, capture_output=True, text=True)
     assert json.loads(result.stdout) == [
-        '7870400.00 MMK', '1234.56 MMK / 12.50 MMK', '-1234.50 MMK', '0.00 MMK'
+        '7,870,400.00 MMK', '1,234.56 MMK / 12.50 MMK', '-1,234.50 MMK', '0.00 MMK'
     ] * 3
