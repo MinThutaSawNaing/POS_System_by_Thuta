@@ -23,5 +23,12 @@ uploads/
 *.tmp
 *.swp
 README.md
+MIGRATION_NOTES.md
 SoftwareManager.bat
 deploy/
+docs/
+.scratch/
+.pytest_cache/
+benchmark_*.py
+run_tests.py
+public/*.test.js

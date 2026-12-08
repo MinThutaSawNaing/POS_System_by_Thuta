@@ -30,6 +30,8 @@ from catalog_differences import (
     DIFFERENCE_FILTERS, compare_catalogs, difference_result_label,
     filter_differences, missing_counts,
 )
+import shift_operations
+from shift_operations import ShiftError
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet
@@ -1327,6 +1329,9 @@ CASHIER_API_METHODS = {
     'api_delivery_history': {'GET'}, 'api_delivery_stats': {'GET'}, 'print_delivery_slip': {'GET'},
     'api_delivery_proof': {'GET'},
     'api_delivery_report': {'GET'}, 'api_pos_customers': {'GET'},
+    'api_current_shift': {'GET'}, 'api_open_shift': {'POST'},
+    'api_close_shift': {'POST'}, 'api_shifts': {'GET'}, 'api_single_shift': {'GET'},
+    'api_cashier_shift_report': {'GET'}, 'api_update_shift_note': {'PUT'},
     'mmpay_config': {'GET'}, 'mmpay_intents': {'GET', 'POST'},
     'mmpay_intent': {'GET'}, 'mmpay_refresh': {'POST'},
     'mmpay_complete': {'POST'}, 'mmpay_cancel': {'POST'}, 'mmpay_qr': {'GET'},
@@ -2209,6 +2214,35 @@ class CheckoutRequest(db.Model):
     response_json = db.Column(db.Text, nullable=False)
 
 
+class CashierShift(db.Model):
+    """Cashier shift lifecycle and cash drawer reconciliation."""
+    __tablename__ = 'cashier_shift'
+
+    id = db.Column(db.Integer, primary_key=True)
+    shift_number = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False, default='open', index=True)
+    opened_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+    closed_at = db.Column(db.DateTime, nullable=True, index=True)
+    closed_by_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    opening_cash = db.Column(db.Float, nullable=False, default=0.0)
+    expected_cash = db.Column(db.Float, nullable=True)
+    closing_cash = db.Column(db.Float, nullable=True)
+    cash_variance = db.Column(db.Float, nullable=True)
+    sales_count = db.Column(db.Integer, nullable=False, default=0)
+    total_sales = db.Column(db.Float, nullable=False, default=0.0)
+    cash_sales_total = db.Column(db.Float, nullable=False, default=0.0)
+    non_cash_sales_total = db.Column(db.Float, nullable=False, default=0.0)
+    refunds_total = db.Column(db.Float, nullable=False, default=0.0)
+    opening_notes = db.Column(db.String(300), nullable=True)
+    closing_notes = db.Column(db.String(300), nullable=True)
+
+    user = db.relationship('User', foreign_keys=[user_id], backref='cashier_shifts')
+    closed_by = db.relationship('User', foreign_keys=[closed_by_user_id])
+    branch = db.relationship('Branch', backref='cashier_shifts')
+
+
 class Sale(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     transaction_id = db.Column(db.String(128), unique=True)
@@ -2226,8 +2260,10 @@ class Sale(db.Model):
     customer_id = db.Column(db.Integer, db.ForeignKey('customer.id'))
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
     branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'))
+    shift_id = db.Column(db.Integer, db.ForeignKey('cashier_shift.id'), nullable=True, index=True)
     coupon_code = db.Column(db.String(40))
     user = db.relationship('User', backref='sales')
+    shift = db.relationship('CashierShift', backref='sales')
 
 # Database Model for Promotions
 class Promotion(db.Model):
@@ -2316,11 +2352,13 @@ class ReturnExchange(db.Model):
     settlement_method = db.Column(db.String(30))
     notes = db.Column(db.String(300))
     user_id = db.Column(db.Integer, db.ForeignKey('user.id'))
+    shift_id = db.Column(db.Integer, db.ForeignKey('cashier_shift.id'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     original_sale = db.relationship('Sale', foreign_keys=[original_sale_id], backref='return_exchange_records')
     adjustment_sale = db.relationship('Sale', foreign_keys=[adjustment_sale_id], backref='adjustment_for_returns')
     user = db.relationship('User', backref='processed_return_exchanges')
+    shift = db.relationship('CashierShift', backref='return_exchanges')
 
 class ReturnExchangeItem(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -2485,6 +2523,7 @@ AUDIT_CATEGORY_BY_ENTITY = {
     'Delivery': 'Deliveries', 'DeliveryEvent': 'Deliveries',
     'DeliveryProfile': 'Deliveries', 'DeliveryProof': 'Deliveries',
     'Promotion': 'Promotions',
+    'CashierShift': 'Shifts',
     'User': 'Users', 'Branch': 'Settings', 'AppSetting': 'Settings',
     'AccountingLedger': 'Accounting',
     'MemoryRegistry': 'AI Assistant', 'MemoryAudit': 'AI Assistant',
@@ -2497,7 +2536,7 @@ AUDIT_SENSITIVE_FIELDS = {
     'instructions', 'blob', 'signer_name', 'tracking_url', 'carrier_note', 'delete_reason',
 }
 AUDIT_LABEL_FIELDS = (
-    'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'name',
+    'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'shift_number', 'name',
     'username', 'key', 'sku', 'barcode', 'memory_id', 'batch_number', 'id',
 )
 AUDIT_TIMEZONE = pytz.timezone('Asia/Yangon')
@@ -2687,8 +2726,8 @@ def _audit_branch_id(obj):
     return session.get('branch_id') if has_request_context() else None
 
 
-def _audit_request_context():
-    if not has_request_context() or request.method in ('GET', 'HEAD', 'OPTIONS'):
+def _audit_request_context(allow_get=False):
+    if not has_request_context() or (not allow_get and request.method in ('GET', 'HEAD', 'OPTIONS')):
         return None
     # request.remote_addr is authoritative unless ProxyFix is deliberately
     # configured for a trusted reverse proxy. Never trust client-supplied XFF.
@@ -2728,13 +2767,13 @@ def _audit_summary(action, entity_type, label, changed_fields):
 
 def record_audit_event(category, action, entity_type, entity_id=None,
                        entity_label=None, changes=None, branch_id=None,
-                       summary=None, actor=None):
+                       summary=None, actor=None, allow_get=False):
     """Record a change made through SQL that bypasses normal ORM history.
 
     Callers add the event before their normal commit. It therefore shares the
     business transaction and is discarded automatically on rollback.
     """
-    context = _audit_request_context()
+    context = _audit_request_context(allow_get=allow_get)
     if not context:
         return None
     if actor:
@@ -3512,11 +3551,18 @@ with app.app_context():
     sale_migrations = [
         ('cash_received', 'ALTER TABLE sale ADD COLUMN cash_received FLOAT'),
         ('refund_amount', 'ALTER TABLE sale ADD COLUMN refund_amount FLOAT DEFAULT 0'),
-        ('payment_breakdown', 'ALTER TABLE sale ADD COLUMN payment_breakdown TEXT')
+        ('payment_breakdown', 'ALTER TABLE sale ADD COLUMN payment_breakdown TEXT'),
+        ('shift_id', 'ALTER TABLE sale ADD COLUMN shift_id INTEGER REFERENCES cashier_shift (id)'),
     ]
     for column_name, migration_sql in sale_migrations:
         if column_name not in sale_columns:
             db.session.execute(text(migration_sql))
+            db.session.commit()
+
+    if inspector.has_table('return_exchange'):
+        return_columns = [col['name'] for col in inspector.get_columns('return_exchange')]
+        if 'shift_id' not in return_columns:
+            db.session.execute(text('ALTER TABLE return_exchange ADD COLUMN shift_id INTEGER REFERENCES cashier_shift (id)'))
             db.session.commit()
 
     if inspector.has_table('delivery'):
@@ -3910,6 +3956,10 @@ with app.app_context():
         'CREATE INDEX IF NOT EXISTS idx_debt_branch_active_id ON debt(branch_id, id) WHERE balance > 0',
         'CREATE INDEX IF NOT EXISTS idx_customer_name_nocase ON customer(name COLLATE NOCASE, id)',
         'CREATE INDEX IF NOT EXISTS idx_payment_intent_blocker ON payment_intent(created_at, id) WHERE status = \'SUCCESS\' AND sale_transaction_id IS NULL',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_cashier_shift_one_open_per_user ON cashier_shift(user_id) WHERE status = \'open\'',
+        'CREATE INDEX IF NOT EXISTS idx_cashier_shift_branch_status_opened ON cashier_shift(branch_id, status, opened_at)',
+        'CREATE INDEX IF NOT EXISTS idx_sale_shift_id ON sale(shift_id)',
+        'CREATE INDEX IF NOT EXISTS idx_return_exchange_shift_id ON return_exchange(shift_id)',
     ]
     for index_sql in performance_indexes:
         try:
@@ -3963,6 +4013,37 @@ def finalize_login(user_id, remember=False, expected_branch=None, expected_finge
     session.permanent = remember
     session.update(user_id=user.id, username=user.username, role=user.role, branch_id=assigned_branch.id)
     session['email_auth_fingerprint'] = email_auth.user_fingerprint(user)
+    try:
+        active_shift = shift_operations.get_active_shift(db, CashierShift, user.id, assigned_branch.id)
+        role_label = (user.role or 'user').capitalize()
+        record_audit_event(
+            category='Authentication',
+            action='login',
+            entity_type='UserSession',
+            entity_id=user.id,
+            entity_label=user.username,
+            branch_id=assigned_branch.id,
+            summary=f'{role_label} “{user.username}” logged in',
+            changes={
+                'event': 'login',
+                'username': user.username,
+                'role': user.role,
+                'branch_id': assigned_branch.id,
+                'branch_name': assigned_branch.name,
+                'active_shift_number': active_shift.shift_number if active_shift else None,
+            },
+            actor={
+                'user_id': user.id,
+                'username': user.username,
+                'role': user.role,
+                'branch_id': assigned_branch.id,
+            },
+            allow_get=True,
+        )
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning(f'Could not record login audit event: {exc}')
     return redirect(url_for('dashboard'))
 
 
@@ -3996,6 +4077,43 @@ def login():
 
 @app.route('/logout')
 def logout():
+    user_id = session.get('user_id')
+    if user_id is not None:
+        username = session.get('username') or 'Unknown'
+        role = session.get('role')
+        branch_id = session.get('branch_id')
+        try:
+            branch = db.session.get(Branch, branch_id) if branch_id else None
+            active_shift = shift_operations.get_active_shift(db, CashierShift, user_id, branch_id)
+            role_label = (role or 'user').capitalize()
+            record_audit_event(
+                category='Authentication',
+                action='logout',
+                entity_type='UserSession',
+                entity_id=user_id,
+                entity_label=username,
+                branch_id=branch_id,
+                summary=f'{role_label} “{username}” logged out',
+                changes={
+                    'event': 'logout',
+                    'username': username,
+                    'role': role,
+                    'branch_id': branch_id,
+                    'branch_name': branch.name if branch else None,
+                    'active_shift_number': active_shift.shift_number if active_shift else None,
+                },
+                actor={
+                    'user_id': user_id,
+                    'username': username,
+                    'role': role,
+                    'branch_id': branch_id,
+                },
+                allow_get=True,
+            )
+            db.session.commit()
+        except Exception as exc:
+            db.session.rollback()
+            app.logger.warning(f'Could not record logout audit event: {exc}')
     email_auth.cancel_pending()
     session.clear()
     return redirect(url_for('login'))
@@ -7450,6 +7568,10 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
 
         myanmar_tz = pytz.timezone('Asia/Yangon')
         sale_time = datetime.now(myanmar_tz)
+        sale_branch_id = get_current_branch_id()
+        active_shift = shift_operations.get_active_shift(
+            db, CashierShift, session['user_id'], sale_branch_id
+        )
 
         # Create sale record
         sale = Sale(
@@ -7463,7 +7585,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             payment_breakdown=json.dumps(payment_breakdown, ensure_ascii=False) if payment_breakdown else None,
             customer_id=customer.id if customer_id else None,
             user_id=session['user_id'],
-            branch_id=get_current_branch_id(),
+            branch_id=sale_branch_id,
+            shift_id=active_shift.id if active_shift else None,
             coupon_code=applied_coupon.code if applied_coupon else None
         )
         db.session.add(sale)
@@ -7617,6 +7740,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             'refund_amount': money_float(sale.refund_amount),
             'payment_method': sale.payment_method,
             'payment_breakdown': get_sale_payment_breakdown(sale),
+            'shift_id': sale.shift_id,
+            'shift_number': active_shift.shift_number if active_shift else None,
             'delivery_number': sale.delivery.delivery_number if getattr(sale, 'delivery', None) else None
         }
         if client_txn_id:
@@ -7737,7 +7862,8 @@ def api_sales():
             'payment_breakdown': get_sale_payment_breakdown(s),
             'user_id': s.user_id,
             'username': s.user.username if s.user else 'Unknown',
-            'branch_id': s.branch_id
+            'branch_id': s.branch_id,
+            'shift_id': s.shift_id,
         } for s in pagination.items],
         'page': pagination.page,
         'per_page': safe_per_page,
@@ -9166,6 +9292,8 @@ def api_single_user(user_id):
         # Prevent deleting yourself
         if user.id == session['user_id']:
             return jsonify({'success': False, 'message': 'Cannot delete your own account'}), 400
+        if CashierShift.query.filter_by(user_id=user.id, status='open').first():
+            return jsonify({'success': False, 'message': 'Close this user\'s open shift before deleting the account'}), 409
             
         email_auth.invalidate(user.id)
         db.session.delete(user)
@@ -9189,9 +9317,10 @@ def filtered_audit_log_query(args):
         query = query.filter(AuditLog.category == category)
 
     action = (args.get('action') or '').strip().lower()
-    if action and action not in ('create', 'update', 'delete'):
+    valid_actions = ('create', 'update', 'delete', 'login', 'logout')
+    if action and action not in valid_actions:
         raise ValueError('Invalid action filter')
-    if action in ('create', 'update', 'delete'):
+    if action in valid_actions:
         query = query.filter(AuditLog.action == action)
 
     actor = (args.get('actor') or '').strip()
@@ -9295,7 +9424,7 @@ def api_audit_logs():
             'today': filtered_today,
             'actors': query.with_entities(AuditLog.actor_username).distinct().count(),
         },
-        'categories': sorted(set(AUDIT_CATEGORY_BY_ENTITY.values()) | {'System'}),
+        'categories': sorted(set(AUDIT_CATEGORY_BY_ENTITY.values()) | {'System', 'Authentication'}),
     })
     response.headers['Cache-Control'] = 'private, no-store, max-age=0'
     response.headers['Pragma'] = 'no-cache'
@@ -12287,5 +12416,170 @@ def api_validate_coupon():
     return jsonify({'success': True, 'code': coupon.code, 'discount_type': coupon.discount_type,
                    'discount_value': coupon.discount_value, 'discount': str(discount),
                    'min_subtotal': coupon.min_subtotal or 0.0})
+
+
+def _shift_models():
+    return {
+        'CashierShift': CashierShift,
+        'Sale': Sale,
+        'ReturnExchange': ReturnExchange,
+        'User': User,
+        'Branch': Branch,
+    }
+
+
+@app.route('/api/shifts/current', methods=['GET'])
+@login_required
+def api_current_shift():
+    role = session.get('role')
+    if role not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    branch_id = get_current_branch_id()
+    shift = shift_operations.get_active_shift(db, CashierShift, session['user_id'], branch_id)
+    if shift is None:
+        return jsonify({'success': True, 'shift': None})
+    return jsonify({
+        'success': True,
+        'shift': shift_operations.serialize_shift(
+            db, _shift_models(), shift,
+            include_transactions=False,
+            blind=(role == 'cashier'),
+        ),
+    })
+
+
+@app.route('/api/shifts/today-report', methods=['GET'])
+@login_required
+def api_cashier_shift_report():
+    role = session.get('role')
+    if role not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift report is not available for this account role'}), 403
+    return jsonify(shift_operations.get_today_cashier_report(
+        db, _shift_models(),
+        user_id=session['user_id'],
+        role=role,
+        branch_id=get_current_branch_id(),
+    ))
+
+
+@app.route('/api/shifts/open', methods=['POST'])
+@login_required
+def api_open_shift():
+    role = session.get('role')
+    if role not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    data = request.get_json(silent=True)
+    if data is None and request.data:
+        return jsonify({'success': False, 'message': 'Invalid JSON payload'}), 400
+    try:
+        shift = shift_operations.open_shift(
+            db, _shift_models(),
+            user_id=session['user_id'],
+            branch_id=get_current_branch_id(),
+            data=data or {},
+            actor_role=role,
+        )
+        return jsonify({'success': True, 'message': f'Shift {shift["shift_number"]} started', 'shift': shift}), 201
+    except ShiftError as exc:
+        payload = {'success': False, 'message': exc.message}
+        if exc.code:
+            payload['code'] = exc.code
+        return jsonify(payload), exc.status
+
+
+@app.route('/api/shifts/<int:shift_id>/close', methods=['POST'])
+@login_required
+def api_close_shift(shift_id):
+    if session.get('role') not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    data = request.get_json(silent=True)
+    if data is None and request.data:
+        return jsonify({'success': False, 'message': 'Invalid JSON payload'}), 400
+    try:
+        shift = shift_operations.close_shift(
+            db, _shift_models(),
+            shift_id=shift_id,
+            actor_user_id=session['user_id'],
+            actor_role=session.get('role'),
+            branch_id=get_current_branch_id(),
+            data=data or {},
+        )
+        return jsonify({'success': True, 'message': f'Shift {shift["shift_number"]} closed', 'shift': shift}), 200
+    except ShiftError as exc:
+        payload = {'success': False, 'message': exc.message}
+        if exc.code:
+            payload['code'] = exc.code
+        return jsonify(payload), exc.status
+
+
+@app.route('/api/shifts/<int:shift_id>/note', methods=['PUT'])
+@login_required
+def api_update_shift_note(shift_id):
+    if session.get('role') not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    data = request.get_json(silent=True)
+    if data is None:
+        return jsonify({'success': False, 'message': 'Invalid JSON payload'}), 400
+    try:
+        shift = shift_operations.update_shift_note(
+            db, _shift_models(),
+            shift_id=shift_id,
+            actor_user_id=session['user_id'],
+            actor_role=session.get('role'),
+            branch_id=get_current_branch_id(),
+            data=data,
+        )
+        return jsonify({'success': True, 'message': 'Review note saved', 'shift': shift}), 200
+    except ShiftError as exc:
+        payload = {'success': False, 'message': exc.message}
+        if exc.code:
+            payload['code'] = exc.code
+        return jsonify(payload), exc.status
+
+
+@app.route('/api/shifts', methods=['GET'])
+@login_required
+def api_shifts():
+    if session.get('role') not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    try:
+        result = shift_operations.list_shifts(
+            db, _shift_models(),
+            actor_user_id=session['user_id'],
+            actor_role=session.get('role'),
+            branch_id=get_current_branch_id(),
+            args=request.args,
+        )
+        return jsonify(result)
+    except ShiftError as exc:
+        return jsonify({'success': False, 'message': exc.message}), exc.status
+
+
+@app.route('/api/shifts/<int:shift_id>', methods=['GET'])
+@login_required
+def api_single_shift(shift_id):
+    role = session.get('role')
+    if role not in ('cashier', 'manager', 'boss'):
+        return jsonify({'success': False, 'message': 'Shift access is not available for this account role'}), 403
+    shift = db.session.get(CashierShift, shift_id)
+    if not shift:
+        return jsonify({'success': False, 'message': 'Shift not found'}), 404
+    branch_id = get_current_branch_id()
+    if role == 'cashier':
+        if shift.user_id != session['user_id'] or shift.branch_id != branch_id:
+            return jsonify({'success': False, 'message': 'Shift not found'}), 404
+    elif role == 'manager' and branch_id and shift.branch_id != branch_id:
+        return jsonify({'success': False, 'message': 'Shift not found'}), 404
+    is_blind = (role == 'cashier' and shift.status == 'open')
+    return jsonify({
+        'success': True,
+        'shift': shift_operations.serialize_shift(
+            db, _shift_models(), shift,
+            include_transactions=not is_blind,
+            blind=is_blind,
+        ),
+    })
+
+
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8888, debug=os.environ.get('FLASK_DEBUG') == '1')

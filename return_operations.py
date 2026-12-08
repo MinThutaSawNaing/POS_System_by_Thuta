@@ -391,13 +391,22 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
         if debt_credit:
             label = f'Credit allocated to original sale debt: {Decimal(debt_credit) / 100:.2f}; not a cash refund.'
             notes = label + ('\n' + notes[:max(0, 299 - len(label))] if notes else '')
+        ShiftModel = _model(models, 'CashierShift', required=False)
+        active_shift = (
+            db.session.query(ShiftModel)
+            .filter_by(user_id=actor_id, branch_id=sale.branch_id, status='open')
+            .order_by(ShiftModel.opened_at.desc(), ShiftModel.id.desc())
+            .first()
+            if ShiftModel is not None else None
+        )
+        active_shift_id = active_shift.id if active_shift is not None else None
         adjustment = None
         if exchange_lines:
             adjustment = Sale(transaction_id=str(uuid4()), date=datetime.now(pytz.timezone('Asia/Yangon')),
                 total=_amount(exchange_total), tax=_amount(sum(line['tax'] for line in exchange_lines)),
                 cash_received=_amount(collected) if collected else None, refund_amount=0.0,
                 payment_method='exchange', user_id=actor_id, branch_id=sale.branch_id,
-                customer_id=getattr(sale, 'customer_id', None))
+                customer_id=getattr(sale, 'customer_id', None), shift_id=active_shift_id)
             db.session.add(adjustment)
             db.session.flush()
             for line in exchange_lines:
@@ -409,7 +418,8 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
             original_sale_id=sale.id, adjustment_sale_id=adjustment.id if adjustment else None,
             return_total=_amount(return_total), exchange_total=_amount(exchange_total),
             net_total=_amount(exchange_total - return_total), refund_amount=_amount(refund),
-            collected_amount=_amount(collected), settlement_method=method, notes=notes or None, user_id=actor_id)
+            collected_amount=_amount(collected), settlement_method=method, notes=notes or None,
+            user_id=actor_id, shift_id=active_shift_id)
         db.session.add(workflow)
         db.session.flush()
         for movement, lines in (('return', return_lines), ('exchange', exchange_lines)):

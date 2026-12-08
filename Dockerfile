@@ -28,7 +28,7 @@ USER app
 
 EXPOSE 8888
 
-HEALTHCHECK --interval=60s --timeout=3s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8888/healthz', timeout=2).read()"]
 
 # Resource quotas are enforced by docker run/Compose, not by the image. These

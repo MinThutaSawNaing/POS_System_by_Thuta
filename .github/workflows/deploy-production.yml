@@ -4,38 +4,67 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'README.md'
+      - 'MIGRATION_NOTES.md'
+      - 'docs/**'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: parrot-pos-production
-  cancel-in-progress: false
-
 jobs:
   test:
-    name: Verify POS regressions before deployment
+    name: Verify POS regressions (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    concurrency:
+      group: parrot-pos-test-${{ github.ref }}
+      cancel-in-progress: true
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Install application and test dependencies
-        run: python -m pip install -r requirements.txt pytest==9.1.1
-      - name: Run tests without production data or secrets
-        run: python run_tests.py
+        run: python -m pip install --prefer-binary -r requirements.txt pytest==9.1.1
+      - name: Run sharded tests without production data or secrets
+        env:
+          TEST_SHARD: ${{ matrix.shard }}
+          TEST_SHARDS: 4
+        run: |
+          python - <<'PY'
+          import glob, os, subprocess, sys
+
+          shard = int(os.environ['TEST_SHARD']) - 1
+          total = int(os.environ['TEST_SHARDS'])
+          files = sorted(glob.glob('test_*.py'))
+          selected = files[shard::total]
+          print(f'Shard {shard + 1}/{total}: {len(selected)} test files', flush=True)
+          if not selected:
+              sys.exit(0)
+          sys.exit(subprocess.call([
+              sys.executable, 'run_tests.py', '-q', '--tb=short', *selected
+          ]))
+          PY
 
   deploy:
     name: Deploy to production VPS
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
+    concurrency:
+      group: parrot-pos-production-deploy
+      cancel-in-progress: false
     environment:
       name: production
       url: https://parrotdemo.winterarc.asia
@@ -80,7 +109,7 @@ jobs:
               test "$response" = '{"status":"ok"}'
               exit 0
             fi
-            sleep 5
+            sleep 2
           done
           echo 'Production health verification failed.' >&2
           exit 1

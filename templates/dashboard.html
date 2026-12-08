@@ -1082,6 +1082,80 @@
 
       .audit-action-badge { min-width: 4.5rem; text-transform: capitalize; }
 
+      .pos-shift-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        padding: 0.65rem 1rem;
+        border-radius: 0.75rem;
+        border: 1px solid #dfe5ec;
+        background: #f8fafc;
+        margin-bottom: 0.85rem;
+      }
+
+      .pos-shift-bar.is-open {
+        border-color: #b7e4c7;
+        background: #f2fbf5;
+      }
+
+      .pos-shift-bar.is-closed {
+        border-color: #ffe0a3;
+        background: #fffaf0;
+      }
+
+      .shift-status-dot {
+        width: 0.6rem;
+        height: 0.6rem;
+        border-radius: 50%;
+        display: inline-block;
+        flex: 0 0 auto;
+      }
+
+      .shift-status-dot.is-open {
+        background: #198754;
+        box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.18);
+      }
+
+      .shift-status-dot.is-closed {
+        background: #f59f00;
+        box-shadow: 0 0 0 3px rgba(245, 159, 0, 0.18);
+      }
+
+      .shift-active-card {
+        border: 1px solid #b7e4c7;
+        background: linear-gradient(180deg, #f6fdf8 0%, #ffffff 100%);
+      }
+
+      .blind-report-lock-card {
+        border: 1px solid #ffd480;
+        background: linear-gradient(180deg, #fffcf2 0%, #ffffff 100%);
+      }
+
+      .gap-review-alert {
+        border-left: 4px solid #dc3545;
+        background: #fff5f5;
+      }
+
+      .gap-review-alert.is-over {
+        border-left-color: #0d6efd;
+        background: #f0f6ff;
+      }
+
+      .gap-review-alert.is-balanced {
+        border-left-color: #198754;
+        background: #f2fbf5;
+      }
+
+      .gap-note-preview {
+        max-width: 15rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        display: block;
+      }
+
       .audit-day-row td {
         background: var(--gray-20) !important;
         color: var(--gray-100);
@@ -2044,6 +2118,20 @@
             <i class="bi bi-cash-coin"></i>POS
           </a>
         </li>
+        {% if session.role in ('cashier', 'manager', 'boss') %}
+        <li class="nav-item">
+          <a class="nav-link" href="#" onclick="showSection('shifts')">
+            <i class="bi bi-clock-history"></i>Shifts
+          </a>
+        </li>
+        {% endif %}
+        {% if session.role == 'cashier' %}
+        <li class="nav-item">
+          <a class="nav-link" href="#" onclick="showSection('cashier_report')">
+            <i class="bi bi-file-earmark-bar-graph"></i>My Shift Report
+          </a>
+        </li>
+        {% endif %}
         <li class="nav-item">
           <a class="nav-link" href="#" onclick="showSection('products')">
             <i class="bi bi-box-seam"></i>Products
@@ -2139,7 +2227,7 @@
           </a>
         </li>
         <li class="nav-item mt-3">
-          <a class="nav-link text-danger" href="/logout" onclick="if (window.CustomerDisplay) CustomerDisplay.reset()">
+          <a class="nav-link text-danger" href="/logout" onclick="return handleLogoutClick(event)">
             <i class="bi bi-box-arrow-right"></i>Logout
           </a>
         </li>
@@ -2331,6 +2419,32 @@
             </button>
           </div>
         </div>
+
+        {% if session.role in ('cashier', 'manager', 'boss') %}
+        <div id="pos-shift-bar" class="pos-shift-bar is-closed" role="status" aria-live="polite">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="shift-status-dot is-closed" id="pos-shift-dot" aria-hidden="true"></span>
+            <strong id="pos-shift-title">Checking shift status…</strong>
+            <span class="small text-muted" id="pos-shift-meta"></span>
+          </div>
+          <div class="d-flex align-items-center gap-2 flex-wrap" id="pos-shift-actions">
+            <button type="button" class="btn btn-sm btn-success" id="pos-start-shift-btn" onclick="openStartShiftModal()">
+              <i class="bi bi-play-circle me-1"></i>Start Shift
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-danger d-none" id="pos-end-shift-btn" onclick="openCloseActiveShiftModal()">
+              <i class="bi bi-stop-circle me-1"></i>End Shift
+            </button>
+            {% if session.role == 'cashier' %}
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">
+              <i class="bi bi-file-earmark-bar-graph me-1"></i>My Shift Report
+            </button>
+            {% endif %}
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="showSection('shifts')">
+              <i class="bi bi-clock-history me-1"></i>Shifts
+            </button>
+          </div>
+        </div>
+        {% endif %}
 
         <div id="pos-catalog-notice" role="alert" hidden></div>
         <div id="pos-split-hint" class="pos-split-hint d-none d-lg-flex" role="note">
@@ -4399,13 +4513,103 @@
         </div>
       </div>
 
+      <!-- Cashier-Only Blind Shift Sale Report Section -->
+      {% if session.role == 'cashier' %}
+      <div id="cashier_report-section" style="display: none">
+        <div class="d-flex justify-content-between align-items-center mb-3 section-header flex-wrap gap-2">
+          <div>
+            <h2 class="mb-0">My Shift Sale Report</h2>
+            <p class="text-muted mb-0 small">Today's shift sales stay hidden until you count and submit your actual physical cash at the end of your shift.</p>
+          </div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-light text-dark border py-2 px-3" id="cashier-report-date-badge">Today</span>
+            <button type="button" class="btn btn-outline-secondary" onclick="refreshCurrentSection()">
+              <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="cashier-report-content">
+          <div class="card"><div class="card-body text-center py-5 text-muted">
+            <div class="spinner-border text-primary mb-2" role="status"></div>
+            <div>Loading today's shift report…</div>
+          </div></div>
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- Cashier Shifts Section -->
+      {% if session.role in ('cashier', 'manager', 'boss') %}
+      <div id="shifts-section" style="display: none">
+        <div class="d-flex justify-content-between align-items-center mb-3 section-header flex-wrap gap-2">
+          <div>
+            <h2 class="mb-0">Cashier Shifts</h2>
+            <p class="text-muted mb-0 small">Start and close shifts, reconcile drawer cash, and inspect shift sales.</p>
+          </div>
+          <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-success" id="shifts-start-btn" onclick="openStartShiftModal()">
+              <i class="bi bi-play-circle me-1"></i>Start Shift
+            </button>
+            <button type="button" class="btn btn-danger d-none" id="shifts-end-btn" onclick="openCloseActiveShiftModal()">
+              <i class="bi bi-stop-circle me-1"></i>End Active Shift
+            </button>
+            <button type="button" class="btn btn-outline-secondary" onclick="refreshCurrentSection()">
+              <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Refresh</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="active-shift-banner" class="card mb-3">
+          <div class="card-body text-muted small">Loading active shift…</div>
+        </div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Open shifts</div><div class="audit-stat-value text-success" id="shifts-open-count">—</div></div></div>
+          <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Shifts today</div><div class="audit-stat-value" id="shifts-today-count">—</div></div></div>
+          <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Closed shifts</div><div class="audit-stat-value" id="shifts-closed-count">—</div></div></div>
+          <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Total shifts</div><div class="audit-stat-value" id="shifts-total-count">—</div></div></div>
+        </div>
+
+        <div class="card mb-3"><div class="card-body"><div class="row g-2 align-items-end">
+          <div class="col-12 col-lg-4"><label for="shifts-search" class="form-label small">Search</label><input id="shifts-search" class="form-control" placeholder="Shift #, cashier name, or notes" /></div>
+          <div class="col-6 col-md-3 col-lg-2"><label for="shifts-status-filter" class="form-label small">Status</label><select id="shifts-status-filter" class="form-select"><option value="">All statuses</option><option value="open">Open</option><option value="closed">Closed</option></select></div>
+          <div class="col-6 col-md-3 col-lg-2"><label for="shifts-start-filter" class="form-label small">From</label><input type="date" id="shifts-start-filter" class="form-control" /></div>
+          <div class="col-6 col-md-3 col-lg-2"><label for="shifts-end-filter" class="form-label small">To</label><input type="date" id="shifts-end-filter" class="form-control" /></div>
+          <div class="col-12 col-md-auto"><button type="button" class="btn btn-primary" onclick="applyShiftFilters()"><i class="bi bi-funnel me-1"></i>Apply</button> <button type="button" class="btn btn-outline-secondary" onclick="clearShiftFilters()">Clear</button></div>
+        </div></div></div>
+
+        <div class="card" id="shifts-list-card"><div class="card-body">
+          <div class="table-responsive audit-table-scroll"><table class="table table-hover align-middle mb-0">
+            <thead><tr>
+              <th>Shift #</th>
+              <th>Cashier</th>
+              <th>Status</th>
+              <th>Opened</th>
+              <th>Closed</th>
+              <th class="text-end">Sales</th>
+              <th class="text-end">Opening Cash</th>
+              <th class="text-end">Expected Cash</th>
+              <th class="text-end">Closing Cash</th>
+              <th class="text-end">Variance</th>
+              <th>Actions</th>
+            </tr></thead>
+            <tbody id="shifts-table"><tr><td colspan="11" class="text-center py-4 text-muted">Open this tab to view shifts.</td></tr></tbody>
+          </table></div>
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3">
+            <small class="text-muted">Times shown in Asia/Yangon.</small>
+            <div id="shifts-pagination" class="d-flex justify-content-start"></div>
+          </div>
+        </div></div>
+      </div>
+      {% endif %}
+
       <!-- System Audit Logs Section -->
       {% if session.role in ('manager', 'boss') %}
       <div data-capability="admin" id="logs-section" style="display: none">
         <div class="d-flex justify-content-between align-items-center mb-3 section-header flex-wrap gap-2">
           <div>
             <h2 class="mb-0">System Logs</h2>
-            <p class="text-muted mb-0 small">Append-only history of sales, returns, inventory, and administrative changes.</p>
+            <p class="text-muted mb-0 small">Append-only history of logins, logouts, cashier shifts, sales, returns, inventory, and administrative changes.</p>
           </div>
           <div class="d-flex gap-2">
             <button class="btn btn-outline-primary" onclick="downloadLogsText()"><i class="bi bi-download me-1"></i>Download TXT</button>
@@ -4425,7 +4629,7 @@
         <div class="card mb-3"><div class="card-body"><div class="row g-2 align-items-end">
           <div class="col-12 col-lg-4"><label for="logs-search" class="form-label small">Search</label><input id="logs-search" class="form-control" placeholder="Transaction, record, path, or description" /></div>
           <div class="col-6 col-md-3 col-lg-2"><label for="logs-category-filter" class="form-label small">Category</label><select id="logs-category-filter" class="form-select searchable-select" data-search-placeholder="Search categories..."><option value="">All categories</option></select></div>
-          <div class="col-6 col-md-3 col-lg-2"><label for="logs-action-filter" class="form-label small">Action</label><select id="logs-action-filter" class="form-select"><option value="">All actions</option><option value="create">Created</option><option value="update">Updated</option><option value="delete">Deleted</option></select></div>
+          <div class="col-6 col-md-3 col-lg-2"><label for="logs-action-filter" class="form-label small">Action</label><select id="logs-action-filter" class="form-select"><option value="">All actions</option><option value="login">Logged in</option><option value="logout">Logged out</option><option value="create">Created</option><option value="update">Updated</option><option value="delete">Deleted</option></select></div>
           <div class="col-6 col-md-3 col-lg-2"><label for="logs-start-filter" class="form-label small">From</label><input type="date" id="logs-start-filter" class="form-control" /></div>
           <div class="col-6 col-md-3 col-lg-2"><label for="logs-end-filter" class="form-label small">To</label><input type="date" id="logs-end-filter" class="form-control" /></div>
           <div class="col-12 col-md-4 col-lg-3"><label for="logs-actor-filter" class="form-label small">Performed by</label><input id="logs-actor-filter" class="form-control" placeholder="Username" /></div>
@@ -8290,6 +8494,94 @@
       </div>
     </div>
 
+    <!-- Start Shift Modal -->
+    <div class="modal fade" id="openShiftModal" tabindex="-1" aria-labelledby="openShiftModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header bg-success text-white">
+            <h5 class="modal-title" id="openShiftModalTitle"><i class="bi bi-play-circle me-2"></i>Start Cashier Shift</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <form id="open-shift-form" onsubmit="submitOpenShift(event)">
+            <div class="modal-body">
+              <p class="small text-muted mb-3">Enter the starting cash amount in your register drawer to begin your shift.</p>
+              <div class="mb-3">
+                <label for="open-shift-cash" class="form-label fw-semibold">Opening Cash</label>
+                <input type="number" step="0.01" min="0" class="form-control" id="open-shift-cash" value="0.00" required />
+              </div>
+              <div class="mb-0">
+                <label for="open-shift-notes" class="form-label">Opening Notes <span class="text-muted small">(optional)</span></label>
+                <textarea class="form-control" id="open-shift-notes" rows="2" maxlength="300" placeholder="e.g., Morning shift float verified"></textarea>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-success" id="confirm-open-shift-btn">
+                <i class="bi bi-check-lg me-1"></i>Start Shift
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- End Shift Modal -->
+    <div class="modal fade" id="closeShiftModal" tabindex="-1" aria-labelledby="closeShiftModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+          <div class="modal-header bg-danger text-white">
+            <h5 class="modal-title" id="closeShiftModalTitle"><i class="bi bi-stop-circle me-2"></i>End Shift &amp; Reconcile Cash</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <form id="close-shift-form" onsubmit="submitCloseShift(event)">
+            <input type="hidden" id="close-shift-id" />
+            <div class="modal-body">
+              <div id="close-shift-summary" class="rounded border bg-light p-3 mb-3 small">Loading shift totals…</div>
+              <div class="row g-3">
+                <div class="col-12 col-md-6">
+                  <label for="close-shift-cash" class="form-label fw-semibold">Counted Closing Cash</label>
+                  <input type="number" step="0.01" min="0" class="form-control" id="close-shift-cash" required oninput="updateCloseShiftVariancePreview()" />
+                  <div class="form-text">Count the physical cash currently in the drawer.</div>
+                </div>
+                <div class="col-12 col-md-6 d-flex flex-column justify-content-center" id="close-shift-variance-wrap">
+                  <div class="small text-muted">Estimated Variance (Counted − Expected)</div>
+                  <div id="close-shift-variance-preview" class="fs-5 fw-bold text-muted">—</div>
+                </div>
+              </div>
+              <div class="mt-3">
+                <label for="close-shift-notes" class="form-label">Closing Notes <span class="text-muted small">(optional)</span></label>
+                <textarea class="form-control" id="close-shift-notes" rows="2" maxlength="300" placeholder="Note any cash overage, shortage, or handover remarks"></textarea>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+              <button type="submit" class="btn btn-danger" id="confirm-close-shift-btn">
+                <i class="bi bi-check2-circle me-1"></i>End Shift
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Shift Details Modal -->
+    <div class="modal fade" id="shiftDetailsModal" tabindex="-1" aria-labelledby="shiftDetailsModalTitle" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="shiftDetailsModalTitle"><i class="bi bi-clock-history me-2"></i>Shift Details</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body" id="shift-details-body">
+            <div class="text-center py-4 text-muted">Loading shift details…</div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="modal fade" id="productDifferencesModal" tabindex="-1" aria-labelledby="product-differences-title" aria-hidden="true">
       <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
@@ -8599,7 +8891,7 @@
 
       // Backend remains the security boundary. This allowlist keeps the operational
       // and accounting workspaces deliberate and prevents stale navigation from invoking admin loaders.
-      const CASHIER_SECTIONS = new Set(["pos", "products", "branch-inventory", "categories", "sales", "returns", "deliveries", "reports"]);
+      const CASHIER_SECTIONS = new Set(["pos", "shifts", "cashier_report", "products", "branch-inventory", "categories", "sales", "returns", "deliveries", "reports"]);
       const ACCOUNTING_SECTIONS = new Set(["accounting", "reports", "sales", "returns"]);
       const MANAGER_CAPABILITIES = new Set(["catalog.write", "deliveries.write", "labels", "debts", "branches.switch", "admin"]);
       const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
@@ -11501,6 +11793,11 @@
             // Do not repaint new-branch widgets while old forms/cart still exist.
             invalidateProductsCache();
             currentBranch = data.branch;
+            if (typeof currentActiveShift !== "undefined") {
+              currentActiveShift = null;
+              if (typeof renderPOSShiftBar === "function") renderPOSShiftBar(null);
+              if (typeof renderActiveShiftBanner === "function") renderActiveShiftBanner(null);
+            }
             // A branch change must never leave the previous branch's cart on the
             // customer screen.
             if (typeof CustomerDisplay !== "undefined") CustomerDisplay.reset();
@@ -11766,6 +12063,7 @@
         deliveries: 1,
         logs: 1,
         returns: 1,
+        shifts: 1,
       };
       const pageSize = {
         products: 30,
@@ -11781,6 +12079,7 @@
         deliveries: 10,
         logs: 30,
         returns: 10,
+        shifts: 20,
       };
       
       // Inventory cursors are opaque server tokens, never offsets or page numbers.
@@ -11901,6 +12200,7 @@
         categories: 120000,
         users: 120000,
         logs: 15000,
+        shifts: 15000,
         settings: 300000,
         branches: 300000,
       };
@@ -11971,8 +12271,9 @@
         // always fetched fresh, so it is accounted for but never cached.
         ["/api/account_barrier", []],
         ["/api/products", ["products", "pos", "categories", "purchases", "warehouse", "promotions", "dashboard", "reports", "sales", "returns"]],
-        ["/api/sales", ["pos", "sales", "products", "promotions", "customers", "debts", "warehouse", "dashboard", "reports", "returns"]],
-        ["/api/returns_exchanges", ["pos", "sales", "products", "warehouse", "dashboard", "reports", "returns"]],
+        ["/api/sales", ["pos", "sales", "shifts", "products", "promotions", "customers", "debts", "warehouse", "dashboard", "reports", "returns"]],
+        ["/api/returns_exchanges", ["pos", "sales", "shifts", "products", "warehouse", "dashboard", "reports", "returns"]],
+        ["/api/shifts", ["shifts", "pos"]],
         ["/api/inventory", ["warehouse", "products", "pos", "purchases"]],
         ["/api/warehouse", ["warehouse", "products", "pos", "purchases", "dashboard"]],
         ["/api/purchase_orders", ["purchases", "warehouse", "products", "pos", "suppliers", "deliveries", "dashboard"]],
@@ -12383,7 +12684,9 @@
       // duplicated if/else chains in showSection() and refreshCurrentSection().
       const SECTION_LOADERS = {
         dashboard: () => loadDashboardStats(),
-        pos: () => { loadPOSCategories(); loadProductsForPOS(); loadCustomersForPOS(); checkOfflineProductCatalog(); },
+        pos: () => { loadPOSCategories(); loadProductsForPOS(); loadCustomersForPOS(); checkOfflineProductCatalog(); loadCurrentShiftStatus(); },
+        shifts: () => loadShifts(),
+        cashier_report: () => loadCashierShiftReport(),
         products: () => loadProducts(),
         "branch-inventory": () => loadBranchInventory(),
         categories: () => loadCategories(),
@@ -12411,6 +12714,8 @@
         // The POS tab paints the grid and customer picker, and its quick access
         // strip reads the branch categories behind the filter chips.
         pos: ["pos", "customers", "categories"],
+        shifts: ["shifts"],
+        cashier_report: ["shifts"],
         products: ["products"],
         "branch-inventory": ["products", "warehouse", "branches"],
         categories: ["categories"],
@@ -18225,6 +18530,7 @@
               showSaleSuccessModal(data.transaction_id, data.delivery_number, paymentMethod === "debt",
                 paymentMethod === "mobile_payment" || paymentMethod === "split_payment"
                   ? "Original manual tender recorded — not verified by MyanMyanPay." : "");
+              if (typeof loadCurrentShiftStatus === "function") loadCurrentShiftStatus();
               // Preserve the established post-sale history reset, but only after
               // server acknowledgement (never for unknown/rejected checkouts).
               for (const id of ["sales-start-date-filter", "sales-end-date-filter", "sales-search"]) {
@@ -21350,7 +21656,11 @@
       }
 
       function auditActionClass(action) {
-        return action === "create" ? "success" : action === "delete" ? "danger" : "primary";
+        if (action === "create") return "success";
+        if (action === "delete") return "danger";
+        if (action === "login") return "info text-dark";
+        if (action === "logout") return "warning text-dark";
+        return "primary";
       }
 
       let logsRequestGeneration = 0;
@@ -21460,6 +21770,873 @@
             table.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-danger">Failed to load logs. ${escapeHtml(error.message)}</td></tr>`;
             renderPagination("logs", "logs-pagination", 1, loadLogs);
             sectionStateOf("logs").rendered = false;
+          });
+      }
+
+      // ===== CASHIER SHIFTS =====
+      let currentActiveShift = null;
+      let closingShiftSnapshot = null;
+      let shiftsRequestGeneration = 0;
+
+      function formatShiftDuration(seconds) {
+        const total = Math.max(0, Math.floor(Number(seconds) || 0));
+        const hours = Math.floor(total / 3600);
+        const mins = Math.floor((total % 3600) / 60);
+        if (hours > 0) return `${hours}h ${mins}m`;
+        return `${mins}m`;
+      }
+
+      function formatVarianceBadge(variance) {
+        if (variance === null || variance === undefined || Number.isNaN(Number(variance))) {
+          return '<span class="text-muted">—</span>';
+        }
+        const value = Number(variance);
+        const absText = formatCurrency(Math.abs(value));
+        if (Math.abs(value) < 0.005) {
+          return `<span class="badge bg-success-subtle text-success border border-success-subtle">Balanced (${formatCurrency(0)})</span>`;
+        }
+        if (value > 0) {
+          return `<span class="badge bg-primary-subtle text-primary border border-primary-subtle">+${absText} Over</span>`;
+        }
+        return `<span class="badge bg-danger-subtle text-danger border border-danger-subtle">-${absText} Short</span>`;
+      }
+
+      function renderPOSShiftBar(shift) {
+        const bar = document.getElementById("pos-shift-bar");
+        if (!bar) return;
+        const dot = document.getElementById("pos-shift-dot");
+        const title = document.getElementById("pos-shift-title");
+        const meta = document.getElementById("pos-shift-meta");
+        const startBtn = document.getElementById("pos-start-shift-btn");
+        const endBtn = document.getElementById("pos-end-shift-btn");
+        const shiftsStartBtn = document.getElementById("shifts-start-btn");
+        const shiftsEndBtn = document.getElementById("shifts-end-btn");
+
+        if (shift && shift.status === "open") {
+          bar.classList.remove("is-closed");
+          bar.classList.add("is-open");
+          if (dot) { dot.classList.remove("is-closed"); dot.classList.add("is-open"); }
+          if (title) title.textContent = `Shift Active · ${shift.shift_number}`;
+          if (meta) {
+            if (shift.report_unlocked === false) {
+              meta.textContent = `Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)} · Sale report hidden until physical cash count`;
+            } else {
+              meta.textContent = `Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)} · ${shift.sales_count || 0} sale(s) (${formatCurrency(shift.total_sales)})`;
+            }
+          }
+          startBtn?.classList.add("d-none");
+          endBtn?.classList.remove("d-none");
+          shiftsStartBtn?.classList.add("d-none");
+          shiftsEndBtn?.classList.remove("d-none");
+        } else {
+          bar.classList.remove("is-open");
+          bar.classList.add("is-closed");
+          if (dot) { dot.classList.remove("is-open"); dot.classList.add("is-closed"); }
+          if (title) title.textContent = "No active shift";
+          if (meta) meta.textContent = "Start a shift to track your drawer cash and shift sales.";
+          startBtn?.classList.remove("d-none");
+          endBtn?.classList.add("d-none");
+          shiftsStartBtn?.classList.remove("d-none");
+          shiftsEndBtn?.classList.add("d-none");
+        }
+      }
+
+      function renderActiveShiftBanner(shift) {
+        const banner = document.getElementById("active-shift-banner");
+        if (!banner) return;
+        if (shift && shift.status === "open") {
+          const isBlind = shift.report_unlocked === false;
+          banner.className = "card shift-active-card mb-3";
+          banner.innerHTML = `
+            <div class="card-body">
+              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                <div>
+                  <span class="badge bg-success me-2">Active Shift</span>
+                  ${isBlind ? '<span class="badge bg-warning text-dark me-2"><i class="bi bi-lock-fill me-1"></i>Report Hidden</span>' : ""}
+                  <strong class="fs-5">${escapeHtml(shift.shift_number)}</strong>
+                  <div class="small text-muted mt-1">
+                    Cashier: <strong>${escapeHtml(shift.username || "—")}</strong> ·
+                    Started: ${escapeHtml(shift.opened_at_local || "—")} (${escapeHtml(formatShiftDuration(shift.duration_seconds))})
+                  </div>
+                </div>
+                <div class="d-flex gap-2 flex-wrap">
+                  ${isBlind
+                    ? `<button type="button" class="btn btn-sm btn-primary" onclick="showSection('cashier_report')">
+                        <i class="bi bi-cash-stack me-1"></i>Count Cash &amp; View Report
+                      </button>`
+                    : `<button type="button" class="btn btn-sm btn-outline-primary" onclick="viewShiftDetails(${Number(shift.id)})">
+                        <i class="bi bi-eye me-1"></i>Details
+                      </button>`}
+                  <button type="button" class="btn btn-sm btn-danger" onclick="openCloseShiftModal(${Number(shift.id)})">
+                    <i class="bi bi-stop-circle me-1"></i>End Shift
+                  </button>
+                </div>
+              </div>
+              ${isBlind
+                ? `<div class="row g-2 small align-items-center">
+                    <div class="col-6 col-md-3"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
+                    <div class="col-12 col-md-9">
+                      <div class="text-muted"><i class="bi bi-shield-lock me-1"></i>Today's shift sales and expected drawer cash stay hidden until you count and submit your actual physical cash at the end of your shift.</div>
+                    </div>
+                  </div>`
+                : `<div class="row g-2 small">
+                    <div class="col-6 col-md-2"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Sales (${Number(shift.sales_count || 0)})</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.total_sales))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Expected Drawer</div><div class="fw-bold text-success">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
+                  </div>`}
+              ${shift.opening_notes ? `<div class="small text-muted mt-2"><i class="bi bi-sticky me-1"></i>${escapeHtml(shift.opening_notes)}</div>` : ""}
+            </div>`;
+        } else {
+          banner.className = "card border-warning-subtle bg-light mb-3";
+          banner.innerHTML = `
+            <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div>
+                <strong><i class="bi bi-clock me-1 text-warning"></i>No active shift open</strong>
+                <div class="small text-muted">Start a shift with your opening drawer float to track sales, cash totals, and closing variance.</div>
+              </div>
+              <button type="button" class="btn btn-success" onclick="openStartShiftModal()">
+                <i class="bi bi-play-circle me-1"></i>Start Shift
+              </button>
+            </div>`;
+        }
+      }
+
+      async function loadCurrentShiftStatus() {
+        if (!hasCapability("section.shifts")) return null;
+        try {
+          const response = await fetch("/api/shifts/current", { cache: "no-store" });
+          if (!response.ok) return null;
+          const data = await response.json();
+          currentActiveShift = data.shift || null;
+          renderPOSShiftBar(currentActiveShift);
+          renderActiveShiftBanner(currentActiveShift);
+          return currentActiveShift;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function handleLogoutClick(event) {
+        if (window.CustomerDisplay) CustomerDisplay.reset();
+        if (currentActiveShift && currentActiveShift.status === "open") {
+          event.preventDefault();
+          const label = currentActiveShift.shift_number || "your active shift";
+          showConfirmDialog(
+            "Active shift still open",
+            `Shift ${label} is still open. Log out anyway, or cancel to end your shift first.`,
+            () => { window.location.href = "/logout"; },
+            false
+          );
+          return false;
+        }
+        return true;
+      }
+
+      function applyShiftFilters() {
+        pageState.shifts = 1;
+        invalidateCacheGroups(["shifts"], { resetRenderedSections: false });
+        loadShifts();
+      }
+
+      function clearShiftFilters() {
+        ["shifts-search", "shifts-status-filter", "shifts-start-filter", "shifts-end-filter"].forEach((id) => {
+          const field = document.getElementById(id);
+          if (field) field.value = "";
+        });
+        applyShiftFilters();
+      }
+
+      function loadShifts() {
+        if (!hasCapability("section.shifts")) return;
+        loadCurrentShiftStatus();
+        const table = document.getElementById("shifts-table");
+        if (!table) return;
+        table.innerHTML = '<tr><td colspan="11" class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></td></tr>';
+
+        const params = new URLSearchParams();
+        params.set("page", String(pageState.shifts || 1));
+        params.set("per_page", String(pageSize.shifts || 20));
+        const q = (document.getElementById("shifts-search")?.value || "").trim();
+        const status = (document.getElementById("shifts-status-filter")?.value || "").trim();
+        const start = (document.getElementById("shifts-start-filter")?.value || "").trim();
+        const end = (document.getElementById("shifts-end-filter")?.value || "").trim();
+        if (q) params.set("q", q);
+        if (status) params.set("status", status);
+        if (start) params.set("start", start);
+        if (end) params.set("end", end);
+
+        const requestGeneration = ++shiftsRequestGeneration;
+        fetch(`/api/shifts?${params.toString()}`, { cache: "no-store" })
+          .then((response) => {
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            return response.json();
+          })
+          .then((data) => {
+            if (requestGeneration !== shiftsRequestGeneration) return;
+            const summary = data.summary || {};
+            const setText = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            setText("shifts-open-count", summary.open_count ?? 0);
+            setText("shifts-today-count", summary.today_count ?? 0);
+            setText("shifts-closed-count", summary.closed_count ?? 0);
+            setText("shifts-total-count", summary.total_count ?? data.total ?? 0);
+
+            if (!data.items?.length) {
+              table.innerHTML = '<tr><td colspan="11" class="text-center py-4 text-muted">No shifts found for these filters.</td></tr>';
+            } else {
+              table.innerHTML = data.items.map((shift) => {
+                const isOpen = shift.status === "open";
+                const isBlind = shift.report_unlocked === false;
+                const statusBadge = isOpen
+                  ? '<span class="badge bg-success">Open</span>'
+                  : '<span class="badge bg-secondary">Closed</span>';
+                const canClose = isOpen && (hasManagerOrBossAccess() || String(shift.user_id) === String(CACHE_USER_ID));
+                const hiddenBadge = '<span class="badge bg-warning-subtle text-dark border"><i class="bi bi-lock-fill me-1"></i>Hidden</span>';
+                const noteHint = shift.closing_notes
+                  ? `<small class="text-muted gap-note-preview mt-1" title="${escapeHtml(shift.closing_notes)}"><i class="bi bi-chat-left-text me-1"></i>${escapeHtml(shift.closing_notes)}</small>`
+                  : (shift.has_gap ? '<small class="text-danger d-block mt-1"><i class="bi bi-exclamation-circle me-1"></i>No gap note</small>' : "");
+                return `<tr>
+                  <td class="text-nowrap fw-semibold">${escapeHtml(shift.shift_number)}</td>
+                  <td><strong>${escapeHtml(shift.username || "Unknown")}</strong><br><small class="text-muted">${escapeHtml(shift.user_role || "")}</small></td>
+                  <td>${statusBadge}</td>
+                  <td class="text-nowrap"><small>${escapeHtml(shift.opened_at_local || "—")}</small></td>
+                  <td class="text-nowrap"><small>${escapeHtml(shift.closed_at_local || "—")}</small></td>
+                  <td class="text-end text-nowrap">${isBlind ? hiddenBadge : `${Number(shift.sales_count || 0)}<br><small class="text-muted">${escapeHtml(formatCurrency(shift.total_sales))}</small>`}</td>
+                  <td class="text-end text-nowrap">${escapeHtml(formatCurrency(shift.opening_cash))}</td>
+                  <td class="text-end text-nowrap fw-semibold">${isBlind ? hiddenBadge : escapeHtml(formatCurrency(shift.expected_cash))}</td>
+                  <td class="text-end text-nowrap">${shift.closing_cash !== null && shift.closing_cash !== undefined ? escapeHtml(formatCurrency(shift.closing_cash)) : '<span class="text-muted">—</span>'}</td>
+                  <td class="text-end">${isBlind ? '<span class="text-muted">—</span>' : `${formatVarianceBadge(shift.cash_variance)}${noteHint}`}</td>
+                  <td class="text-nowrap">
+                    ${isBlind
+                      ? `<button type="button" class="btn btn-sm btn-primary me-1" onclick="showSection('cashier_report')">Count &amp; Report</button>`
+                      : `<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="viewShiftDetails(${Number(shift.id)})">View</button>`}
+                    ${canClose ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">End</button>` : ""}
+                  </td>
+                </tr>`;
+              }).join("");
+            }
+            renderPagination("shifts", "shifts-pagination", data.total_pages || 1, loadShifts);
+          })
+          .catch((error) => {
+            if (requestGeneration !== shiftsRequestGeneration) return;
+            table.innerHTML = `<tr><td colspan="11" class="text-center py-4 text-danger">Failed to load shifts. ${escapeHtml(error.message)}</td></tr>`;
+            renderPagination("shifts", "shifts-pagination", 1, loadShifts);
+            sectionStateOf("shifts").rendered = false;
+          });
+      }
+
+      function openStartShiftModal() {
+        if (!hasCapability("section.shifts")) return;
+        const cashInput = document.getElementById("open-shift-cash");
+        const notesInput = document.getElementById("open-shift-notes");
+        if (cashInput) cashInput.value = "0.00";
+        if (notesInput) notesInput.value = "";
+        const modalEl = document.getElementById("openShiftModal");
+        if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+      }
+
+      async function submitOpenShift(event) {
+        event.preventDefault();
+        const btn = document.getElementById("confirm-open-shift-btn");
+        const cashVal = document.getElementById("open-shift-cash")?.value ?? "0";
+        const notesVal = document.getElementById("open-shift-notes")?.value ?? "";
+        if (btn) btn.disabled = true;
+        try {
+          const response = await fetch("/api/shifts/open", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ opening_cash: cashVal, opening_notes: notesVal }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not start shift");
+          }
+          currentActiveShift = data.shift || null;
+          renderPOSShiftBar(currentActiveShift);
+          renderActiveShiftBanner(currentActiveShift);
+          const modalEl = document.getElementById("openShiftModal");
+          if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+          showToast(data.message || "Shift started", "success");
+          if (currentSection === "shifts") loadShifts();
+          if (currentSection === "cashier_report") loadCashierShiftReport();
+        } catch (error) {
+          showToast(error.message || "Failed to start shift", "error");
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      function openCloseActiveShiftModal() {
+        if (currentActiveShift && currentActiveShift.id) {
+          openCloseShiftModal(currentActiveShift.id);
+        } else {
+          loadCurrentShiftStatus().then((shift) => {
+            if (shift && shift.id) openCloseShiftModal(shift.id);
+            else showToast("No active shift to end.", "warning");
+          });
+        }
+      }
+
+      async function openCloseShiftModal(shiftId) {
+        if (!hasCapability("section.shifts")) return;
+        const summaryEl = document.getElementById("close-shift-summary");
+        const idInput = document.getElementById("close-shift-id");
+        const cashInput = document.getElementById("close-shift-cash");
+        const notesInput = document.getElementById("close-shift-notes");
+        const previewEl = document.getElementById("close-shift-variance-preview");
+        const varianceWrap = document.getElementById("close-shift-variance-wrap");
+        const isCashierUser = String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier";
+        closingShiftSnapshot = null;
+        if (idInput) idInput.value = String(shiftId);
+        if (cashInput) {
+          cashInput.value = "";
+          cashInput.placeholder = isCashierUser ? "Enter actual counted physical cash" : "";
+        }
+        if (notesInput) notesInput.value = "";
+        if (varianceWrap) varianceWrap.classList.toggle("d-none", isCashierUser);
+        if (previewEl) { previewEl.className = "fs-5 fw-bold text-muted"; previewEl.textContent = "—"; }
+        if (summaryEl) summaryEl.innerHTML = `<div class="text-muted">${isCashierUser ? "Loading shift…" : "Loading live shift totals…"}</div>`;
+
+        const modalEl = document.getElementById("closeShiftModal");
+        if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+        try {
+          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}`, { cache: "no-store" });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success || !data.shift) {
+            throw new Error(data.message || "Could not load shift summary");
+          }
+          const shift = data.shift;
+          closingShiftSnapshot = shift;
+          const isBlind = shift.report_unlocked === false;
+          const varianceWrap = document.getElementById("close-shift-variance-wrap");
+          if (varianceWrap) varianceWrap.classList.toggle("d-none", isBlind);
+          if (summaryEl) {
+            if (isBlind) {
+              summaryEl.innerHTML = `
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                  <strong><i class="bi bi-shield-lock me-1 text-warning"></i>${escapeHtml(shift.shift_number)} · Blind Cash Count</strong>
+                  <span class="text-muted">Started ${escapeHtml(shift.opened_at_local || "—")}</span>
+                </div>
+                <p class="mb-2 text-muted">Count the actual physical money in your drawer and enter the total below. Your shift sale report and any cash gap will unlock immediately after submitting.</p>
+                <div class="small">Opening Cash Float: <strong>${escapeHtml(formatCurrency(shift.opening_cash))}</strong></div>`;
+            } else {
+              summaryEl.innerHTML = `
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                  <strong>${escapeHtml(shift.shift_number)} · ${escapeHtml(shift.username || "Unknown")}</strong>
+                  <span class="text-muted">Started ${escapeHtml(shift.opened_at_local || "—")}</span>
+                </div>
+                <div class="row g-2">
+                  <div class="col-6 col-sm-4"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Exchange Cash In</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_collected_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Expected Drawer Cash</div><div class="fw-bold text-success fs-6">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
+                </div>`;
+            }
+          }
+          if (cashInput) {
+            if (isBlind) {
+              cashInput.value = "";
+              cashInput.placeholder = "Enter actual counted physical cash";
+            } else {
+              cashInput.value = Number(shift.expected_cash || 0).toFixed(2);
+              updateCloseShiftVariancePreview();
+            }
+          }
+        } catch (error) {
+          if (summaryEl) summaryEl.innerHTML = `<div class="text-danger">${escapeHtml(error.message || "Failed to load shift")}</div>`;
+        }
+      }
+
+      function updateCloseShiftVariancePreview() {
+        const previewEl = document.getElementById("close-shift-variance-preview");
+        const cashInput = document.getElementById("close-shift-cash");
+        if (!previewEl || !cashInput || !closingShiftSnapshot) return;
+        if (closingShiftSnapshot.report_unlocked === false) return;
+        const raw = cashInput.value.trim();
+        if (raw === "") {
+          previewEl.className = "fs-5 fw-bold text-muted";
+          previewEl.textContent = "—";
+          return;
+        }
+        const countedCents = toCents(raw);
+        const expectedCents = toCents(closingShiftSnapshot.expected_cash);
+        const diffCents = countedCents - expectedCents;
+        const diffNum = centsToNumber(diffCents);
+        if (diffCents === 0) {
+          previewEl.className = "fs-5 fw-bold text-success";
+          previewEl.textContent = `Balanced (${formatCurrency(0)})`;
+        } else if (diffCents > 0) {
+          previewEl.className = "fs-5 fw-bold text-primary";
+          previewEl.textContent = `+${formatCurrency(Math.abs(diffNum))} Over`;
+        } else {
+          previewEl.className = "fs-5 fw-bold text-danger";
+          previewEl.textContent = `-${formatCurrency(Math.abs(diffNum))} Short`;
+        }
+      }
+
+      async function submitCloseShift(event) {
+        event.preventDefault();
+        const shiftId = document.getElementById("close-shift-id")?.value;
+        const cashVal = document.getElementById("close-shift-cash")?.value;
+        const notesVal = document.getElementById("close-shift-notes")?.value ?? "";
+        const btn = document.getElementById("confirm-close-shift-btn");
+        if (!shiftId) return;
+        if (btn) btn.disabled = true;
+        try {
+          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}/close`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ closing_cash: cashVal, closing_notes: notesVal }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not end shift");
+          }
+          if (currentActiveShift && String(currentActiveShift.id) === String(shiftId)) {
+            currentActiveShift = null;
+          }
+          renderPOSShiftBar(currentActiveShift);
+          renderActiveShiftBanner(currentActiveShift);
+          const modalEl = document.getElementById("closeShiftModal");
+          if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+          showToast(data.message || "Shift closed", "success");
+          if (String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier") {
+            invalidateCacheGroups(["shifts"], { resetRenderedSections: false });
+            if (currentSection === "cashier_report") {
+              loadCashierShiftReport();
+            } else {
+              showSection("cashier_report");
+            }
+          } else {
+            loadCurrentShiftStatus();
+            if (currentSection === "shifts") loadShifts();
+          }
+        } catch (error) {
+          showToast(error.message || "Failed to end shift", "error");
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function viewShiftDetails(shiftId) {
+        if (!hasCapability("section.shifts")) return;
+        const body = document.getElementById("shift-details-body");
+        if (body) body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></div>';
+        const modalEl = document.getElementById("shiftDetailsModal");
+        if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
+
+        try {
+          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}`, { cache: "no-store" });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success || !data.shift) {
+            throw new Error(data.message || "Could not load shift details");
+          }
+          const s = data.shift;
+          if (s.report_unlocked === false) {
+            if (body) {
+              body.innerHTML = `
+                <div class="text-center py-4">
+                  <i class="bi bi-shield-lock text-warning" style="font-size: 2.75rem;"></i>
+                  <h5 class="mt-2 mb-2">Shift Sale Report is Hidden</h5>
+                  <p class="text-muted small mb-3">
+                    Shift <strong>${escapeHtml(s.shift_number)}</strong> is still open. Count your actual physical cash and submit it to unlock your shift sale report and review any cash gap.
+                  </p>
+                  <button type="button" class="btn btn-primary" data-bs-dismiss="modal" onclick="showSection('cashier_report')">
+                    <i class="bi bi-cash-stack me-1"></i>Go to My Shift Report
+                  </button>
+                </div>`;
+            }
+            return;
+          }
+          const pb = s.payment_breakdown || {};
+          const salesRows = (s.sales || []).length
+            ? s.sales.map((sale) => `<tr>
+                <td class="text-nowrap"><small>${escapeHtml(sale.date_local || "—")}</small></td>
+                <td><code>${escapeHtml(sale.transaction_id)}</code></td>
+                <td><span class="badge bg-light text-dark border text-capitalize">${escapeHtml((sale.payment_method || "").replace(/_/g, " "))}</span></td>
+                <td class="text-end">${escapeHtml(formatCurrency(sale.total))}</td>
+              </tr>`).join("")
+            : '<tr><td colspan="4" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
+          const returnRows = (s.returns || []).length
+            ? s.returns.map((ret) => `<tr>
+                <td class="text-nowrap"><small>${escapeHtml(ret.created_at_local || "—")}</small></td>
+                <td><code>${escapeHtml(ret.workflow_id)}</code></td>
+                <td class="text-capitalize">${escapeHtml(ret.mode || "")}</td>
+                <td class="text-capitalize">${escapeHtml((ret.settlement_method || "").replace(/_/g, " "))}</td>
+                <td class="text-end text-danger">${escapeHtml(formatCurrency(ret.refund_amount))}</td>
+                <td class="text-end text-success">${escapeHtml(formatCurrency(ret.collected_amount))}</td>
+              </tr>`).join("")
+            : '<tr><td colspan="6" class="text-center text-muted py-3">No returns or exchanges recorded in this shift.</td></tr>';
+
+          if (body) {
+            body.innerHTML = `
+              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+                <div>
+                  <h5 class="mb-1">${escapeHtml(s.shift_number)} ${s.status === "open" ? '<span class="badge bg-success ms-1">Open</span>' : '<span class="badge bg-secondary ms-1">Closed</span>'}</h5>
+                  <div class="small text-muted">
+                    Cashier: <strong>${escapeHtml(s.username || "Unknown")}</strong> (${escapeHtml(s.user_role || "")}) ·
+                    Branch: <strong>${escapeHtml(s.branch_name || "—")}</strong>
+                  </div>
+                  <div class="small text-muted">
+                    Opened: ${escapeHtml(s.opened_at_local || "—")} ·
+                    Closed: ${escapeHtml(s.closed_at_local || "Still open")}
+                    ${s.closed_by_username ? ` · Closed by: <strong>${escapeHtml(s.closed_by_username)}</strong>` : ""}
+                  </div>
+                </div>
+                <div class="text-end">
+                  <div class="small text-muted">Duration</div>
+                  <div class="fw-semibold">${escapeHtml(formatShiftDuration(s.duration_seconds))}</div>
+                </div>
+              </div>
+
+              <div class="row g-3 mb-3">
+                <div class="col-12 col-lg-6">
+                  <div class="border rounded p-3 h-100">
+                    <h6 class="mb-2"><i class="bi bi-safe me-1"></i>Cash Drawer Reconciliation</h6>
+                    <table class="table table-sm mb-0">
+                      <tbody>
+                        <tr><td>Opening Cash</td><td class="text-end">${escapeHtml(formatCurrency(s.opening_cash))}</td></tr>
+                        <tr><td>+ Cash Sales</td><td class="text-end">${escapeHtml(formatCurrency(s.cash_sales_total))}</td></tr>
+                        <tr><td>+ Cash Exchange Collected</td><td class="text-end">${escapeHtml(formatCurrency(s.cash_collected_total))}</td></tr>
+                        <tr><td>− Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(s.cash_refunds_total))}</td></tr>
+                        <tr class="table-light fw-bold"><td>Expected Cash in Drawer</td><td class="text-end">${escapeHtml(formatCurrency(s.expected_cash))}</td></tr>
+                        <tr><td>Counted Closing Cash</td><td class="text-end">${s.closing_cash !== null && s.closing_cash !== undefined ? escapeHtml(formatCurrency(s.closing_cash)) : "—"}</td></tr>
+                        <tr><td>Variance</td><td class="text-end">${formatVarianceBadge(s.cash_variance)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                  <div class="border rounded p-3 h-100">
+                    <h6 class="mb-2"><i class="bi bi-wallet2 me-1"></i>Payment Breakdown (${Number(s.sales_count || 0)} sales)</h6>
+                    <table class="table table-sm mb-0">
+                      <tbody>
+                        <tr><td>Cash</td><td class="text-end">${escapeHtml(formatCurrency(pb.cash || 0))}</td></tr>
+                        <tr><td>Credit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.credit_card || 0))}</td></tr>
+                        <tr><td>Debit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.debit_card || 0))}</td></tr>
+                        <tr><td>Mobile Payment</td><td class="text-end">${escapeHtml(formatCurrency(pb.mobile_payment || 0))}</td></tr>
+                        <tr><td>Credit / Debt</td><td class="text-end">${escapeHtml(formatCurrency(pb.debt || 0))}</td></tr>
+                        <tr class="table-light fw-bold"><td>Total Sales</td><td class="text-end">${escapeHtml(formatCurrency(s.total_sales))}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              ${s.status === "closed" ? renderShiftGapReviewCard(s, "modal") : ""}
+
+              ${s.opening_notes ? `
+                <div class="border rounded p-3 mb-3 small bg-light">
+                  <div><strong>Opening notes:</strong> ${escapeHtml(s.opening_notes)}</div>
+                </div>` : ""}
+
+              <h6 class="mb-2">Sales in this Shift (${(s.sales || []).length})</h6>
+              <div class="table-responsive mb-3" style="max-height: 220px; overflow: auto;">
+                <table class="table table-sm table-hover mb-0">
+                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Method</th><th class="text-end">Total</th></tr></thead>
+                  <tbody>${salesRows}</tbody>
+                </table>
+              </div>
+
+              <h6 class="mb-2">Returns &amp; Exchanges in this Shift (${(s.returns || []).length})</h6>
+              <div class="table-responsive" style="max-height: 200px; overflow: auto;">
+                <table class="table table-sm table-hover mb-0">
+                  <thead><tr><th>Time</th><th>Workflow ID</th><th>Mode</th><th>Settlement</th><th class="text-end">Refund</th><th class="text-end">Collected</th></tr></thead>
+                  <tbody>${returnRows}</tbody>
+                </table>
+              </div>`;
+          }
+        } catch (error) {
+          if (body) body.innerHTML = `<div class="alert alert-danger mb-0">${escapeHtml(error.message || "Failed to load shift details")}</div>`;
+        }
+      }
+
+      // ===== CASHIER BLIND SHIFT SALE REPORT =====
+      let cashierReportRequestGeneration = 0;
+
+      function renderShiftGapReviewCard(shift, contextKey = "report") {
+        const variance = Number(shift.cash_variance || 0);
+        const hasGap = Math.abs(variance) >= 0.005;
+        const isOver = variance > 0;
+        const absText = formatCurrency(Math.abs(variance));
+        const alertClass = hasGap ? (isOver ? "gap-review-alert is-over" : "gap-review-alert") : "gap-review-alert is-balanced";
+        const heading = hasGap
+          ? (isOver
+              ? `<i class="bi bi-exclamation-triangle-fill text-primary me-1"></i>Cash Gap Detected: +${escapeHtml(absText)} Over`
+              : `<i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Cash Gap Detected: -${escapeHtml(absText)} Short`)
+          : `<i class="bi bi-check-circle-fill text-success me-1"></i>Drawer Balanced (${escapeHtml(formatCurrency(0))})`;
+        const promptText = hasGap
+          ? "There is a difference between expected cash and your counted physical cash. Write a note below explaining the gap so management can review it."
+          : "Your counted physical cash matches the expected drawer total. You may optionally add a closing note for management.";
+        const fieldId = `shift-review-note-${contextKey}-${Number(shift.id)}`;
+        const btnId = `shift-review-save-${contextKey}-${Number(shift.id)}`;
+        return `
+          <div class="rounded p-3 mb-3 ${alertClass}">
+            <div class="fw-semibold mb-1">${heading}</div>
+            <div class="small text-muted mb-2">${promptText}</div>
+            <form onsubmit="submitShiftReviewNote(event, ${Number(shift.id)}, '${escapeHtml(fieldId)}', '${escapeHtml(btnId)}')">
+              <div class="mb-2">
+                <textarea class="form-control form-control-sm" id="${escapeHtml(fieldId)}" rows="2" maxlength="300" placeholder="Explain the cash gap or add a note for manager review…">${escapeHtml(shift.closing_notes || "")}</textarea>
+              </div>
+              <button type="submit" class="btn btn-sm ${hasGap ? "btn-danger" : "btn-outline-secondary"}" id="${escapeHtml(btnId)}">
+                <i class="bi bi-send me-1"></i>Save Note for Review
+              </button>
+            </form>
+          </div>`;
+      }
+
+      function renderUnlockedShiftReportCard(shift, isPrimary = true) {
+        const pb = shift.payment_breakdown || {};
+        const sales = shift.sales || [];
+        const returns = shift.returns || [];
+        const salesRows = sales.length
+          ? sales.map((sale) => `<tr>
+              <td class="text-nowrap"><small>${escapeHtml(sale.date_local || "—")}</small></td>
+              <td><code>${escapeHtml(sale.transaction_id)}</code></td>
+              <td><span class="badge bg-light text-dark border text-capitalize">${escapeHtml((sale.payment_method || "").replace(/_/g, " "))}</span></td>
+              <td class="text-end fw-semibold">${escapeHtml(formatCurrency(sale.total))}</td>
+            </tr>`).join("")
+          : '<tr><td colspan="4" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
+        const returnRows = returns.length
+          ? returns.map((ret) => `<tr>
+              <td class="text-nowrap"><small>${escapeHtml(ret.created_at_local || "—")}</small></td>
+              <td><code>${escapeHtml(ret.workflow_id)}</code></td>
+              <td class="text-capitalize">${escapeHtml(ret.mode || "")}</td>
+              <td class="text-capitalize">${escapeHtml((ret.settlement_method || "").replace(/_/g, " "))}</td>
+              <td class="text-end text-danger">${escapeHtml(formatCurrency(ret.refund_amount))}</td>
+              <td class="text-end text-success">${escapeHtml(formatCurrency(ret.collected_amount))}</td>
+            </tr>`).join("")
+          : "";
+
+        return `
+          <div class="card mb-3 ${isPrimary ? "border-success-subtle" : ""}">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div>
+                <span class="badge bg-success me-2"><i class="bi bi-unlock-fill me-1"></i>Report Unlocked</span>
+                <strong>${escapeHtml(shift.shift_number)}</strong>
+                <span class="small text-muted ms-2">Opened ${escapeHtml(shift.opened_at_local || "—")} · Closed ${escapeHtml(shift.closed_at_local || "—")}</span>
+              </div>
+              <div>${formatVarianceBadge(shift.cash_variance)}</div>
+            </div>
+            <div class="card-body">
+              <div class="row g-3 mb-3">
+                <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Total Shift Sales (${Number(shift.sales_count || 0)})</div><div class="audit-stat-value text-primary">${escapeHtml(formatCurrency(shift.total_sales))}</div></div></div>
+                <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Expected Drawer Cash</div><div class="audit-stat-value">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div></div>
+                <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Actual Physical Cash</div><div class="audit-stat-value">${escapeHtml(formatCurrency(shift.closing_cash))}</div></div></div>
+                <div class="col-6 col-lg-3"><div class="audit-stat-card"><div class="small text-muted">Cash Gap / Variance</div><div class="mt-2">${formatVarianceBadge(shift.cash_variance)}</div></div></div>
+              </div>
+
+              ${renderShiftGapReviewCard(shift, "report")}
+
+              <div class="row g-3 mb-3">
+                <div class="col-12 col-lg-6">
+                  <div class="border rounded p-3 h-100">
+                    <h6 class="mb-2"><i class="bi bi-safe me-1"></i>Cash Drawer Reconciliation</h6>
+                    <table class="table table-sm mb-0">
+                      <tbody>
+                        <tr><td>Opening Cash Float</td><td class="text-end">${escapeHtml(formatCurrency(shift.opening_cash))}</td></tr>
+                        <tr><td>+ Cash Sales</td><td class="text-end">${escapeHtml(formatCurrency(shift.cash_sales_total))}</td></tr>
+                        <tr><td>+ Exchange Cash Collected</td><td class="text-end">${escapeHtml(formatCurrency(shift.cash_collected_total))}</td></tr>
+                        <tr><td>− Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</td></tr>
+                        <tr class="table-light fw-bold"><td>Expected Cash in Drawer</td><td class="text-end">${escapeHtml(formatCurrency(shift.expected_cash))}</td></tr>
+                        <tr><td>Your Counted Physical Cash</td><td class="text-end fw-semibold">${escapeHtml(formatCurrency(shift.closing_cash))}</td></tr>
+                        <tr><td>Gap (Actual − Expected)</td><td class="text-end">${formatVarianceBadge(shift.cash_variance)}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="col-12 col-lg-6">
+                  <div class="border rounded p-3 h-100">
+                    <h6 class="mb-2"><i class="bi bi-wallet2 me-1"></i>Sales by Payment Method</h6>
+                    <table class="table table-sm mb-0">
+                      <tbody>
+                        <tr><td>Cash</td><td class="text-end">${escapeHtml(formatCurrency(pb.cash || 0))}</td></tr>
+                        <tr><td>Credit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.credit_card || 0))}</td></tr>
+                        <tr><td>Debit Card</td><td class="text-end">${escapeHtml(formatCurrency(pb.debit_card || 0))}</td></tr>
+                        <tr><td>Mobile Payment</td><td class="text-end">${escapeHtml(formatCurrency(pb.mobile_payment || 0))}</td></tr>
+                        <tr><td>Credit / Debt</td><td class="text-end">${escapeHtml(formatCurrency(pb.debt || 0))}</td></tr>
+                        <tr class="table-light fw-bold"><td>Total Shift Sales</td><td class="text-end">${escapeHtml(formatCurrency(shift.total_sales))}</td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <h6 class="mb-2">Today's Shift Sales (${sales.length})</h6>
+              <div class="table-responsive ${returnRows ? "mb-3" : ""}" style="max-height: 260px; overflow: auto;">
+                <table class="table table-sm table-hover mb-0">
+                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Payment Method</th><th class="text-end">Total</th></tr></thead>
+                  <tbody>${salesRows}</tbody>
+                </table>
+              </div>
+
+              ${returnRows ? `
+                <h6 class="mb-2">Returns &amp; Exchanges (${returns.length})</h6>
+                <div class="table-responsive" style="max-height: 200px; overflow: auto;">
+                  <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>Time</th><th>Workflow ID</th><th>Mode</th><th>Settlement</th><th class="text-end">Refund</th><th class="text-end">Collected</th></tr></thead>
+                    <tbody>${returnRows}</tbody>
+                  </table>
+                </div>` : ""}
+            </div>
+          </div>`;
+      }
+
+      async function submitBlindCashCountUnlock(event, shiftId) {
+        event.preventDefault();
+        const cashVal = document.getElementById("blind-count-cash")?.value;
+        const noteVal = document.getElementById("blind-count-note")?.value ?? "";
+        const btn = document.getElementById("blind-count-submit-btn");
+        if (cashVal === undefined || cashVal === null || String(cashVal).trim() === "") {
+          showToast("Please enter the total actual physical cash you counted.", "warning");
+          return;
+        }
+        if (btn) btn.disabled = true;
+        try {
+          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}/close`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ closing_cash: cashVal, closing_notes: noteVal }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not submit physical cash count");
+          }
+          currentActiveShift = null;
+          renderPOSShiftBar(null);
+          renderActiveShiftBanner(null);
+          showToast("Physical cash submitted — shift closed and sale report unlocked!", "success");
+          loadCashierShiftReport();
+        } catch (error) {
+          showToast(error.message || "Failed to unlock shift report", "error");
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      async function submitShiftReviewNote(event, shiftId, fieldId, btnId) {
+        event.preventDefault();
+        const field = document.getElementById(fieldId);
+        const btn = document.getElementById(btnId);
+        if (!field) return;
+        if (btn) btn.disabled = true;
+        try {
+          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}/note`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ closing_notes: field.value }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not save review note");
+          }
+          showToast("Review note saved for management.", "success");
+          if (currentSection === "shifts") loadShifts();
+          if (currentSection === "cashier_report") loadCashierShiftReport();
+        } catch (error) {
+          showToast(error.message || "Failed to save note", "error");
+        } finally {
+          if (btn) btn.disabled = false;
+        }
+      }
+
+      function loadCashierShiftReport() {
+        const container = document.getElementById("cashier-report-content");
+        if (!container) return;
+        container.innerHTML = '<div class="card"><div class="card-body text-center py-5 text-muted"><div class="spinner-border text-primary mb-2" role="status"></div><div>Loading today\'s shift report…</div></div></div>';
+
+        const requestGeneration = ++cashierReportRequestGeneration;
+        fetch("/api/shifts/today-report", { cache: "no-store" })
+          .then((response) => {
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            return response.json();
+          })
+          .then((data) => {
+            if (requestGeneration !== cashierReportRequestGeneration) return;
+            const dateBadge = document.getElementById("cashier-report-date-badge");
+            if (dateBadge) {
+              dateBadge.textContent = `${data.today_label || data.today_date || "Today"} · Asia/Yangon`;
+            }
+
+            const active = data.active_shift;
+            const closedToday = data.closed_shifts_today || [];
+            currentActiveShift = active || null;
+            renderPOSShiftBar(currentActiveShift);
+
+            const blocks = [];
+
+            if (active && active.status === "open") {
+              blocks.push(`
+                <div class="card blind-report-lock-card mb-4" id="cashier-report-locked-card">
+                  <div class="card-body p-4">
+                    <div class="d-flex align-items-start gap-3 mb-3 flex-wrap">
+                      <div class="rounded-circle bg-warning-subtle text-warning d-flex align-items-center justify-content-center" style="width: 3rem; height: 3rem; flex: 0 0 auto;">
+                        <i class="bi bi-lock-fill fs-4"></i>
+                      </div>
+                      <div class="flex-grow-1">
+                        <span class="badge bg-warning text-dark mb-1">Sale Report Hidden</span>
+                        <h4 class="mb-1">Count Your Actual Physical Cash to Unlock Today's Report</h4>
+                        <p class="text-muted mb-0 small">
+                          Shift <strong>${escapeHtml(active.shift_number)}</strong> is currently open (started ${escapeHtml(active.opened_at_local || "—")}, opening float <strong>${escapeHtml(formatCurrency(active.opening_cash))}</strong>).
+                          Count the real-life physical cash in your drawer and enter the exact total below to end your shift and reveal your shift sale report.
+                        </p>
+                      </div>
+                    </div>
+                    <form id="blind-count-unlock-form" onsubmit="submitBlindCashCountUnlock(event, ${Number(active.id)})" class="border-top pt-3">
+                      <div class="row g-3 align-items-end">
+                        <div class="col-12 col-md-5">
+                          <label for="blind-count-cash" class="form-label fw-semibold">Actual Physical Cash in Drawer</label>
+                          <input type="number" step="0.01" min="0" class="form-control form-control-lg" id="blind-count-cash" placeholder="Enter counted cash amount" required />
+                        </div>
+                        <div class="col-12 col-md-7">
+                          <label for="blind-count-note" class="form-label">Initial Note <span class="text-muted small">(optional — you can also add a gap explanation after unlocking)</span></label>
+                          <input type="text" class="form-control form-control-lg" id="blind-count-note" maxlength="300" placeholder="Optional handover or cash note" />
+                        </div>
+                        <div class="col-12">
+                          <button type="submit" class="btn btn-primary btn-lg" id="blind-count-submit-btn">
+                            <i class="bi bi-unlock-fill me-2"></i>Submit Physical Cash &amp; Reveal Shift Report
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  </div>
+                </div>`);
+            }
+
+            if (closedToday.length > 0) {
+              if (active) {
+                blocks.push(`<h5 class="mb-3 text-muted">Earlier Completed Shifts Today (${closedToday.length})</h5>`);
+              }
+              closedToday.forEach((shift, idx) => {
+                blocks.push(renderUnlockedShiftReportCard(shift, !active && idx === 0));
+              });
+            }
+
+            if (!active && closedToday.length === 0) {
+              blocks.push(`
+                <div class="card border-0 shadow-sm">
+                  <div class="card-body text-center py-5">
+                    <i class="bi bi-clock-history text-muted" style="font-size: 3rem;"></i>
+                    <h4 class="mt-3 mb-2">No Shift Recorded Today</h4>
+                    <p class="text-muted mb-4">Start a shift before taking sales. At the end of your shift, count your actual physical cash here to unlock today's shift sale report.</p>
+                    <button type="button" class="btn btn-success btn-lg" onclick="openStartShiftModal()">
+                      <i class="bi bi-play-circle me-2"></i>Start Today's Shift
+                    </button>
+                  </div>
+                </div>`);
+            }
+
+            container.innerHTML = blocks.join("");
+          })
+          .catch((error) => {
+            if (requestGeneration !== cashierReportRequestGeneration) return;
+            container.innerHTML = `<div class="alert alert-danger">Failed to load shift report. ${escapeHtml(error.message)}</div>`;
+            sectionStateOf("cashier_report").rendered = false;
           });
       }
 
