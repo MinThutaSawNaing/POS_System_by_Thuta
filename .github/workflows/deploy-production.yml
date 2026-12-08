@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: parrot-pos-test-${{ github.ref }}
+      group: parrot-pos-test-${{ github.ref }}-shard-${{ matrix.shard }}
       cancel-in-progress: true
     strategy:
       fail-fast: true
