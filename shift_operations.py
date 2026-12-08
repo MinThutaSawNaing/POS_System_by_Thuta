@@ -166,6 +166,8 @@ def compute_shift_metrics(db, models, shift):
     total_sales = Decimal('0.00')
     cash_sales = Decimal('0.00')
     non_cash_sales = Decimal('0.00')
+    cash_received_total = Decimal('0.00')
+    change_given_total = Decimal('0.00')
 
     for sale in sales:
         method = (sale.payment_method or 'cash').strip().lower()
@@ -184,6 +186,7 @@ def compute_shift_metrics(db, models, shift):
                     amt = _dec(sub_amount)
                     if key == 'cash':
                         cash_sales += amt
+                        cash_received_total += amt
                         payment_totals['cash'] += amt
                     elif key in payment_totals:
                         non_cash_sales += amt
@@ -196,6 +199,10 @@ def compute_shift_metrics(db, models, shift):
                 payment_totals['other'] += sale_total
         elif method == 'cash':
             cash_sales += sale_total
+            sale_cash_in = _dec(sale.cash_received) if sale.cash_received is not None else sale_total
+            sale_change = _dec(sale.refund_amount)
+            cash_received_total += sale_cash_in
+            change_given_total += sale_change
             payment_totals['cash'] += sale_total
         elif method in ('credit_card', 'card'):
             non_cash_sales += sale_total
@@ -251,6 +258,8 @@ def compute_shift_metrics(db, models, shift):
         'total_sales': total_sales,
         'cash_sales_total': cash_sales,
         'non_cash_sales_total': non_cash_sales,
+        'cash_received_total': cash_received_total,
+        'change_given_total': change_given_total,
         'cash_refunds_total': cash_refunds,
         'non_cash_refunds_total': non_cash_refunds,
         'refunds_total': total_refunds,
@@ -266,7 +275,7 @@ def compute_shift_metrics(db, models, shift):
 
 def serialize_shift(db, models, shift, *, include_transactions=False,
                     user_map=None, branch_map=None, blind=False,
-                    workflow_totals_map=None):
+                    workflow_totals_map=None, sale_cash_map=None):
     """Serialize a CashierShift with live or finalized financial metrics.
 
     When ``blind=True`` (used for a cashier's own open shift before physical
@@ -325,6 +334,8 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
             'total_sales': None,
             'cash_sales_total': None,
             'non_cash_sales_total': None,
+            'cash_received_total': None,
+            'change_given_total': None,
             'cash_refunds_total': None,
             'non_cash_refunds_total': None,
             'refunds_total': None,
@@ -358,6 +369,9 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
             cash_collected_total = 0.0
             non_cash_collected_total = 0.0
             collected_total = 0.0
+        sale_cash_stats = sale_cash_map.get(shift.id) if sale_cash_map is not None else None
+        cash_received_total = float(sale_cash_stats['cash_received']) if sale_cash_stats is not None else float(_dec(shift.cash_sales_total))
+        change_given_total = float(sale_cash_stats['change_given']) if sale_cash_stats is not None else 0.0
         return {
             'id': shift.id,
             'shift_number': shift.shift_number,
@@ -385,6 +399,8 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
             'total_sales': float(_dec(shift.total_sales)),
             'cash_sales_total': float(_dec(shift.cash_sales_total)),
             'non_cash_sales_total': float(_dec(shift.non_cash_sales_total)),
+            'cash_received_total': cash_received_total,
+            'change_given_total': change_given_total,
             'cash_refunds_total': cash_refunds_total,
             'non_cash_refunds_total': non_cash_refunds_total,
             'refunds_total': total_refunds,
@@ -443,6 +459,8 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
         'total_sales': total_sales,
         'cash_sales_total': cash_sales_total,
         'non_cash_sales_total': non_cash_sales_total,
+        'cash_received_total': float(metrics['cash_received_total']),
+        'change_given_total': float(metrics['change_given_total']),
         'cash_refunds_total': float(metrics['cash_refunds_total']),
         'non_cash_refunds_total': float(metrics['non_cash_refunds_total']),
         'refunds_total': refunds_total,
@@ -462,6 +480,8 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
                 'date_local': s.date.strftime('%Y-%m-%d %H:%M:%S') if s.date else None,
                 'total': float(_dec(s.total)),
                 'tax': float(_dec(s.tax)),
+                'cash_received': float(_dec(s.cash_received)) if s.cash_received is not None else None,
+                'change_given': float(_dec(s.refund_amount)),
                 'payment_method': s.payment_method,
                 'payment_breakdown': _parse_breakdown(s.payment_breakdown),
             }
@@ -723,8 +743,10 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
 
     closed_ids = [r.id for r in rows if r.status == 'closed']
     workflow_totals_map = {}
+    sale_cash_map = {}
     if closed_ids:
         ReturnExchange = models['ReturnExchange']
+        Sale = models['Sale']
         for sid in closed_ids:
             workflow_totals_map[sid] = {
                 'returns_count': 0,
@@ -732,6 +754,10 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
                 'non_cash_refunds': Decimal('0.00'),
                 'cash_collected': Decimal('0.00'),
                 'non_cash_collected': Decimal('0.00'),
+            }
+            sale_cash_map[sid] = {
+                'cash_received': Decimal('0.00'),
+                'change_given': Decimal('0.00'),
             }
         wf_rows = (
             db.session.query(
@@ -752,6 +778,28 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
             else:
                 bucket['non_cash_refunds'] += _dec(refund)
                 bucket['non_cash_collected'] += _dec(collected)
+        sale_rows = (
+            db.session.query(
+                Sale.shift_id,
+                Sale.payment_method,
+                Sale.total,
+                Sale.cash_received,
+                Sale.refund_amount,
+                Sale.payment_breakdown,
+            )
+            .filter(Sale.shift_id.in_(closed_ids))
+            .all()
+        )
+        for sid, method, total_val, cash_in, change_val, breakdown_raw in sale_rows:
+            m_norm = (method or 'cash').strip().lower()
+            bucket = sale_cash_map[sid]
+            if m_norm == 'cash':
+                bucket['cash_received'] += _dec(cash_in) if cash_in is not None else _dec(total_val)
+                bucket['change_given'] += _dec(change_val)
+            elif m_norm == 'split_payment':
+                bd = _parse_breakdown(breakdown_raw) or {}
+                if 'cash' in bd:
+                    bucket['cash_received'] += _dec(bd['cash'])
 
     return {
         'items': [
@@ -761,6 +809,7 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
                 branch_map=branch_map,
                 blind=(actor_role == 'cashier' and row.status == 'open'),
                 workflow_totals_map=workflow_totals_map,
+                sale_cash_map=sale_cash_map,
             )
             for row in rows
         ],

@@ -4587,7 +4587,7 @@
               <th>Opened</th>
               <th>Closed</th>
               <th class="text-end">Sales</th>
-              <th class="text-end">Cash Refunds</th>
+              <th class="text-end">Refunds / Change</th>
               <th class="text-end">Opening Cash</th>
               <th class="text-end">Expected Cash</th>
               <th class="text-end">Closing Cash</th>
@@ -21886,9 +21886,9 @@
                 : `<div class="row g-2 small">
                     <div class="col-6 col-md-2"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
                     <div class="col-6 col-md-2"><div class="text-muted">Sales (${Number(shift.sales_count || 0)})</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.total_sales))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div><div class="text-muted" style="font-size:0.75rem">Cash in: ${escapeHtml(formatCurrency(shift.cash_received_total ?? shift.cash_sales_total))}</div></div>
                     <div class="col-6 col-md-2"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
+                    <div class="col-6 col-md-2"><div class="text-muted">POS Change / Returns</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(Number(shift.change_given_total || 0) + Number(shift.cash_refunds_total || 0)))}</div><div class="text-muted" style="font-size:0.75rem">Change: ${escapeHtml(formatCurrency(shift.change_given_total || 0))} · Ret: ${escapeHtml(formatCurrency(shift.cash_refunds_total || 0))}</div></div>
                     <div class="col-6 col-md-2"><div class="text-muted">Expected Drawer</div><div class="fw-bold text-success">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
                   </div>`}
               ${shift.opening_notes ? `<div class="small text-muted mt-2"><i class="bi bi-sticky me-1"></i>${escapeHtml(shift.opening_notes)}</div>` : ""}
@@ -21999,10 +21999,12 @@
                 const canClose = isOpen && (hasManagerOrBossAccess() || String(shift.user_id) === String(CACHE_USER_ID));
                 const hiddenBadge = '<span class="badge bg-warning-subtle text-dark border"><i class="bi bi-lock-fill me-1"></i>Hidden</span>';
                 const cashRefundVal = Number(shift.cash_refunds_total || 0);
+                const changeGivenVal = Number(shift.change_given_total || 0);
+                const combinedOut = cashRefundVal + changeGivenVal;
                 const cashRefundCell = isBlind
                   ? hiddenBadge
-                  : (cashRefundVal > 0
-                      ? `<span class="text-danger fw-semibold">-${escapeHtml(formatCurrency(cashRefundVal))}</span>`
+                  : (combinedOut > 0
+                      ? `<span class="text-danger fw-semibold">${escapeHtml(formatCurrency(combinedOut))}</span><br><small class="text-muted">Chg ${escapeHtml(formatCurrency(changeGivenVal))}${cashRefundVal > 0 ? ` · Ret ${escapeHtml(formatCurrency(cashRefundVal))}` : ""}</small>`
                       : `<span class="text-muted">${escapeHtml(formatCurrency(0))}</span>`);
                 const noteHint = shift.closing_notes
                   ? `<small class="text-muted gap-note-preview mt-1" title="${escapeHtml(shift.closing_notes)}"><i class="bi bi-chat-left-text me-1"></i>${escapeHtml(shift.closing_notes)}</small>`
@@ -22141,10 +22143,10 @@
                 </div>
                 <div class="row g-2">
                   <div class="col-6 col-sm-4"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Sales (Net)</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
                   <div class="col-6 col-sm-4"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Exchange Cash In</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_collected_total))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">POS Change / Refund</div><div class="fw-semibold text-warning-emphasis">${escapeHtml(formatCurrency(shift.change_given_total || 0))}</div></div>
+                  <div class="col-6 col-sm-4"><div class="text-muted">Return Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
                   <div class="col-6 col-sm-4"><div class="text-muted">Expected Drawer Cash</div><div class="fw-bold text-success fs-6">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
                 </div>`;
             }
@@ -22270,9 +22272,11 @@
                 <td class="text-nowrap"><small>${escapeHtml(sale.date_local || "—")}</small></td>
                 <td><code>${escapeHtml(sale.transaction_id)}</code></td>
                 <td><span class="badge bg-light text-dark border text-capitalize">${escapeHtml((sale.payment_method || "").replace(/_/g, " "))}</span></td>
+                <td class="text-end">${sale.cash_received !== null && sale.cash_received !== undefined ? escapeHtml(formatCurrency(sale.cash_received)) : "—"}</td>
+                <td class="text-end ${Number(sale.change_given || 0) > 0 ? "text-danger" : "text-muted"}">${Number(sale.change_given || 0) > 0 ? escapeHtml(formatCurrency(sale.change_given)) : "—"}</td>
                 <td class="text-end">${escapeHtml(formatCurrency(sale.total))}</td>
               </tr>`).join("")
-            : '<tr><td colspan="4" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
+            : '<tr><td colspan="6" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
           const returnRows = (s.returns || []).length
             ? s.returns.map((ret) => `<tr>
                 <td class="text-nowrap"><small>${escapeHtml(ret.created_at_local || "—")}</small></td>
@@ -22312,9 +22316,11 @@
                     <table class="table table-sm mb-0">
                       <tbody>
                         <tr><td>Opening Cash</td><td class="text-end">${escapeHtml(formatCurrency(s.opening_cash))}</td></tr>
-                        <tr><td>+ Cash Sales</td><td class="text-end">${escapeHtml(formatCurrency(s.cash_sales_total))}</td></tr>
+                        <tr><td>+ Gross Cash Received (POS)</td><td class="text-end">${escapeHtml(formatCurrency(s.cash_received_total ?? s.cash_sales_total))}</td></tr>
+                        <tr><td>− POS Change / Refund Given</td><td class="text-end text-danger">${escapeHtml(formatCurrency(s.change_given_total || 0))}</td></tr>
+                        <tr class="table-light"><td>Net Cash Sales</td><td class="text-end fw-semibold">${escapeHtml(formatCurrency(s.cash_sales_total))}</td></tr>
                         <tr><td>+ Cash Exchange Collected</td><td class="text-end">${escapeHtml(formatCurrency(s.cash_collected_total))}</td></tr>
-                        <tr><td>− Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(s.cash_refunds_total))}</td></tr>
+                        <tr><td>− Return Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(s.cash_refunds_total))}</td></tr>
                         <tr class="table-light fw-bold"><td>Expected Cash in Drawer</td><td class="text-end">${escapeHtml(formatCurrency(s.expected_cash))}</td></tr>
                         <tr><td>Counted Closing Cash</td><td class="text-end">${s.closing_cash !== null && s.closing_cash !== undefined ? escapeHtml(formatCurrency(s.closing_cash)) : "—"}</td></tr>
                         <tr><td>Variance</td><td class="text-end">${formatVarianceBadge(s.cash_variance)}</td></tr>
@@ -22350,7 +22356,7 @@
               <h6 class="mb-2">Sales in this Shift (${(s.sales || []).length})</h6>
               <div class="table-responsive mb-3" style="max-height: 220px; overflow: auto;">
                 <table class="table table-sm table-hover mb-0">
-                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Method</th><th class="text-end">Total</th></tr></thead>
+                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Method</th><th class="text-end">Cash Received</th><th class="text-end">Change / Refund</th><th class="text-end">Total</th></tr></thead>
                   <tbody>${salesRows}</tbody>
                 </table>
               </div>
@@ -22411,9 +22417,11 @@
               <td class="text-nowrap"><small>${escapeHtml(sale.date_local || "—")}</small></td>
               <td><code>${escapeHtml(sale.transaction_id)}</code></td>
               <td><span class="badge bg-light text-dark border text-capitalize">${escapeHtml((sale.payment_method || "").replace(/_/g, " "))}</span></td>
+              <td class="text-end">${sale.cash_received !== null && sale.cash_received !== undefined ? escapeHtml(formatCurrency(sale.cash_received)) : "—"}</td>
+              <td class="text-end ${Number(sale.change_given || 0) > 0 ? "text-danger" : "text-muted"}">${Number(sale.change_given || 0) > 0 ? escapeHtml(formatCurrency(sale.change_given)) : "—"}</td>
               <td class="text-end fw-semibold">${escapeHtml(formatCurrency(sale.total))}</td>
             </tr>`).join("")
-          : '<tr><td colspan="4" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
+          : '<tr><td colspan="6" class="text-center text-muted py-3">No sales recorded in this shift.</td></tr>';
         const returnRows = returns.length
           ? returns.map((ret) => `<tr>
               <td class="text-nowrap"><small>${escapeHtml(ret.created_at_local || "—")}</small></td>
@@ -22452,9 +22460,11 @@
                     <table class="table table-sm mb-0">
                       <tbody>
                         <tr><td>Opening Cash Float</td><td class="text-end">${escapeHtml(formatCurrency(shift.opening_cash))}</td></tr>
-                        <tr><td>+ Cash Sales</td><td class="text-end">${escapeHtml(formatCurrency(shift.cash_sales_total))}</td></tr>
+                        <tr><td>+ Gross Cash Received (POS)</td><td class="text-end">${escapeHtml(formatCurrency(shift.cash_received_total ?? shift.cash_sales_total))}</td></tr>
+                        <tr><td>− POS Change / Refund Given</td><td class="text-end text-danger">${escapeHtml(formatCurrency(shift.change_given_total || 0))}</td></tr>
+                        <tr class="table-light"><td>Net Cash Sales</td><td class="text-end fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</td></tr>
                         <tr><td>+ Exchange Cash Collected</td><td class="text-end">${escapeHtml(formatCurrency(shift.cash_collected_total))}</td></tr>
-                        <tr><td>− Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</td></tr>
+                        <tr><td>− Return Cash Refunds</td><td class="text-end text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</td></tr>
                         <tr class="table-light fw-bold"><td>Expected Cash in Drawer</td><td class="text-end">${escapeHtml(formatCurrency(shift.expected_cash))}</td></tr>
                         <tr><td>Your Counted Physical Cash</td><td class="text-end fw-semibold">${escapeHtml(formatCurrency(shift.closing_cash))}</td></tr>
                         <tr><td>Gap (Actual − Expected)</td><td class="text-end">${formatVarianceBadge(shift.cash_variance)}</td></tr>
@@ -22483,7 +22493,7 @@
               <h6 class="mb-2">Today's Shift Sales (${sales.length})</h6>
               <div class="table-responsive ${returnRows ? "mb-3" : ""}" style="max-height: 260px; overflow: auto;">
                 <table class="table table-sm table-hover mb-0">
-                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Payment Method</th><th class="text-end">Total</th></tr></thead>
+                  <thead><tr><th>Time</th><th>Transaction ID</th><th>Payment Method</th><th class="text-end">Cash Received</th><th class="text-end">Change / Refund</th><th class="text-end">Total</th></tr></thead>
                   <tbody>${salesRows}</tbody>
                 </table>
               </div>

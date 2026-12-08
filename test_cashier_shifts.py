@@ -232,6 +232,8 @@ def test_cashier_shift_full_lifecycle_with_sales_split_returns_and_reconciliatio
     assert detail['returns_count'] == 1
     assert detail['total_sales'] == 340.0
     assert detail['cash_sales_total'] == 260.0
+    assert detail['cash_received_total'] == 310.0  # 250 on Sale 1 + 60 on Sale 2 split
+    assert detail['change_given_total'] == 50.0  # 250 - 200 change on Sale 1
     assert detail['non_cash_sales_total'] == 80.0
     assert detail['cash_refunds_total'] == 100.0
     assert detail['expected_cash'] == 660.0
