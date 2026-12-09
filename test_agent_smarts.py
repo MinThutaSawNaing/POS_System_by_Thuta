@@ -236,19 +236,42 @@ class AddProductEndToEndTests(SmartsTestBase):
 
 
 class ModelConfigTests(unittest.TestCase):
-    def test_default_model_is_deepseek_v3_2(self):
-        self.assertEqual(ai_agent.DEFAULT_MODEL, "deepseek-ai/deepseek-v3.2")
-        agent = AIAgent(api_key="test-key")
-        self.assertEqual(agent.model, "deepseek-ai/deepseek-v3.2")
-
-    def test_ai_model_env_var_overrides_default(self):
-        with mock.patch.dict("os.environ", {"AI_MODEL": "google/gemini-2.5-flash-lite"}):
+    def test_default_model_and_provider_is_openrouter_deepseek_v3_2(self):
+        self.assertEqual(ai_agent.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1")
+        self.assertEqual(ai_agent.DEFAULT_MODEL, "deepseek/deepseek-v3.2")
+        with mock.patch.dict("os.environ", {"AI_MODEL": "", "AI_BASE_URL": ""}):
             agent = AIAgent(api_key="test-key")
+        self.assertEqual(agent.model, "deepseek/deepseek-v3.2")
+        self.assertEqual(agent.base_url, "https://openrouter.ai/api/v1")
+
+    def test_ai_model_and_base_url_env_vars_override_defaults(self):
+        with mock.patch.dict("os.environ", {
+            "AI_MODEL": "google/gemini-2.5-flash-lite",
+            "AI_BASE_URL": "https://example.invalid/v1/",
+            "OPENROUTER_API_KEY": "sk-or-test-key",
+        }):
+            agent = AIAgent()
         self.assertEqual(agent.model, "google/gemini-2.5-flash-lite")
+        self.assertEqual(agent.base_url, "https://example.invalid/v1")
+        self.assertEqual(agent.api_key, "sk-or-test-key")
 
     def test_explicit_model_argument_wins(self):
         agent = AIAgent(api_key="test-key", model="vendor/custom-model")
         self.assertEqual(agent.model, "vendor/custom-model")
+
+    def test_html_503_error_is_cleaned_for_user(self):
+        agent = AIAgent(api_key="test-key")
+        fake_response = mock.Mock(
+            status_code=503,
+            text="<html><head><title>503 Service Temporarily Unavailable</title></head></html>",
+        )
+        http_err = ai_agent.requests.exceptions.HTTPError(response=fake_response)
+        fake_response.raise_for_status.side_effect = http_err
+        with mock.patch("ai_agent.requests.post", return_value=fake_response):
+            result = agent.chat("hello", max_retries=0)
+        self.assertIsNotNone(result.error)
+        self.assertIn("503", result.error)
+        self.assertNotIn("<html", result.error.lower())
 
 
 if __name__ == "__main__":

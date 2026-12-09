@@ -34,7 +34,8 @@ def test_runner_clears_live_credentials_and_runs_in_copy(tmp_path):
         assert not (Path(cwd) / '.git').exists()
         return SimpleNamespace(returncode=0)
 
-    with patch.dict(os.environ, {'APIFREE_API_KEY': 'never-pass-real-key',
+    with patch.dict(os.environ, {'OPENROUTER_API_KEY': 'never-pass-openrouter-key',
+                                 'APIFREE_API_KEY': 'never-pass-real-key',
                                  'AI_API_KEY': 'also-secret', 'RESEND_API_KEY': 'never-email-from-tests',
                                  'RESEND_FROM_EMAIL': 'live@example.com', 'SESSION_COOKIE_SECURE': 'true',
                                  'RESEND_SMTP_HOST': 'live-mail.example.com',
@@ -43,6 +44,7 @@ def test_runner_clears_live_credentials_and_runs_in_copy(tmp_path):
          patch.object(runner.sys, 'argv', ['run_tests.py', '-q', 'test_backup_database.py']), \
          patch.object(runner.subprocess, 'run', side_effect=command):
         assert runner.main() == 0
+    assert 'OPENROUTER_API_KEY' not in observed['env']
     assert 'APIFREE_API_KEY' not in observed['env']
     assert 'AI_API_KEY' not in observed['env']
     assert 'RESEND_API_KEY' not in observed['env']

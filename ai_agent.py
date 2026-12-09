@@ -1,7 +1,7 @@
 """
 AI Agent Module for POS System
-Handles communication with APIFree.ai (DeepSeek V3.2 by default;
-override with the AI_MODEL environment variable)
+Handles communication with OpenRouter (DeepSeek V3.2 by default;
+override with the AI_MODEL and AI_BASE_URL environment variables)
 """
 
 import os
@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from ai_tool_guard import guard_tool_call, schema_parameters
 
 
-APIFREE_BASE_URL = "https://api.apifree.ai/v1"
-DEFAULT_MODEL = "deepseek-ai/deepseek-v3.2"
+OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+DEFAULT_MODEL = "deepseek/deepseek-v3.2"
 
 
 @dataclass
@@ -48,7 +48,11 @@ class AIAgent:
     """Core AI Agent for handling chat completions with tool calling"""
     
     def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None, db_get_setting=None):
-        self.api_key = api_key or os.environ.get("APIFREE_API_KEY", "")
+        self.api_key = (
+            api_key
+            or os.environ.get("OPENROUTER_API_KEY", "")
+            or os.environ.get("APIFREE_API_KEY", "")
+        )
         # If no API key from env, try to get from database via callback
         if not self.api_key and db_get_setting:
             try:
@@ -64,8 +68,8 @@ class AIAgent:
             print(f"[AI Agent] API key is configured: {masked}")
         else:
             print(f"[AI Agent] WARNING: No API key configured")
-        self.model = model or os.environ.get("AI_MODEL", DEFAULT_MODEL)
-        self.base_url = APIFREE_BASE_URL
+        self.model = model or os.environ.get("AI_MODEL") or DEFAULT_MODEL
+        self.base_url = (os.environ.get("AI_BASE_URL") or OPENROUTER_BASE_URL).rstrip("/")
         self.conversation_history: List[Message] = []
         self.tools: List[Dict] = []
         self.tool_functions: Dict[str, Callable] = {}
@@ -192,7 +196,7 @@ class AIAgent:
              force_tool_call: bool = False,
              retry_count: int = 0, max_retries: int = 3) -> ChatResponse:
         """
-        Send a chat completion request to APIFree.ai
+        Send a chat completion request to OpenRouter (or configured AI_BASE_URL)
         
         Args:
             message: Optional user message to add before sending
@@ -222,7 +226,8 @@ class AIAgent:
             
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.api_key}"
+            "Authorization": f"Bearer {self.api_key}",
+            "X-Title": "Parrot POS - Loli",
         }
         
         payload = {
@@ -255,9 +260,11 @@ class AIAgent:
             
             # Check for API errors
             if "error" in data:
+                err_obj = data["error"]
+                err_msg = err_obj.get("message", "Unknown error") if isinstance(err_obj, dict) else str(err_obj)
                 return ChatResponse(
                     content="",
-                    error=f"API Error: {data['error'].get('message', 'Unknown error')}"
+                    error=f"API Error: {err_msg}"
                 )
                 
             # Parse the response
@@ -338,18 +345,21 @@ class AIAgent:
                 return self.chat(message=None, temperature=temperature, max_tokens=max_tokens,
                                stream=stream, tools_override=tools_override,
                                force_tool_call=False, retry_count=retry_count, max_retries=max_retries)
-            # Check for rate limit errors
-            if e.response.status_code == 429:
+            # Retry transient upstream gateway / rate-limit errors
+            if e.response.status_code in (429, 502, 503, 504):
                 if retry_count < max_retries:
                     import time
-                    wait_time = (2 ** retry_count) * 2 + 1  # Longer backoff for rate limits: 3, 7, 15 seconds
-                    print(f"[AI Agent API] Rate limited, retrying in {wait_time}s... (attempt {retry_count + 1}/{max_retries})")
+                    wait_time = (2 ** retry_count) * 2 + 1  # Backoff: 3, 7, 15 seconds
+                    print(f"[AI Agent API] HTTP {e.response.status_code}, retrying in {wait_time}s... (attempt {retry_count + 1}/{max_retries})")
                     time.sleep(wait_time)
                     return self.chat(message=None, temperature=temperature, max_tokens=max_tokens,
                                    stream=stream, tools_override=tools_override,
                                    force_tool_call=force_tool_call,
                                    retry_count=retry_count + 1, max_retries=max_retries)
-            return ChatResponse(content="", error=f"HTTP Error {e.response.status_code}: {error_text}")
+            cleaned_error = error_text.strip()
+            if cleaned_error.lower().startswith(("<!doctype", "<html")):
+                cleaned_error = "AI provider service is temporarily unavailable. Please try again shortly."
+            return ChatResponse(content="", error=f"HTTP Error {e.response.status_code}: {cleaned_error}")
         except Exception as e:
             return ChatResponse(content="", error=f"Unexpected error: {str(e)}")
             

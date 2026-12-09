@@ -56,7 +56,7 @@ def main():
         for key in list(env):
             if key.startswith(('AI_', 'POS_ACCOUNT_BARRIER_', 'POS_PERMISSION_', 'MMPAY_', 'RESEND_')):
                 env.pop(key)
-        for key in ('APIFREE_API_KEY', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS'):
+        for key in ('OPENROUTER_API_KEY', 'APIFREE_API_KEY', 'PYTEST_ADDOPTS', 'PYTEST_PLUGINS'):
             env.pop(key, None)
         env.update(
             SECRET_KEY='disposable-pos-tests-only',

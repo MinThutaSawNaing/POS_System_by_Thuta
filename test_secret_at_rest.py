@@ -90,7 +90,7 @@ class SecretAtRestTests(unittest.TestCase):
     def test_ai_agent_receives_decrypted_key(self):
         with app.app_context():
             set_setting('ai_api_key', 'sk-integration-12345')
-            with mock.patch.dict(os.environ, {'APIFREE_API_KEY': ''}):
+            with mock.patch.dict(os.environ, {'OPENROUTER_API_KEY': '', 'APIFREE_API_KEY': ''}):
                 from ai_agent import AIAgent
                 agent = AIAgent(db_get_setting=get_setting)
             self.assertEqual(agent.api_key, 'sk-integration-12345')

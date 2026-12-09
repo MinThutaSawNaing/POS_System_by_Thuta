@@ -236,17 +236,17 @@ The AI assistant can help with:
 
 ### AI Agent Configuration
 
-The AI agent uses APIFree.ai (DeepSeek V3.2 by default) for natural language processing. To configure:
+The AI agent uses OpenRouter (DeepSeek V3.2 by default) for natural language processing. To configure:
 
 1. Go to **Settings** in the dashboard
 2. Enter your API key in the AI Agent section
 3. Save settings
 
-> **Model override**: Set the `AI_MODEL` environment variable to any model id your APIFree.ai account supports, in `vendor/model` format (for example `AI_MODEL=deepseek-ai/deepseek-v4-pro-stable` for the larger tier, or `AI_MODEL=google/gemini-2.5-flash-lite`). The full catalog lives at apifree.ai/explore; the default is `deepseek-ai/deepseek-v3.2`.
+> **Model & provider override**: Set the `AI_MODEL` environment variable to any model id your OpenRouter account supports, in `vendor/model` format (for example `AI_MODEL=deepseek/deepseek-v4-pro` for the larger tier, or `AI_MODEL=google/gemini-2.5-flash-lite`). The full catalog lives at openrouter.ai/models; the default is `deepseek/deepseek-v3.2`. You can also set `AI_BASE_URL` to point Loli at any other OpenAI-compatible endpoint.
 
 > **Note**: The AI agent works with real database data and can perform actual operations like creating purchase orders. Always verify important actions.
 
-> **Security**: The API key is encrypted at rest using your `SECRET_KEY` before it is stored in the database — it is never saved in plaintext. On startup any legacy plaintext key is automatically re-encrypted. If you suspect your key was exposed (for example in a repository or backup), rotate it in your APIFree.ai account and re-enter the new key in Settings. If `SECRET_KEY` ever changes, stored credentials become undecryptable and must be re-entered.
+> **Security**: The API key is encrypted at rest using your `SECRET_KEY` before it is stored in the database — it is never saved in plaintext. On startup any legacy plaintext key is automatically re-encrypted. If you suspect your key was exposed (for example in a repository or backup), rotate it in your OpenRouter account and re-enter the new key in Settings. If `SECRET_KEY` ever changes, stored credentials become undecryptable and must be re-entered.
 
 ### Optional Loli long-term memory
 
