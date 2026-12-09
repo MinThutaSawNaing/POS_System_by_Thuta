@@ -86,7 +86,9 @@ class ProductImportTests(unittest.TestCase):
         sys.modules[spec.name] = cls.m
         with patch.object(Flask, '__init__', isolated_init):
             spec.loader.exec_module(cls.m)
-        for name in ('app', 'db', 'Branch', 'Category', 'Product', 'Unit', 'User'):
+        for name in ('app', 'db', 'Branch', 'Category', 'Product', 'Unit', 'User',
+                     'CatalogCommit', 'Sale', 'SaleItem', 'WarehouseInventory',
+                     'Promotion', 'Supplier', 'PurchaseOrder', 'PurchaseOrderItem', 'GoodsReceipt'):
             globals()[name] = getattr(cls.m, name)
         app.config.update(TESTING=True)
 
@@ -877,3 +879,464 @@ class ProductImportTests(unittest.TestCase):
         self.assertEqual(self.post('commit', content,
                                    preview_token=preview['preview_token']).status_code, 200)
         self.assertIsNone(Product.query.one().photo_filename)
+
+    def test_prefilled_editable_template_roundtrip_updates_prices_costs_barcodeless_creates_and_deletes(self):
+        from datetime import datetime
+        from product_import import _xlsx
+        parent_cat = Category(name='Drinks', branch_id=self.branch.id)
+        db.session.add(parent_cat)
+        db.session.flush()
+        leaf_cat = Category(name='Tea', parent_id=parent_cat.id, branch_id=self.branch.id)
+        db.session.add(leaf_cat)
+        db.session.flush()
+        tea = self.product(name='Green Tea', barcode='0001', sku='SKU-1', price=100, cost=60,
+                           stock=15, category='Tea', category_id=leaf_cat.id, unit_id=self.unit.id, catalog_id='cat-tea')
+        loose = self.product(name='Loose Sugar', barcode=None, sku=None, price=50, cost=30,
+                             stock=8, catalog_id='cat-loose')
+        drop = self.product(name='Discontinued', barcode='0009', sku='SKU-9', price=20, cost=10,
+                            stock=0, catalog_id='cat-drop')
+
+        before_version = self.client.get(
+            f'/api/products?view=offline-version&branch_id={self.branch.id}'
+        ).get_json()['version']
+
+        dl = self.client.get('/api/products/import/template?include_products=1')
+        self.assertEqual(dl.status_code, 200)
+        rows, _ = _xlsx(dl.data)
+        header = [cell[0] for cell in rows[0][1]]
+        self.assertEqual(header, [
+            'Product ID', 'Action', 'Name', 'Barcode', 'SKU',
+            'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
+        ])
+        downloaded_by_id = {cells[0][0]: [c[0] for c in cells] for _, cells in rows[1:]}
+        self.assertEqual(downloaded_by_id[str(tea.id)][3], '0001')
+        self.assertEqual(downloaded_by_id[str(tea.id)][7], 'Drinks / Tea')
+        self.assertEqual(float(downloaded_by_id[str(tea.id)][6]), 60.0)
+        self.assertEqual(downloaded_by_id[str(loose.id)][3], '')
+
+        edited = workbook([
+            header,
+            # Unchanged row -> should be detected as skip (No catalog changes)
+            [str(tea.id), '', 'Green Tea', '0001', 'SKU-1', 100, 60, 'Drinks / Tea', 'pc', 0, ''],
+            # Barcode-less product matched via Product ID -> rename + raise price + lower cost
+            [str(loose.id), '', 'Brown Sugar', '', '', 75, 25, '', '', 0, ''],
+            # Explicit delete
+            [str(drop.id), 'delete', 'Discontinued', '0009', 'SKU-9', 20, 10, '', '', 0, ''],
+            # Brand-new product (blank Product ID)
+            ['', '', 'New Coffee', '0010', 'SKU-10', 200, 110, 'Drinks / Tea', 'pc', 5, ''],
+        ])
+        preview_resp = self.post('preview', edited, duplicate_mode='update')
+        self.assertEqual(preview_resp.status_code, 200, preview_resp.get_json())
+        preview = preview_resp.get_json()
+        self.assertEqual(preview['preview']['summary'], {
+            'create': 1, 'update': 1, 'delete': 1, 'skip': 1, 'error': 0,
+        })
+        by_name = {r['name']: r for r in preview['preview']['rows']}
+        self.assertEqual(by_name['Green Tea']['action'], 'skip')
+        self.assertTrue(by_name['Green Tea'].get('unchanged'))
+        self.assertEqual(by_name['Brown Sugar']['action'], 'update')
+        self.assertEqual(by_name['Brown Sugar']['field_diffs']['price'], {'before': 50.0, 'after': 75.0})
+        self.assertEqual(by_name['Brown Sugar']['field_diffs']['cost'], {'before': 30.0, 'after': 25.0})
+        self.assertEqual(by_name['Discontinued']['action'], 'delete')
+        self.assertEqual(by_name['New Coffee']['action'], 'create')
+
+        commit_resp = self.post('commit', edited, duplicate_mode='update',
+                                preview_token=preview['preview_token'],
+                                commit_message='Daily price revision')
+        self.assertEqual(commit_resp.status_code, 200, commit_resp.get_json())
+        commit_data = commit_resp.get_json()
+        self.assertEqual(commit_data['commit']['message'], 'Daily price revision')
+        self.assertEqual(commit_data['commit']['kind'], 'import')
+
+        db.session.expire_all()
+        self.assertEqual((tea.price, tea.cost, tea.stock), (100.0, 60.0, 15))
+        self.assertEqual((loose.name, loose.price, loose.cost, loose.stock), ('Brown Sugar', 75.0, 25.0, 8))
+        self.assertIsNone(Product.query.filter_by(barcode='0009').first())
+        self.assertIsNone(Product.query.filter_by(catalog_id='cat-drop').first())
+        coffee = Product.query.filter_by(barcode='0010').one()
+        self.assertEqual((coffee.name, coffee.price, coffee.cost, coffee.stock, coffee.category_id),
+                         ('New Coffee', 200.0, 110.0, 0, leaf_cat.id))
+
+        # Verify rollback distinguishes SQLite-reused integer IDs via catalog_id:
+        # even if New Coffee reused Discontinued's row ID and gained warehouse stock,
+        # undoing the commit keeps New Coffee protected and recreates Discontinued.
+        db.session.add(WarehouseInventory(product_id=coffee.id, quantity=2, branch_id=self.branch.id))
+        db.session.commit()
+        undo_prev = self.client.post(
+            f"/api/products/import/commits/{commit_data['commit']['id']}/restore/preview",
+            json={'target': 'before'},
+        ).get_json()
+        self.assertTrue(undo_prev['success'], undo_prev)
+        self.assertEqual(undo_prev['preview']['summary'], {
+            'create': 1, 'update': 1, 'delete': 0, 'skip': 1, 'protected': 1, 'error': 0,
+        }, undo_prev)
+        undo_res = self.client.post(
+            f"/api/products/import/commits/{commit_data['commit']['id']}/restore/commit",
+            json={'target': 'before', 'restore_token': undo_prev['restore_token']},
+        )
+        self.assertEqual(undo_res.status_code, 200, undo_res.get_json())
+        db.session.expire_all()
+        self.assertIsNotNone(Product.query.filter_by(barcode='0009', catalog_id='cat-drop').first())
+        self.assertIsNotNone(Product.query.filter_by(barcode='0010').first())
+        self.assertEqual((db.session.get(Product, loose.id).name, db.session.get(Product, loose.id).price),
+                         ('Loose Sugar', 50.0))
+
+        after_version = self.client.get(
+            f'/api/products?view=offline-version&branch_id={self.branch.id}'
+        ).get_json()['version']
+        self.assertNotEqual(before_version, after_version)
+
+    def test_barcode_swap_via_product_id_commits_without_collision(self):
+        first = self.product(name='Item A', barcode='111', sku='SA', catalog_id='cat-a')
+        second = self.product(name='Item B', barcode='222', sku='SB', catalog_id='cat-b')
+        content, preview = self.preview([
+            ['Product ID', 'Name', 'Barcode', 'SKU', 'Price'],
+            [str(first.id), 'Item A', '222', 'SB', 12],
+            [str(second.id), 'Item B', '111', 'SA', 18],
+        ], duplicate_mode='update')
+        self.assertEqual(preview['preview']['summary'], {'create': 0, 'update': 2, 'skip': 0, 'error': 0}, preview)
+        res = self.post('commit', content, duplicate_mode='update', preview_token=preview['preview_token'])
+        self.assertEqual(res.status_code, 200, res.get_json())
+        db.session.expire_all()
+        self.assertEqual((first.barcode, first.sku, first.price), ('222', 'SB', 12.0))
+        self.assertEqual((second.barcode, second.sku, second.price), ('111', 'SA', 18.0))
+
+    def test_full_table_sync_deletes_omitted_products_and_protects_other_branches(self):
+        keep = self.product(name='Keep', barcode='K1', price=10, stock=9, catalog_id='cat-keep')
+        drop = self.product(name='Drop', barcode='D1', price=20, stock=0, catalog_id='cat-drop')
+        other = self.product(name='Other Branch Item', barcode='O1', branch_id=self.other.id, catalog_id='cat-other')
+
+        content, preview = self.preview([
+            ['Product ID', 'Name', 'Barcode', 'Price', 'Cost'],
+            [str(keep.id), 'Keep', 'K1', 15, 7],
+            ['', 'Brand New', 'N1', 30, 12],
+        ], duplicate_mode='sync')
+        self.assertEqual(preview['preview']['summary'], {
+            'create': 1, 'update': 1, 'delete': 1, 'skip': 0, 'error': 0,
+        }, preview)
+        res = self.post('commit', content, duplicate_mode='sync', preview_token=preview['preview_token'])
+        self.assertEqual(res.status_code, 200, res.get_json())
+        db.session.expire_all()
+        self.assertIsNone(db.session.get(Product, drop.id))
+        self.assertEqual((keep.price, keep.cost, keep.stock), (15.0, 7.0, 9))
+        self.assertIsNotNone(Product.query.filter_by(barcode='N1', branch_id=self.branch.id).first())
+        self.assertIsNotNone(db.session.get(Product, other.id))
+
+        # All-branches sync with Branch Code only listing Local must never wipe Other branch.
+        all_sheet = workbook([
+            ['Branch Code', 'Product ID', 'Name', 'Barcode', 'Price'],
+            ['LOCAL', str(keep.id), 'Keep', 'K1', 16],
+        ])
+        all_preview = self.post('preview', all_sheet, duplicate_mode='sync', catalog_scope='all').get_json()
+        self.assertEqual(all_preview['preview']['summary']['delete'], 1)  # Brand New at LOCAL only
+        self.assertTrue(any('Other' in w for w in all_preview['warnings']), all_preview['warnings'])
+        all_commit = self.post('commit', all_sheet, duplicate_mode='sync', catalog_scope='all',
+                               preview_token=all_preview['preview_token'])
+        self.assertEqual(all_commit.status_code, 200, all_commit.get_json())
+        self.assertIsNotNone(db.session.get(Product, other.id))
+
+    def test_bulk_delete_respects_warehouse_stock_locked_po_and_keeps_sales_history(self):
+        from datetime import datetime
+        stocked = self.product(name='Warehouse Stocked', barcode='W1', catalog_id='cat-w1')
+        db.session.add(WarehouseInventory(product_id=stocked.id, quantity=5, branch_id=self.branch.id))
+
+        po_locked = self.product(name='PO Locked', barcode='P1', catalog_id='cat-p1')
+        supplier = Supplier(name='Supplier A', branch_id=self.branch.id)
+        db.session.add(supplier)
+        db.session.flush()
+        po = PurchaseOrder(po_number='PO-LOCKED-1', supplier_id=supplier.id, status='received',
+                           total_amount=50, branch_id=self.branch.id)
+        db.session.add(po)
+        db.session.flush()
+        db.session.add(PurchaseOrderItem(purchase_order_id=po.id, product_id=po_locked.id,
+                                         ordered_qty=5, received_qty=5, unit_cost=10))
+        db.session.add(GoodsReceipt(number='GRN-1', purchase_order_id=po.id, actor_id=self.user.id,
+                                    created_at=datetime.utcnow(), snapshot={}))
+
+        sold = self.product(name='Sold Cleanup', barcode='S1', price=40, catalog_id='cat-s1')
+        sale = Sale(transaction_id='TXN-DEL-1', total=40.0, tax=0.0, payment_method='cash',
+                    user_id=self.user.id, branch_id=self.branch.id)
+        db.session.add(sale)
+        db.session.flush()
+        sale_item = SaleItem(sale_id=sale.id, product_id=sold.id, quantity=1, price=40.0, tax=0.0)
+        promo = Promotion(product_id=sold.id, discount_type='percent', discount_value=10,
+                          start_date=datetime.utcnow(), end_date=datetime.utcnow())
+        db.session.add_all([sale_item, promo])
+        db.session.commit()
+
+        # Warehouse-stocked and locked-PO products must error in preview and block commit.
+        blocked_sheet = workbook([
+            ['Product ID', 'Action', 'Name', 'Barcode', 'Price'],
+            [str(stocked.id), 'delete', 'Warehouse Stocked', 'W1', 10],
+            [str(po_locked.id), 'delete', 'PO Locked', 'P1', 10],
+        ])
+        blocked_preview = self.post('preview', blocked_sheet, duplicate_mode='update').get_json()
+        self.assertEqual(blocked_preview['preview']['summary']['error'], 2, blocked_preview)
+        self.assertEqual(
+            self.post('commit', blocked_sheet, duplicate_mode='update',
+                      preview_token=blocked_preview['preview_token']).status_code, 400
+        )
+
+        # Sold product (with accounting off) + promotion can be deleted safely, unlinking sale history.
+        ok_sheet = workbook([
+            ['Product ID', 'Action', 'Name', 'Barcode', 'Price'],
+            [str(sold.id), 'delete', 'Sold Cleanup', 'S1', 40],
+        ])
+        ok_preview = self.post('preview', ok_sheet, duplicate_mode='update').get_json()
+        self.assertEqual(ok_preview['preview']['summary'], {'create': 0, 'update': 0, 'delete': 1, 'skip': 0, 'error': 0})
+        self.assertIn('sales line', ok_preview['preview']['rows'][0]['message'])
+        res = self.post('commit', ok_sheet, duplicate_mode='update', preview_token=ok_preview['preview_token'])
+        self.assertEqual(res.status_code, 200, res.get_json())
+        db.session.expire_all()
+        self.assertIsNone(db.session.get(Product, sold.id))
+        self.assertEqual(Promotion.query.filter_by(product_id=sold.id).count(), 0)
+        self.assertIsNone(db.session.get(SaleItem, sale_item.id).product_id)
+        self.assertEqual(db.session.get(Sale, sale.id).total, 40.0)
+
+        # Concurrent warehouse stock added between preview and commit must reject with 409.
+        raced = self.product(name='Race Item', barcode='R1', catalog_id='cat-r1')
+        race_sheet = workbook([['Product ID', 'Action'], [str(raced.id), 'delete']])
+        race_preview = self.post('preview', race_sheet, duplicate_mode='update').get_json()
+        self.assertEqual(race_preview['preview']['summary']['delete'], 1)
+        db.session.add(WarehouseInventory(product_id=raced.id, quantity=3, branch_id=self.branch.id))
+        db.session.commit()
+        race_commit = self.post('commit', race_sheet, duplicate_mode='update',
+                                preview_token=race_preview['preview_token'])
+        self.assertEqual(race_commit.status_code, 409)
+        self.assertIsNotNone(db.session.get(Product, raced.id))
+
+    def test_mini_version_control_three_plus_commits_diff_export_and_rollback(self):
+        from product_import import _xlsx
+        tea = self.product(name='Tea', barcode='T1', price=100, cost=50, stock=12, catalog_id='cat-t1')
+        milk = self.product(name='Milk', barcode='M1', price=200, cost=120, stock=5, catalog_id='cat-m1')
+
+        # Commit 1: raise Tea & Milk prices, create Juice
+        s1 = workbook([
+            ['Product ID', 'Action', 'Name', 'Barcode', 'Price', 'Cost'],
+            [str(tea.id), '', 'Tea', 'T1', 120, 60],
+            [str(milk.id), '', 'Milk', 'M1', 240, 140],
+            ['', '', 'Juice', 'J1', 150, 80],
+        ])
+        p1 = self.post('preview', s1, duplicate_mode='update').get_json()
+        c1 = self.post('commit', s1, duplicate_mode='update', preview_token=p1['preview_token'],
+                       commit_message='Day 1 price hike').get_json()['commit']
+
+        # Live POS sales reduce Tea stock from 12 -> 9; rollback must preserve live stock!
+        tea = db.session.get(Product, tea.id)
+        tea.stock = 9
+        db.session.commit()
+        juice = Product.query.filter_by(barcode='J1').one()
+
+        # Commit 2: lower Tea price, delete Milk, add Soda
+        s2 = workbook([
+            ['Product ID', 'Action', 'Name', 'Barcode', 'Price', 'Cost'],
+            [str(tea.id), '', 'Tea', 'T1', 95, 55],
+            [str(milk.id), 'delete', 'Milk', 'M1', 240, 140],
+            ['', '', 'Soda', 'S1', 80, 40],
+        ])
+        p2 = self.post('preview', s2, duplicate_mode='update').get_json()
+        c2 = self.post('commit', s2, duplicate_mode='update', preview_token=p2['preview_token'],
+                       commit_message='Day 2 price cut and cleanup').get_json()['commit']
+
+        # Commit 3: raise Tea price again, lower Juice price
+        s3 = workbook([
+            ['Product ID', 'Action', 'Name', 'Barcode', 'Price', 'Cost'],
+            [str(tea.id), '', 'Tea', 'T1', 130, 65],
+            [str(juice.id), '', 'Juice', 'J1', 140, 75],
+        ])
+        p3 = self.post('preview', s3, duplicate_mode='update').get_json()
+        c3 = self.post('commit', s3, duplicate_mode='update', preview_token=p3['preview_token'],
+                       commit_message='Day 3 adjustment').get_json()['commit']
+
+        # List commits: at least 3 commits retained newest-first.
+        listed = self.client.get('/api/products/import/commits').get_json()
+        self.assertTrue(listed['success'])
+        self.assertGreaterEqual(listed['retention_limit'], 3)
+        self.assertEqual([c['id'] for c in listed['commits']], [c3['id'], c2['id'], c1['id']])
+
+        # Inspect Commit 2 diff.
+        detail = self.client.get(f"/api/products/import/commits/{c2['id']}").get_json()['commit']
+        actions_by_name = {d['name']: d['action'] for d in detail['diff']}
+        self.assertEqual(actions_by_name, {'Tea': 'update', 'Milk': 'delete', 'Soda': 'create'})
+
+        # Export Commit 1 snapshot as editable Excel.
+        exported = self.client.get(f"/api/products/import/commits/{c1['id']}/export?target=after")
+        self.assertEqual(exported.status_code, 200)
+        exp_rows, _ = _xlsx(exported.data)
+        exp_prices = {cells[2][0]: float(cells[5][0]) for _, cells in exp_rows[1:]}
+        self.assertEqual(exp_prices, {'Tea': 120.0, 'Milk': 240.0, 'Juice': 150.0})
+
+        # Rollback to Commit 1 (after): restores Tea=120, Juice=150, recreates Milk=240, removes Soda, keeps Tea stock=9!
+        rp = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/preview",
+                              json={'target': 'after'}).get_json()
+        self.assertTrue(rp['success'], rp)
+        self.assertEqual(rp['preview']['summary'], {
+            'create': 1, 'update': 2, 'delete': 1, 'skip': 0, 'protected': 0, 'error': 0,
+        })
+        rc = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/commit",
+                              json={'target': 'after', 'restore_token': rp['restore_token']}).get_json()
+        self.assertTrue(rc['success'], rc)
+        self.assertEqual(rc['commit']['kind'], 'rollback')
+
+        db.session.expire_all()
+        tea_now = db.session.get(Product, tea.id)
+        self.assertEqual((tea_now.price, tea_now.cost, tea_now.stock), (120.0, 60.0, 9))
+        juice_now = Product.query.filter_by(barcode='J1').one()
+        self.assertEqual((juice_now.price, juice_now.cost), (150.0, 80.0))
+        milk_now = Product.query.filter_by(barcode='M1').one()
+        self.assertEqual((milk_now.price, milk_now.cost, milk_now.stock), (240.0, 140.0, 0))
+        self.assertIsNone(Product.query.filter_by(barcode='S1').first())
+
+        # Undo Commit 1 (restore state BEFORE Commit 1): Tea=100/50 (stock still 9!), Milk=200/120, Juice removed!
+        up = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/preview",
+                              json={'target': 'before'}).get_json()
+        self.assertTrue(up['success'], up)
+        uc = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/commit",
+                              json={'target': 'before', 'restore_token': up['restore_token']}).get_json()
+        self.assertTrue(uc['success'], uc)
+        db.session.expire_all()
+        self.assertEqual((db.session.get(Product, tea.id).price, db.session.get(Product, tea.id).cost,
+                          db.session.get(Product, tea.id).stock), (100.0, 50.0, 9))
+        self.assertEqual(Product.query.filter_by(barcode='M1').one().price, 200.0)
+        self.assertIsNone(Product.query.filter_by(barcode='J1').first())
+
+    def test_version_control_retains_ten_commits_and_prunes_cleanly(self):
+        tea = self.product(name='Tea', barcode='T1', price=10, cost=5, catalog_id='cat-t1')
+        for step in range(1, 13):
+            sheet = workbook([['Product ID', 'Price'], [str(tea.id), 10 + step]])
+            prev = self.post('preview', sheet, duplicate_mode='update').get_json()
+            res = self.post('commit', sheet, duplicate_mode='update',
+                            preview_token=prev['preview_token'], commit_message=f'Commit #{step}')
+            self.assertEqual(res.status_code, 200, res.get_json())
+        listed = self.client.get('/api/products/import/commits').get_json()['commits']
+        self.assertEqual(len(listed), 10)
+        self.assertEqual(listed[0]['message'], 'Commit #12')
+        self.assertEqual(listed[-1]['message'], 'Commit #3')
+        self.assertIsNone(listed[-1]['parent_commit_id'])
+
+    def test_rollback_keeps_protected_products_and_enforces_token_and_branch_security(self):
+        tea = self.product(name='Tea', barcode='T1', price=10, cost=5, stock=7, catalog_id='cat-t1')
+        sheet = workbook([
+            ['Product ID', 'Name', 'Barcode', 'Price'],
+            [str(tea.id), 'Tea', 'T1', 25],
+            ['', 'Warehouse New', 'WN1', 50],
+        ])
+        prev = self.post('preview', sheet, duplicate_mode='update').get_json()
+        c1 = self.post('commit', sheet, duplicate_mode='update',
+                       preview_token=prev['preview_token'], commit_message='Add WN1 and reprice Tea').get_json()['commit']
+
+        # Warehouse receives stock for WN1 -> WN1 is now protected from deletion!
+        wn1 = Product.query.filter_by(barcode='WN1').one()
+        db.session.add(WarehouseInventory(product_id=wn1.id, quantity=4, branch_id=self.branch.id))
+        db.session.commit()
+
+        # Preview undo Commit 1: Tea restores 25->10, WN1 is kept (protected), zero errors!
+        rp = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/preview",
+                              json={'target': 'before'}).get_json()
+        self.assertEqual(rp['preview']['summary'], {
+            'create': 0, 'update': 1, 'delete': 0, 'skip': 0, 'protected': 1, 'error': 0,
+        }, rp)
+        self.assertTrue(rp['warnings'])
+
+        # Tampered token rejected (409).
+        bad = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/commit",
+                               json={'target': 'before', 'restore_token': rp['restore_token'] + 'x'})
+        self.assertEqual(bad.status_code, 409)
+
+        # Apply restore: Tea goes back to 10 (stock still 7), WN1 stays intact with warehouse stock 4.
+        ok = self.client.post(f"/api/products/import/commits/{c1['id']}/restore/commit",
+                              json={'target': 'before', 'restore_token': rp['restore_token']})
+        self.assertEqual(ok.status_code, 200, ok.get_json())
+        db.session.expire_all()
+        self.assertEqual((db.session.get(Product, tea.id).price, db.session.get(Product, tea.id).stock), (10.0, 7))
+        self.assertIsNotNone(db.session.get(Product, wn1.id))
+        self.assertEqual(WarehouseInventory.query.filter_by(product_id=wn1.id).one().quantity, 4)
+
+        # Wrong branch cannot inspect or restore Branch Local's single-branch commit (403).
+        with self.client.session_transaction() as sess:
+            sess['branch_id'] = self.other.id
+        self.assertEqual(self.client.get(f"/api/products/import/commits/{c1['id']}").status_code, 403)
+        self.assertEqual(self.client.post(f"/api/products/import/commits/{c1['id']}/restore/preview",
+                                          json={'target': 'after'}).status_code, 403)
+
+        # Cashier gets 403 on all version control endpoints.
+        with self.client.session_transaction() as sess:
+            sess['branch_id'] = self.branch.id
+            sess['role'] = 'cashier'
+        self.assertEqual(self.client.get('/api/products/import/commits').status_code, 403)
+        self.assertEqual(self.client.get('/api/products/import/template?include_products=1').status_code, 403)
+        self.assertEqual(self.client.post(f"/api/products/import/commits/{c1['id']}/restore/preview",
+                                          json={'target': 'after'}).status_code, 403)
+
+    def test_bulk_delete_blocks_products_with_active_accounting_history(self):
+        import uuid as uuid_mod
+        tea = self.product(name='Accounted Tea', barcode='ACC-1', price=100, cost=50, stock=0, catalog_id='cat-acc')
+        sale = Sale(transaction_id='TXN-ACC-1', total=100.0, tax=0.0, payment_method='cash',
+                    user_id=self.user.id, branch_id=self.branch.id)
+        db.session.add(sale)
+        db.session.flush()
+        db.session.add(SaleItem(sale_id=sale.id, product_id=tea.id, quantity=1, price=100.0, tax=0.0))
+        db.session.commit()
+
+        setup = self.client.post('/api/accounting/setup', json={
+            'key': str(uuid_mod.uuid4()), 'confirm': True, 'stock_costs_reviewed': True,
+            'opening_balances': [
+                {'branch_id': None, 'account_code': 'CASH', 'debit': '100.00', 'credit': '0.00'},
+                {'branch_id': self.branch.id, 'account_code': 'CASH', 'debit': '25.00', 'credit': '0.00'},
+            ],
+            'payables': [],
+        })
+        self.assertEqual(setup.status_code, 200, setup.get_data(as_text=True))
+
+        sheet = workbook([['Product ID', 'Action'], [str(tea.id), 'delete']])
+        prev = self.post('preview', sheet, duplicate_mode='update').get_json()
+        self.assertEqual(prev['preview']['summary']['error'], 1, prev)
+        self.assertIn('accounting', prev['preview']['rows'][0]['message'].lower())
+        res = self.post('commit', sheet, duplicate_mode='update', preview_token=prev['preview_token'])
+        self.assertEqual(res.status_code, 400)
+        self.assertIsNotNone(db.session.get(Product, tea.id))
+
+    def test_prefilled_roundtrip_allows_untouched_legacy_and_inactive_categories_or_units(self):
+        from product_import import _xlsx
+        inactive_cat = Category(name='Archived Cat', branch_id=self.branch.id, is_active=False)
+        inactive_unit = Unit(name='Legacy Box', symbol='lbox', is_active=False)
+        db.session.add_all([inactive_cat, inactive_unit])
+        db.session.flush()
+        legacy = self.product(name='Legacy String Cat', barcode='LEG-1', price=100, cost=50,
+                              category='Unnormalized Old Cat', category_id=None, unit_id=inactive_unit.id,
+                              catalog_id='cat-leg')
+        archived = self.product(name='Inactive Cat Item', barcode='ARC-1', price=200, cost=100,
+                                category='Archived Cat', category_id=inactive_cat.id, unit_id=self.unit.id,
+                                catalog_id='cat-arc')
+        db.session.commit()
+
+        dl = self.client.get('/api/products/import/template?include_products=1')
+        self.assertEqual(dl.status_code, 200)
+        rows, _ = _xlsx(dl.data)
+        header = [cell[0] for cell in rows[0][1]]
+        # Change price ONLY on archived item; keep legacy item and both inactive category/unit untouched.
+        edited_rows = [header]
+        for _, cells in rows[1:]:
+            vals = [c[0] for c in cells]
+            if vals[0] == str(archived.id):
+                vals[5] = 250  # raise price 200 -> 250
+            edited_rows.append(vals)
+        content = workbook(edited_rows)
+        prev = self.post('preview', content, duplicate_mode='update').get_json()
+        self.assertEqual(prev['preview']['summary'], {'create': 0, 'update': 1, 'delete': 0, 'skip': 1, 'error': 0}, prev)
+        commit_res = self.post('commit', content, duplicate_mode='update', preview_token=prev['preview_token'])
+        self.assertEqual(commit_res.status_code, 200, commit_res.get_json())
+        commit_id = commit_res.get_json()['commit']['id']
+        db.session.expire_all()
+        self.assertEqual((archived.price, archived.category_id), (250.0, inactive_cat.id))
+        self.assertEqual((legacy.price, legacy.category, legacy.unit_id), (100.0, 'Unnormalized Old Cat', inactive_unit.id))
+
+        # Undo commit must restore price 250 -> 200 WITHOUT wiping inactive_cat.id.
+        up = self.client.post(f'/api/products/import/commits/{commit_id}/restore/preview',
+                              json={'target': 'before'}).get_json()
+        self.assertEqual(up['preview']['summary']['error'], 0, up)
+        ur = self.client.post(f'/api/products/import/commits/{commit_id}/restore/commit',
+                              json={'target': 'before', 'restore_token': up['restore_token']})
+        self.assertEqual(ur.status_code, 200, ur.get_json())
+        db.session.expire_all()
+        self.assertEqual((archived.price, archived.category_id), (200.0, inactive_cat.id))

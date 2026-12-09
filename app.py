@@ -2708,11 +2708,38 @@ class AuditLog(db.Model):
     )
 
 
+class CatalogCommit(db.Model):
+    """Mini version-control commit for bulk product catalog imports and rollbacks."""
+    __tablename__ = 'catalog_commit'
+
+    id = db.Column(db.Integer, primary_key=True)
+    commit_hash = db.Column(db.String(16), unique=True, nullable=False, index=True)
+    parent_commit_id = db.Column(db.Integer, db.ForeignKey('catalog_commit.id'), nullable=True)
+    kind = db.Column(db.String(20), nullable=False, default='import')  # 'import' or 'rollback'
+    scope = db.Column(db.String(20), nullable=False, default='current')  # 'current' or 'all'
+    branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'), nullable=True)
+    target_branch_ids_json = db.Column(db.Text, nullable=False)
+    message = db.Column(db.String(200), nullable=False)
+    author_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    author_username = db.Column(db.String(80), nullable=False, default='System')
+    source_filename = db.Column(db.String(200), nullable=True)
+    summary_json = db.Column(db.Text, nullable=False)
+    diff_blob = db.Column(db.LargeBinary, nullable=True)
+    before_snapshot_blob = db.Column(db.LargeBinary, nullable=False)
+    after_snapshot_blob = db.Column(db.LargeBinary, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        db.Index('idx_catalog_commit_scope_branch_id', 'scope', 'branch_id', 'id'),
+    )
+
+
 AUDIT_CATEGORY_BY_ENTITY = {
     'Sale': 'Sales', 'SaleItem': 'Sales',
     'ReturnExchange': 'Returns & Exchanges',
     'ReturnExchangeItem': 'Returns & Exchanges',
     'Product': 'Products', 'Category': 'Products', 'Unit': 'Products',
+    'CatalogCommit': 'Products',
     'WarehouseInventory': 'Inventory', 'WarehouseTransfer': 'Inventory',
     'PurchaseOrder': 'Purchasing', 'PurchaseOrderItem': 'Purchasing',
     'GoodsReceipt': 'Purchasing', 'PurchaseInvoice': 'Purchasing',
@@ -2733,9 +2760,10 @@ AUDIT_SENSITIVE_FIELDS = {
     'payment_breakdown', 'phone', 'email', 'address', 'delivery_address',
     'recipient_phone', 'courier_phone', 'notes', 'communication_notes',
     'instructions', 'blob', 'signer_name', 'tracking_url', 'carrier_note', 'delete_reason',
+    'diff_blob', 'before_snapshot_blob', 'after_snapshot_blob',
 }
 AUDIT_LABEL_FIELDS = (
-    'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'shift_number', 'name',
+    'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'shift_number', 'commit_hash', 'name',
     'username', 'key', 'sku', 'barcode', 'memory_id', 'batch_number', 'id',
 )
 AUDIT_TIMEZONE = pytz.timezone('Asia/Yangon')
@@ -4159,6 +4187,7 @@ with app.app_context():
         'CREATE INDEX IF NOT EXISTS idx_cashier_shift_branch_status_opened ON cashier_shift(branch_id, status, opened_at)',
         'CREATE INDEX IF NOT EXISTS idx_sale_shift_id ON sale(shift_id)',
         'CREATE INDEX IF NOT EXISTS idx_return_exchange_shift_id ON return_exchange(shift_id)',
+        'CREATE INDEX IF NOT EXISTS idx_catalog_commit_scope_branch_id ON catalog_commit(scope, branch_id, id)',
     ]
     for index_sql in performance_indexes:
         try:

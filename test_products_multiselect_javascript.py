@@ -501,3 +501,65 @@ function details() {
     assert out["approved"] is True
     assert out["declined"] is False
     assert out["toasts"] == []
+
+
+def test_import_confirmation_warns_on_deletes_and_rollbacks():
+    source = _source()
+    variants = re.search(r"const CONFIRM_VARIANTS = \{.*?\};", source, re.S).group(0)
+    helpers = "\n".join(_function(source, name) for name in (
+        "setConfirmDialogIcon", "resetConfirmDialog", "confirmDialogDetails",
+        "renderConfirmStats", "renderConfirmNote", "stackDialogAboveOpenModals",
+        "showConfirmDialogAsync", "productImportConfirmDialog",
+    ))
+    script = DOM_STUB + "let confirmModalCallback = null;\n" + variants + "\n" + helpers + r"""
+const pendingHides = [];
+const importModal = node("importProductsModal");
+importModal.classList.add("show");
+importModal.style.zIndex = "1055";
+const document = {
+  getElementById(id) { return node(id); },
+  createElement(tag) { return makeNode(tag); },
+  querySelectorAll(selector) {
+    return selector === ".modal.show" ? [importModal, node("confirmModal")]
+      .filter((element) => element.classList.contains("show")) : [];
+  },
+};
+globalThis.getComputedStyle = (element) => ({ zIndex: element.style.zIndex || "1055" });
+globalThis.bootstrap = { Modal: { getOrCreateInstance(element) {
+  return { show() {}, hide() { pendingHides.push(element); } };
+} } };
+
+function snapshot() {
+  const wrapper = node("confirmModalDetails").children[0];
+  return {
+    title: node("confirmModalTitle").textContent,
+    confirmClass: node("confirmModalBtn").className,
+    stats: wrapper.children.map((card) => ({
+      value: card.children[0].textContent,
+      label: card.children[1].textContent,
+    })),
+  };
+}
+
+(async () => {
+  const delPromise = productImportConfirmDialog("Delete sync",
+    { create: 1, update: 2, delete: 3, skip: 4, error: 0 });
+  const delView = snapshot();
+  node("confirmModal").emit("hidden.bs.modal");
+  await delPromise;
+
+  const rbPromise = productImportConfirmDialog("Rollback",
+    { create: 1, update: 2, delete: 1, skip: 0, protected: 1, error: 0,
+      isRollback: true, commitHash: "abc12345", target: "after" });
+  const rbView = snapshot();
+  node("confirmModal").emit("hidden.bs.modal");
+  await rbPromise;
+
+  console.log(JSON.stringify({ delView, rbView }));
+})().catch((error) => { console.error(error); process.exit(1); });
+"""
+    out = _run_node_script(script)
+    assert "btn-danger" in out["delView"]["confirmClass"]
+    assert {"value": "3", "label": "Deletes"} in out["delView"]["stats"]
+    assert out["rbView"]["title"] == "Confirm catalog rollback"
+    assert {"value": "1", "label": "Kept (protected)"} in out["rbView"]["stats"]
