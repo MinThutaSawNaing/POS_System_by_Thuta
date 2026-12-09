@@ -5,6 +5,7 @@ from http.cookies import SimpleCookie
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import threading
@@ -23,7 +24,7 @@ NODE = shutil.which('node')
 BROWSER = next((str(path) for path in (
     Path(os.environ.get('PROGRAMFILES', 'C:/Program Files')) / 'Google/Chrome/Application/chrome.exe',
     Path(os.environ.get('PROGRAMFILES(X86)', 'C:/Program Files (x86)')) / 'Microsoft/Edge/Application/msedge.exe',
-) if path.is_file()), None) or shutil.which('chromium') or shutil.which('google-chrome')
+) if path.is_file()), None) or shutil.which('google-chrome') or shutil.which('google-chrome-stable') or shutil.which('chromium')
 
 
 def test_print_frame_is_hidden_and_cleaned_up_after_printing():
@@ -457,24 +458,35 @@ def test_real_browser_hidden_frame_print_flows(backend, world, tmp_path):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f'http://127.0.0.1:{server.server_port}'
-    log = open(tmp_path / 'chromium.log', 'w', encoding='utf-8')
+    log_path = tmp_path / 'chromium.log'
+    log = open(log_path, 'w', encoding='utf-8')
     process = subprocess.Popen([
-        BROWSER, '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
-        '--no-default-browser-check', f'--user-data-dir={tmp_path / "profile"}',
+        BROWSER, '--headless=new', '--disable-gpu', '--no-sandbox', '--disable-dev-shm-usage',
+        '--no-first-run', '--no-default-browser-check', f'--user-data-dir={tmp_path / "profile"}',
         '--remote-debugging-port=0', '--disable-background-timer-throttling',
         '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding',
         base_url + '/__print_browser_login',
     ], stdout=log, stderr=log)
     try:
         active_port = tmp_path / 'profile' / 'DevToolsActivePort'
-        deadline = time.monotonic() + 20
-        while not active_port.is_file():
+        deadline = time.monotonic() + 30
+        port = None
+        while port is None:
+            if active_port.is_file():
+                lines = active_port.read_text(encoding='utf-8').splitlines()
+                if lines and lines[0].strip().isdigit():
+                    port = int(lines[0].strip())
+                    break
+            log.flush()
+            log_text = log_path.read_text(encoding='utf-8', errors='replace')
+            match = re.search(r'DevTools listening on ws://(?:127\.0\.0\.1|localhost):(\d+)/', log_text)
+            if match:
+                port = int(match.group(1))
+                break
             if process.poll() is not None or time.monotonic() >= deadline:
-                log.flush()
-                pytest.fail('Chromium did not start: '
-                            + (tmp_path / 'chromium.log').read_text(encoding='utf-8')[-4000:])
+                pytest.fail(f'Chromium ({BROWSER}) did not start (exit={process.poll()}): '
+                            + log_text[-4000:])
             time.sleep(0.05)
-        port = int(active_port.read_text(encoding='utf-8').splitlines()[0])
         script_path = tmp_path / 'print-cdp.js'
         script_path.write_text(_CDP_SCRIPT, encoding='utf-8')
         result = subprocess.run(
