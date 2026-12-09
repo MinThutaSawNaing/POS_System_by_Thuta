@@ -446,5 +446,61 @@ class OpenRouterOrchestratorSmartsTests(unittest.TestCase):
         self.assertLess(len(tool_msg.content), 4000)
 
 
+class BilingualBurmeseEnglishTests(unittest.TestCase):
+    def setUp(self):
+        agent_orchestrator.reset_orchestrator()
+        self.orch = AgentOrchestrator(
+            None, {},
+            get_setting_func=lambda key, default=None: "MMK" if key == "currency_code" else default,
+        )
+        self.orch.set_request_context({"branch_id": 1, "user_id": 1, "role": "manager"})
+
+    def tearDown(self):
+        agent_orchestrator.reset_orchestrator()
+
+    def test_burmese_price_extreme_computes_exact_ties_and_ignores_cost_queries(self):
+        rows = [
+            {"name": "Tea", "price": "500.00", "current_stock": 5},
+            {"name": "Glacier", "price": "5,300,000.00", "current_stock": 10},
+            {"name": "Purple", "price": "5,300,000.00", "current_stock": 10},
+        ]
+        tool_results = [{"function_name": "get_inventory_status", "error": None,
+                         "result": {"total_products": 3, "inventory": rows}}]
+        max_answer = self.orch._answer_tool_results(tool_results, "အဈေးအကြီးဆုံး ပစ္စည်းက ဘာလဲ?")
+        self.assertIn("ရောင်းဈေး အကြီးဆုံး ပစ္စည်း", max_answer)
+        self.assertIn("Glacier", max_answer)
+        self.assertIn("Purple", max_answer)
+        self.assertIn("2 ခု", max_answer)
+
+        min_answer = self.orch._answer_tool_results(tool_results, "အဈေးအသက်သာဆုံး ပစ္စည်းက ဘာလဲ?")
+        self.assertIn("ရောင်းဈေး အသက်သာဆုံး ပစ္စည်း", min_answer)
+        self.assertIn("Tea", min_answer)
+
+        # Cost query must not collapse into selling price extreme
+        self.assertIsNone(self.orch._price_extreme("အရင်းဈေး အကြီးဆုံး ပစ္စည်း"))
+
+    def test_burmese_price_edit_is_authorized_while_unmentioned_field_stays_blocked(self):
+        plan_ok = {"original_query": "Cola ဈေးကို 2500 ပြောင်းပေးပါ", "steps": []}
+        self.assertIsNone(
+            self.orch._plan_step_safety_error(
+                plan_ok, "update_product_price", {"product_id": 7, "price": 2500}, {}
+            )
+        )
+        # Unmentioned barcode change must still be blocked
+        err = self.orch._plan_step_safety_error(
+            plan_ok, "update_product", {"product_id": 7, "price": 2500, "barcode": "999"}, {}
+        )
+        self.assertIsNotNone(err)
+        self.assertIn("barcode", err)
+
+    def test_burmese_category_detection_and_bilingual_prompt_guidance(self):
+        self.assertIn("inventory", self.orch._detect_relevant_categories("Cola လက်ကျန် ဘယ်လောက်ရှိလဲ"))
+        self.assertIn("sales", self.orch._detect_relevant_categories("ဒီနေ့ ရောင်းအား ဘယ်လောက်လဲ"))
+        self.assertIn("supplier", self.orch._detect_relevant_categories("ပေးသွင်းသူ စာရင်းပြပါ"))
+        self.assertIn("debt", self.orch._detect_relevant_categories("အကြွေး စာရင်းပြပါ"))
+        self.assertIn("ကျွန်မ", agent_orchestrator.SYSTEM_PROMPT)
+        self.assertIn("English + Burmese", agent_orchestrator.SYSTEM_PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()
