@@ -296,6 +296,38 @@ class OpenRouterClientResilienceTests(unittest.TestCase):
         self.assertIsNotNone(resp.error)
         self.assertIn("429", resp.error)
         self.assertIn("rate limit", resp.error.lower())
+        self.assertEqual(agent.last_error, resp.error)
+
+    def test_default_gemma4_model_sends_openrouter_free_fallback_chain(self):
+        agent = AIAgent(api_key="test-key")
+        captured = {}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured.update(json)
+            body = api_response(content="Hello!")
+            body["model"] = "google/gemma-4-26b-a4b-it:free"
+            return _FakeBody(body)
+
+        with mock.patch("ai_agent.requests.post", side_effect=fake_post):
+            resp = agent.chat("hi")
+
+        self.assertIsNone(resp.error)
+        self.assertEqual(captured["models"], list(ai_agent.DEFAULT_FREE_FALLBACK_MODELS))
+        self.assertEqual(agent.last_routed_model, "google/gemma-4-26b-a4b-it:free")
+        self.assertIsNone(agent.last_error)
+
+    def test_preflight_surfaces_provider_error_while_failing_closed(self):
+        agent_orchestrator.reset_orchestrator()
+        orch = AgentOrchestrator(None, {})
+        orch.set_request_context({"branch_id": 1, "user_id": 1, "role": "manager"})
+        with mock.patch.object(orch, "_planner_chat", return_value=ChatResponse(
+            content="", error="HTTP Error 429: OpenRouter free-tier rate limit reached."
+        )), mock.patch.object(orch.agent, "chat") as chat:
+            result = orch.process_command("show inventory status", user_id=1)
+        chat.assert_not_called()
+        self.assertEqual(result["tool_results"], [])
+        self.assertIn("429", result["message"])
+        self.assertIn("no tools were run", result["message"])
 
 
 class OpenRouterOrchestratorSmartsTests(unittest.TestCase):

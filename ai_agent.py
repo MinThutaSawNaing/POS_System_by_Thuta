@@ -17,6 +17,15 @@ from ai_tool_guard import guard_tool_call, schema_parameters
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_MODEL = "google/gemma-4-31b-it:free"
+# OpenRouter server-side fallback chain (max 3 models) used only when running
+# the default free Gemma 4 model on OpenRouter. If Google's free 31B endpoint
+# is rate-limited (429) or congested, OpenRouter fails over immediately to the
+# sibling Gemma 4 26B MoE free endpoint, then the OpenRouter Free Models Router.
+DEFAULT_FREE_FALLBACK_MODELS = (
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+    "openrouter/free",
+)
 
 # Reasoning models on OpenRouter (including Gemma 4's <|channel>thought blocks
 # and <think>/<thought> tags) may emit internal chain-of-thought inside content.
@@ -345,6 +354,8 @@ class AIAgent:
         self.tools: List[Dict] = []
         self.tool_functions: Dict[str, Callable] = {}
         self.request_context = {}
+        self.last_routed_model: Optional[str] = None
+        self.last_error: Optional[str] = None
 
     def set_request_context(self, context=None):
         """Set authenticated scope supplied by the server, never the model."""
@@ -484,6 +495,7 @@ class AIAgent:
         max_retries: int = 3,
         allow_plugins: bool = True,
         allow_reasoning: bool = True,
+        allow_fallbacks: bool = True,
     ) -> Tuple[ChatResponse, List[Dict[str, Any]]]:
         """Send a chat completion request with OpenRouter compatibility and retries.
 
@@ -500,6 +512,11 @@ class AIAgent:
         req_payload = dict(payload)
         if not allow_reasoning:
             req_payload.pop("reasoning", None)
+        if (allow_fallbacks
+                and is_openrouter_endpoint(self.base_url)
+                and self.model == DEFAULT_MODEL
+                and "models" not in req_payload):
+            req_payload["models"] = list(DEFAULT_FREE_FALLBACK_MODELS)
 
         # OpenRouter's free Response Healing plugin fixes malformed JSON syntax
         # (trailing commas, unclosed braces, code fences) from fluctuating free models.
@@ -532,8 +549,10 @@ class AIAgent:
                         payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count + 1, max_retries=max_retries,
                         allow_plugins=allow_plugins, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=allow_fallbacks,
                     )
-                return ChatResponse(content="", error=f"API Error: {err_msg}"), []
+                self.last_error = f"API Error: {err_msg}"
+                return ChatResponse(content="", error=self.last_error), []
 
             choices = data.get("choices") if isinstance(data, dict) else None
             if not isinstance(choices, list) or not choices:
@@ -545,8 +564,10 @@ class AIAgent:
                         payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count + 1, max_retries=max_retries,
                         allow_plugins=allow_plugins, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=allow_fallbacks,
                     )
-                return ChatResponse(content="", error="API Error: Empty response from AI provider."), []
+                self.last_error = "API Error: Empty response from AI provider."
+                return ChatResponse(content="", error=self.last_error), []
 
             choice = choices[0] or {}
             message_data = choice.get("message") or {}
@@ -554,6 +575,8 @@ class AIAgent:
             content = strip_thinking_tags(raw_content) if isinstance(raw_content, str) else ""
             finish_reason = choice.get("finish_reason") or ""
             routed_model = data.get("model") or self.model
+            self.last_routed_model = routed_model
+            self.last_error = None
 
             # Debug: log the response structure
             print(f"[AI Agent API] Model: {routed_model} | Finish reason: {finish_reason}")
@@ -634,6 +657,7 @@ class AIAgent:
                         fallback_payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count, max_retries=max_retries,
                         allow_plugins=allow_plugins, allow_reasoning=False,
+                        allow_fallbacks=allow_fallbacks,
                     )
                 if "plugins" in req_payload:
                     print(f"[AI Agent API] Provider rejected plugins (HTTP {status}), retrying without plugins")
@@ -643,6 +667,7 @@ class AIAgent:
                         fallback_payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count, max_retries=max_retries,
                         allow_plugins=False, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=allow_fallbacks,
                     )
                 if "response_format" in req_payload:
                     print(f"[AI Agent API] Provider rejected response_format (HTTP {status}), retrying without response_format")
@@ -652,6 +677,17 @@ class AIAgent:
                         fallback_payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count, max_retries=max_retries,
                         allow_plugins=False, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=allow_fallbacks,
+                    )
+                if "models" in req_payload:
+                    print(f"[AI Agent API] Provider rejected models fallback list (HTTP {status}), retrying with primary model only")
+                    fallback_payload = dict(payload)
+                    fallback_payload.pop("models", None)
+                    return self._request_completion(
+                        fallback_payload, tools_for_recovery=tools_for_recovery,
+                        retry_count=retry_count, max_retries=max_retries,
+                        allow_plugins=allow_plugins, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=False,
                     )
             # Retry transient upstream gateway / rate-limit errors
             if status in _TRANSIENT_HTTP_CODES:
@@ -663,15 +699,18 @@ class AIAgent:
                         payload, tools_for_recovery=tools_for_recovery,
                         retry_count=retry_count + 1, max_retries=max_retries,
                         allow_plugins=allow_plugins, allow_reasoning=allow_reasoning,
+                        allow_fallbacks=allow_fallbacks,
                     )
             cleaned_error = error_text.strip()
             if cleaned_error.lower().startswith(("<!doctype", "<html")):
                 cleaned_error = "AI provider service is temporarily unavailable. Please try again shortly."
             elif status == 429:
                 cleaned_error = "OpenRouter free-tier rate limit reached. Please wait a moment and try again."
-            return ChatResponse(content="", error=f"HTTP Error {status}: {cleaned_error}"), []
+            self.last_error = f"HTTP Error {status}: {cleaned_error}"
+            return ChatResponse(content="", error=self.last_error), []
         except Exception as e:
-            return ChatResponse(content="", error=f"Unexpected error: {str(e)}"), []
+            self.last_error = f"Unexpected error: {str(e)}"
+            return ChatResponse(content="", error=self.last_error), []
 
     def _default_top_p(self) -> float:
         """Gemma 4 is officially tuned for top_p=0.95; other models keep 1."""

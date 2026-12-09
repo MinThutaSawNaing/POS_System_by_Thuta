@@ -1088,7 +1088,16 @@ class AgentOrchestrator:
                                               reasoning_effort='low')
                 if response.error:
                     print(f"[AI Agent] Preflight error (attempt {attempt + 1}): {response.error}")
-                    return fallback
+                    return {
+                        'intent': 'clarify',
+                        'tools': [],
+                        'missing': ['provider_error'],
+                        'error': response.error,
+                        'message': (
+                            f"The AI service returned an error ({response.error}). "
+                            "Please try again shortly; no tools were run."
+                        ),
+                    }
                 if response.tool_calls or response.finish_reason == 'length':
                     print(f"[AI Agent] Preflight unusable (attempt {attempt + 1}): "
                           f"finish_reason={response.finish_reason!r}, tool_calls={len(response.tool_calls)}")
@@ -3772,6 +3781,8 @@ class AgentOrchestrator:
         return {
             "api_key_configured": api_key_configured,
             "model": self.agent.model,
+            "last_routed_model": getattr(self.agent, "last_routed_model", None),
+            "last_error": getattr(self.agent, "last_error", None),
             "tools_registered": tools_registered,
             "conversation_length": len(self.agent.conversation_history),
             "status": "ready" if api_key_configured else "api_key_missing"
