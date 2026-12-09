@@ -495,9 +495,38 @@
         margin-bottom: 4px;
       }
 
+      .receipt-live-preview .preview-branch {
+        font-weight: 700;
+        margin-top: 2px;
+      }
+
+      .receipt-live-preview .preview-meta {
+        font-size: 9.5px;
+        margin-top: 2px;
+      }
+
       .receipt-live-preview .preview-rule {
         margin: 8px 0;
         border-top: 1px dashed #111;
+      }
+
+      .receipt-branch-table-scroll {
+        max-height: 290px;
+        overflow: auto;
+        border: 1px solid var(--surface-border);
+        border-radius: 0.5rem;
+      }
+
+      .receipt-branch-table-scroll thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #fff;
+        box-shadow: inset 0 -1px 0 var(--surface-border);
+      }
+
+      .receipt-branch-row.is-selected > td {
+        background-color: var(--accent-soft);
       }
 
       @media (max-width: 767.98px) {
@@ -5053,13 +5082,110 @@
 
         <!-- Receipt & branding group -->
         <div id="settings-group-receipt" class="settings-group" role="group" aria-label="Receipt and branding" style="display: none">
-        <div class="alert alert-info">Receipt branding for <strong class="settings-active-branch-name">the active branch</strong></div>
+        <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            Receipt management for all branches · Active branch: <strong class="settings-active-branch-name">the active branch</strong>
+          </div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="badge bg-success-subtle text-success border" id="receipt-sync-status-badge">Online · Synced</span>
+            <button type="button" class="btn btn-sm btn-warning d-none" id="sync-receipt-profiles-btn" onclick="syncPendingReceiptProfiles(true)">
+              <i class="bi bi-cloud-upload me-1"></i>Sync pending
+            </button>
+          </div>
+        </div>
+
+        <div class="card settings-card mb-3" id="receipt-branch-directory-card">
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <span class="settings-icon-chip"><i class="bi bi-diagram-3"></i></span>
+              <div class="settings-card-header-title">
+                <h5>Branch Receipt Management <span class="badge bg-secondary-subtle text-dark border ms-1" id="receipt-profiles-count-badge">0 branches</span></h5>
+                <span class="settings-card-subtitle">Set unique locations, phone numbers, headers, footers, logos, and paper widths for every branch — persisted online and offline</span>
+              </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+              <button type="button" class="btn btn-outline-primary btn-sm" id="receipt-bulk-copy-toggle" onclick="toggleReceiptBulkCopyPanel()">
+                <i class="bi bi-files me-1"></i>Copy shared branding
+              </button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" onclick="loadReceiptProfiles({ force: true })">
+                <i class="bi bi-arrow-repeat me-1"></i>Refresh
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="row g-2 mb-3 align-items-center">
+              <div class="col-12 col-md-7">
+                <input type="search" class="form-control form-control-sm" id="receipt-branch-search" placeholder="Search branches by name, code, location, phone, or email..." oninput="renderReceiptProfilesDirectory()" />
+              </div>
+              <div class="col-12 col-md-5">
+                <select class="form-select form-select-sm" id="receipt-branch-filter" onchange="renderReceiptProfilesDirectory()">
+                  <option value="all">All branches</option>
+                  <option value="custom">Custom receipt settings</option>
+                  <option value="defaults">Using branch defaults</option>
+                  <option value="pending">Pending offline sync</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="border rounded bg-light p-3 mb-3 d-none" id="receipt-bulk-copy-panel">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <strong class="small"><i class="bi bi-files me-1"></i>Copy shared receipt settings from <span id="receipt-bulk-source-name">selected branch</span> to other branches</strong>
+                <button type="button" class="btn-close btn-sm" aria-label="Close" onclick="toggleReceiptBulkCopyPanel(false)"></button>
+              </div>
+              <p class="small text-muted mb-2">Shared brand fields are checked by default while each branch's unique address, phone, and email stay untouched unless selected.</p>
+              <div class="d-flex flex-wrap gap-3 small mb-2" id="receipt-bulk-fields">
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="brand_name" checked />Brand name</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="logo" checked />Logo</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="tagline" checked />Tagline</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="footer_message" checked />Footer</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="paper_size" checked />Paper size</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="website" checked />Website</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="tax_id" checked />Tax / Reg ID</label>
+                <label class="form-check-label"><input type="checkbox" class="form-check-input me-1" value="show_branch_name" checked />Show branch name</label>
+                <label class="form-check-label text-warning-emphasis"><input type="checkbox" class="form-check-input me-1" value="address" />Location / Address</label>
+                <label class="form-check-label text-warning-emphasis"><input type="checkbox" class="form-check-input me-1" value="phone" />Phone</label>
+                <label class="form-check-label text-warning-emphasis"><input type="checkbox" class="form-check-input me-1" value="email" />Email</label>
+              </div>
+              <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pt-2 border-top">
+                <div class="small text-muted">Target: <strong>All other active branches</strong></div>
+                <button type="button" class="btn btn-primary btn-sm" id="bulk-apply-receipt-btn" onclick="bulkApplyReceiptProfile()">
+                  <i class="bi bi-check2-all me-1"></i>Apply to all other active branches
+                </button>
+              </div>
+            </div>
+
+            <div class="table-responsive receipt-branch-table-scroll">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Branch</th>
+                    <th>Brand &amp; Location</th>
+                    <th>Phone &amp; Email</th>
+                    <th>Paper</th>
+                    <th>Status</th>
+                    <th class="text-end">Action</th>
+                  </tr>
+                </thead>
+                <tbody id="receipt-profiles-table-body">
+                  <tr><td colspan="6" class="text-center text-muted py-3">Loading branch receipt profiles…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
         <div class="card settings-card">
-          <div class="card-header">
-            <span class="settings-icon-chip"><i class="bi bi-shop-window"></i></span>
-            <div class="settings-card-header-title">
-              <h5>Receipt Customization</h5>
-              <span class="settings-card-subtitle">Logo and contact details printed on every receipt</span>
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <span class="settings-icon-chip"><i class="bi bi-shop-window"></i></span>
+              <div class="settings-card-header-title">
+                <h5>Receipt Customization</h5>
+                <span class="settings-card-subtitle">Logo, location, contact details, and footer printed on receipts for the selected branch</span>
+              </div>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+              <label class="small text-muted mb-0 text-nowrap" for="receipt-editor-branch-select">Editing branch:</label>
+              <select class="form-select form-select-sm" id="receipt-editor-branch-select" style="min-width: 190px;" onchange="selectReceiptEditorBranch(this.value)"></select>
             </div>
           </div>
           <div class="card-body">
@@ -5077,50 +5203,90 @@
                     <button type="button" class="btn btn-outline-danger btn-sm mb-1" id="remove-receipt-logo-btn" onclick="removeReceiptLogo()">
                       <i class="bi bi-trash me-1"></i>Remove
                     </button>
-                    <div class="form-text">PNG, JPG, or WebP up to 512 KB. A high-contrast monochrome logo prints best.</div>
+                    <div class="form-text">PNG, JPG, or WebP up to 512 KB. Cached locally so offline receipts print your logo too.</div>
                   </div>
                 </div>
 
-                <div class="mb-3">
-                  <label class="form-label" for="receipt-brand-name">Brand name *</label>
-                  <input type="text" class="form-control" id="receipt-brand-name" maxlength="100" required />
+                <div class="row g-3 mb-3">
+                  <div class="col-md-7">
+                    <label class="form-label" for="receipt-brand-name">Brand name *</label>
+                    <input type="text" class="form-control" id="receipt-brand-name" maxlength="100" required />
+                  </div>
+                  <div class="col-md-5">
+                    <label class="form-label" for="receipt-profile-paper-size">Receipt paper width</label>
+                    <select class="form-select" id="receipt-profile-paper-size">
+                      <option value="THERMAL_80MM">80 mm thermal</option>
+                      <option value="THERMAL_58MM">55/58 mm thermal</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="row g-3 mb-3 align-items-end">
+                  <div class="col-md-8">
+                    <label class="form-label" for="receipt-tagline">Tagline / Header note</label>
+                    <input type="text" class="form-control" id="receipt-tagline" maxlength="160" placeholder="e.g., Open Daily 9:00 AM – 9:00 PM" />
+                  </div>
+                  <div class="col-md-4">
+                    <div class="form-check mb-2">
+                      <input type="checkbox" class="form-check-input" id="receipt-show-branch-name" checked />
+                      <label class="form-check-label small" for="receipt-show-branch-name">Show branch name</label>
+                    </div>
+                  </div>
                 </div>
                 <div class="row g-3 mb-3">
                   <div class="col-md-6">
                     <label class="form-label" for="receipt-email">Email</label>
                     <input type="email" class="form-control" id="receipt-email" maxlength="100" />
-                    <div class="form-text">Leave blank to use the active branch email.</div>
+                    <div class="form-text">Leave blank to use this branch's default email.</div>
                   </div>
                   <div class="col-md-6">
                     <label class="form-label" for="receipt-phone">Phone</label>
                     <input type="text" class="form-control" id="receipt-phone" maxlength="30" />
-                    <div class="form-text">Leave blank to use the active branch phone.</div>
+                    <div class="form-text">Leave blank to use this branch's default phone.</div>
                   </div>
                 </div>
                 <div class="mb-3">
-                  <label class="form-label" for="receipt-address">Address</label>
-                  <textarea class="form-control" id="receipt-address" rows="2" maxlength="300"></textarea>
-                  <div class="form-text">Leave blank to use the active branch address.</div>
+                  <label class="form-label" for="receipt-address">Location / Address</label>
+                  <textarea class="form-control" id="receipt-address" rows="2" maxlength="300" placeholder="Street, township, city, floor or landmark"></textarea>
+                  <div class="form-text">Leave blank to use this branch's default address.</div>
+                </div>
+                <div class="row g-3 mb-3">
+                  <div class="col-md-6">
+                    <label class="form-label" for="receipt-website">Website / Social</label>
+                    <input type="text" class="form-control" id="receipt-website" maxlength="120" placeholder="e.g., www.myshop.com · @myshop" />
+                  </div>
+                  <div class="col-md-6">
+                    <label class="form-label" for="receipt-tax-id">Tax / Business Reg. ID</label>
+                    <input type="text" class="form-control" id="receipt-tax-id" maxlength="60" placeholder="e.g., TIN-123456789" />
+                  </div>
                 </div>
                 <div class="mb-3">
                   <label class="form-label" for="receipt-footer-message">Footer message</label>
                   <textarea class="form-control" id="receipt-footer-message" rows="2" maxlength="200"></textarea>
                 </div>
-                <button type="button" class="btn btn-primary" id="save-receipt-customization-btn" onclick="saveReceiptCustomization()">
-                  <i class="bi bi-save me-1"></i>Save customization
-                </button>
+                <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-primary" id="save-receipt-customization-btn" onclick="saveReceiptCustomization()">
+                    <i class="bi bi-save me-1"></i>Save customization
+                  </button>
+                  <button type="button" class="btn btn-outline-secondary" id="test-print-receipt-btn" onclick="printReceiptCustomizationSample()">
+                    <i class="bi bi-printer me-1"></i>Test print preview
+                  </button>
+                </div>
                 <div class="alert alert-light border mt-3 mb-0 py-2" id="receipt-customization-access-note" style="display: none;">
                   Manager access is required to change receipt customization.
                 </div>
               </div>
 
               <aside class="receipt-preview-column" aria-label="Live receipt header preview">
-                <div class="small text-muted fw-semibold mb-2 text-center">55/58 mm preview</div>
+                <div class="small text-muted fw-semibold mb-2 text-center" id="receipt-preview-paper-label">80 mm preview</div>
                 <div class="receipt-live-preview">
                   <img id="receipt-preview-logo" alt="Receipt logo preview" style="display: none;" />
                   <div class="preview-brand" id="receipt-preview-brand">Parrot POS</div>
-                  <div id="receipt-preview-address"></div>
-                  <div id="receipt-preview-contact"></div>
+                  <div class="preview-meta" id="receipt-preview-tagline"></div>
+                  <div class="preview-branch" id="receipt-preview-branch"></div>
+                  <div class="preview-meta" id="receipt-preview-address"></div>
+                  <div class="preview-meta" id="receipt-preview-contact"></div>
+                  <div class="preview-meta" id="receipt-preview-website"></div>
+                  <div class="preview-meta" id="receipt-preview-tax-id"></div>
                   <div class="preview-rule"></div>
                   <div>Receipt · DATE · TOTAL</div>
                   <div class="preview-rule"></div>
@@ -8844,9 +9010,14 @@
           brand_name: "Parrot POS",
           logo_filename: "",
           logo_url: null,
+          logo_data_url: null,
           email: "",
           phone: "",
           address: "",
+          tagline: "",
+          tax_id: "",
+          website: "",
+          show_branch_name: true,
           footer_message: "Thank you for your purchase.\nPlease keep your receipt.",
           effective_email: "",
           effective_phone: "",
@@ -9139,12 +9310,17 @@
         const labelPrintingSaveButton = document.getElementById("save-label-printing-btn");
         if (labelPrintingSaveButton) labelPrintingSaveButton.disabled = !hasManagerAccess();
 
-        const customization = APP_SETTINGS.receiptCustomization;
+        const editorProfile = typeof getReceiptEditorProfile === "function" ? getReceiptEditorProfile() : null;
+        const customization = editorProfile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        const editorPaperSize = editorProfile?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
         const fieldMap = {
           "receipt-brand-name": customization.brand_name,
           "receipt-email": customization.email,
           "receipt-phone": customization.phone,
           "receipt-address": customization.address,
+          "receipt-tagline": customization.tagline,
+          "receipt-tax-id": customization.tax_id,
+          "receipt-website": customization.website,
           "receipt-footer-message": customization.footer_message,
         };
         Object.entries(fieldMap).forEach(([id, value]) => {
@@ -9152,18 +9328,38 @@
           if (field && document.activeElement !== field) field.value = value || "";
           if (field) field.disabled = !hasManagerAccess();
         });
+        const showBranchNameField = document.getElementById("receipt-show-branch-name");
+        if (showBranchNameField) {
+          if (document.activeElement !== showBranchNameField) {
+            showBranchNameField.checked = customization.show_branch_name !== false;
+          }
+          showBranchNameField.disabled = !hasManagerAccess();
+        }
+        const profilePaperField = document.getElementById("receipt-profile-paper-size");
+        if (profilePaperField) {
+          if (document.activeElement !== profilePaperField) {
+            profilePaperField.value = editorPaperSize === "THERMAL_58MM" ? "THERMAL_58MM" : "THERMAL_80MM";
+          }
+          profilePaperField.disabled = !hasManagerAccess();
+        }
+        const editorBranchSelect = document.getElementById("receipt-editor-branch-select");
+        if (editorBranchSelect) editorBranchSelect.disabled = !hasManagerAccess();
+        const bulkCopyToggle = document.getElementById("receipt-bulk-copy-toggle");
+        if (bulkCopyToggle) bulkCopyToggle.disabled = !hasManagerAccess();
         const customizationSaveButton = document.getElementById("save-receipt-customization-btn");
         const logoInput = document.getElementById("receipt-logo-file");
         const removeLogoButton = document.getElementById("remove-receipt-logo-btn");
         if (customizationSaveButton) customizationSaveButton.disabled = !hasManagerAccess();
         if (logoInput) logoInput.disabled = !hasManagerAccess();
-        if (removeLogoButton) removeLogoButton.disabled = !hasManagerAccess() || !customization.logo_url;
+        const hasLogoForEditor = Boolean(customization.logo_url || customization.logo_data_url || pendingReceiptLogoObjectUrl);
+        if (removeLogoButton) removeLogoButton.disabled = !hasManagerAccess() || !hasLogoForEditor;
         const customizationAccessNote = document.getElementById("receipt-customization-access-note");
         if (customizationAccessNote) customizationAccessNote.style.display = hasManagerAccess() ? "none" : "block";
         updateMMQRControls();
         const mmqrAccessNote = document.getElementById("mmqr-access-note");
         if (mmqrAccessNote) mmqrAccessNote.style.display = hasManagerAccess() ? "none" : "block";
         renderMMQRPreview();
+        if (typeof renderReceiptProfilesDirectory === "function") renderReceiptProfilesDirectory();
         renderReceiptCustomizationPreview();
         applyPoTemplateUI();
 
@@ -9195,11 +9391,24 @@
               ...APP_SETTINGS.receiptCustomization,
               ...(data.receipt_customization || {}),
             };
+            if (typeof applyPendingReceiptOverlayToActiveSettings === "function") {
+              applyPendingReceiptOverlayToActiveSettings(data.branch_id);
+            }
             if (typeof setPoTemplateFromSettings === "function") {
               setPoTemplateFromSettings(data.po_template);
             }
             applySettingsUI();
-            offlineCacheSet(settingsCacheKey(data.branch_id), data);
+            offlineCacheSet(settingsCacheKey(data.branch_id), {
+              ...data,
+              receipt_paper_size: APP_SETTINGS.receiptPaperSize,
+              receipt_customization: APP_SETTINGS.receiptCustomization,
+            });
+            if (typeof cacheReceiptLogoDataUrl === "function" && APP_SETTINGS.receiptCustomization.logo_filename && APP_SETTINGS.receiptCustomization.logo_url) {
+              cacheReceiptLogoDataUrl(APP_SETTINGS.receiptCustomization.logo_filename, APP_SETTINGS.receiptCustomization.logo_url);
+            }
+            if (typeof loadReceiptProfiles === "function") {
+              loadReceiptProfiles();
+            }
             if (currentSection === "pos" && typeof checkOfflineProductCatalog === "function") checkOfflineProductCatalog();
             if (hasCapability("admin")) {
               loadAISettings();
@@ -9232,6 +9441,12 @@
                 setPoTemplateFromSettings(data.po_template);
               }
               showToast("Offline — using cached settings", "warning");
+            }
+            if (typeof hydrateReceiptProfilesFromOfflineCache === "function") {
+              hydrateReceiptProfilesFromOfflineCache();
+            }
+            if (typeof applyPendingReceiptOverlayToActiveSettings === "function" && currentBranch?.id) {
+              applyPendingReceiptOverlayToActiveSettings(currentBranch.id);
             }
             applySettingsUI();
           });
@@ -9393,33 +9608,617 @@
         showToast("MMQR removal staged — click Save MMQR to apply it", "warning");
       }
 
+      // ===== Multi-branch Receipt Management (Online & Offline Persistent) =====
+      let receiptProfilesList = [];
+      let receiptProfilesById = {};
+      let receiptEditorBranchId = null;
+      let isSyncingReceiptProfiles = false;
+
+      function getPendingReceiptProfileMap() {
+        const cached = offlineCacheGet(RECEIPT_PROFILES_PENDING_KEY)?.data;
+        return cached && typeof cached === "object" && !Array.isArray(cached) ? { ...cached } : {};
+      }
+
+      function savePendingReceiptProfileMap(map) {
+        offlineCacheSet(RECEIPT_PROFILES_PENDING_KEY, map || {});
+      }
+
+      function getCachedReceiptLogoDataMap() {
+        const cached = offlineCacheGet(RECEIPT_LOGO_DATA_CACHE_KEY)?.data;
+        return cached && typeof cached === "object" && !Array.isArray(cached) ? { ...cached } : {};
+      }
+
+      function getCachedReceiptLogoDataUrl(filename) {
+        if (!filename) return null;
+        return getCachedReceiptLogoDataMap()[filename] || null;
+      }
+
+      function saveCachedReceiptLogoDataUrl(filename, dataUrl) {
+        if (!filename || !dataUrl || String(dataUrl).length > 750000) return;
+        const map = getCachedReceiptLogoDataMap();
+        map[filename] = dataUrl;
+        // Keep cache bounded so localStorage never fills up across many logos.
+        const keys = Object.keys(map);
+        if (keys.length > 25) {
+          keys.slice(0, keys.length - 25).forEach((oldKey) => { delete map[oldKey]; });
+        }
+        offlineCacheSet(RECEIPT_LOGO_DATA_CACHE_KEY, map);
+      }
+
+      async function cacheReceiptLogoDataUrl(filename, logoUrl) {
+        if (!filename || !logoUrl || isBrowserOffline()) return null;
+        const existing = getCachedReceiptLogoDataUrl(filename);
+        if (existing) {
+          if (APP_SETTINGS.receiptCustomization.logo_filename === filename) {
+            APP_SETTINGS.receiptCustomization.logo_data_url = existing;
+          }
+          return existing;
+        }
+        try {
+          const response = await fetch(logoUrl, { cache: "no-store" });
+          if (!response.ok) return null;
+          const blob = await response.blob();
+          if (blob.size > 550 * 1024) return null;
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+            reader.onerror = () => reject(reader.error || new Error("Read failed"));
+            reader.readAsDataURL(blob);
+          });
+          if (dataUrl) {
+            saveCachedReceiptLogoDataUrl(filename, dataUrl);
+            if (APP_SETTINGS.receiptCustomization.logo_filename === filename) {
+              APP_SETTINGS.receiptCustomization.logo_data_url = dataUrl;
+            }
+          }
+          return dataUrl;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function fileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+          reader.onerror = () => reject(reader.error || new Error("Unable to read file"));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function dataUrlToBlob(dataUrl) {
+        const parts = String(dataUrl || "").split(",");
+        if (parts.length !== 2) throw new Error("Invalid logo data");
+        const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+        const mime = mimeMatch ? mimeMatch[1] : "image/png";
+        const binary = atob(parts[1]);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new Blob([bytes], { type: mime });
+      }
+
+      function buildEffectiveReceiptCustomization(raw, branchDefaults = {}) {
+        const rc = raw || {};
+        const email = String(rc.email || "").trim();
+        const phone = String(rc.phone || "").trim();
+        const address = String(rc.address || "").trim();
+        const logoFilename = String(rc.logo_filename || "").trim();
+        const logoDataUrl = rc.logo_data_url || getCachedReceiptLogoDataUrl(logoFilename) || null;
+        return {
+          brand_name: String(rc.brand_name || APP_SETTINGS.posName || "Parrot POS").trim() || "Parrot POS",
+          logo_filename: logoFilename,
+          logo_url: rc.logo_url || null,
+          logo_data_url: logoDataUrl,
+          email,
+          phone,
+          address,
+          tagline: String(rc.tagline || "").trim(),
+          tax_id: String(rc.tax_id || "").trim(),
+          website: String(rc.website || "").trim(),
+          show_branch_name: rc.show_branch_name !== false,
+          footer_message: rc.footer_message !== undefined && rc.footer_message !== null
+            ? String(rc.footer_message).trim()
+            : "Thank you for your purchase.\nPlease keep your receipt.",
+          effective_email: email || String(branchDefaults.email || rc.effective_email || "").trim(),
+          effective_phone: phone || String(branchDefaults.phone || rc.effective_phone || "").trim(),
+          effective_address: address || String(branchDefaults.address || rc.effective_address || "").trim(),
+        };
+      }
+
+      function mergePendingEntryIntoProfile(profile, pendingEntry) {
+        if (!profile || !pendingEntry) return profile;
+        const merged = {
+          ...profile,
+          branch_defaults: { ...(profile.branch_defaults || {}) },
+          paper_size: pendingEntry.paper_size || profile.paper_size || "THERMAL_80MM",
+          has_custom_override: true,
+          updated_at: pendingEntry.updated_at || profile.updated_at,
+          pending_sync: true,
+        };
+        const baseCustomization = {
+          ...(profile.receipt_customization || {}),
+          ...(pendingEntry.receipt_customization || {}),
+        };
+        if (pendingEntry.pending_logo_action === "delete") {
+          baseCustomization.logo_filename = "";
+          baseCustomization.logo_url = null;
+          baseCustomization.logo_data_url = null;
+        } else if (pendingEntry.pending_logo_action === "upload" && pendingEntry.pending_logo_data_url) {
+          baseCustomization.logo_data_url = pendingEntry.pending_logo_data_url;
+          baseCustomization.logo_url = pendingEntry.pending_logo_data_url;
+        }
+        merged.receipt_customization = buildEffectiveReceiptCustomization(baseCustomization, merged.branch_defaults);
+        return merged;
+      }
+
+      function persistReceiptProfilesOfflineCache() {
+        offlineCacheSet(RECEIPT_PROFILES_CACHE_KEY, receiptProfilesList);
+      }
+
+      function syncBranchProfileIntoSettingsCache(profile) {
+        if (!profile?.branch_id) return;
+        const key = settingsCacheKey(profile.branch_id);
+        const existing = offlineCacheGet(key)?.data || {};
+        offlineCacheSet(key, {
+          ...existing,
+          branch_id: profile.branch_id,
+          receipt_paper_size: profile.paper_size || existing.receipt_paper_size || "THERMAL_80MM",
+          receipt_customization: profile.receipt_customization,
+        });
+        if (currentBranch?.id && String(profile.branch_id) === String(currentBranch.id)) {
+          APP_SETTINGS.receiptPaperSize = profile.paper_size || APP_SETTINGS.receiptPaperSize;
+          APP_SETTINGS.receiptCustomization = {
+            ...APP_SETTINGS.receiptCustomization,
+            ...profile.receipt_customization,
+          };
+        }
+      }
+
+      function applyPendingReceiptOverlayToActiveSettings(branchId) {
+        if (branchId == null) return;
+        const pendingMap = getPendingReceiptProfileMap();
+        const pendingEntry = pendingMap[String(branchId)];
+        if (!pendingEntry) return;
+        const branchDefaults = {
+          address: currentBranch?.address || "",
+          phone: currentBranch?.phone || "",
+          email: currentBranch?.email || "",
+        };
+        const merged = mergePendingEntryIntoProfile({
+          branch_id: Number(branchId),
+          branch_name: currentBranch?.name || "",
+          branch_code: currentBranch?.code || "",
+          branch_defaults: branchDefaults,
+          paper_size: APP_SETTINGS.receiptPaperSize,
+          receipt_customization: APP_SETTINGS.receiptCustomization,
+        }, pendingEntry);
+        APP_SETTINGS.receiptPaperSize = merged.paper_size;
+        APP_SETTINGS.receiptCustomization = {
+          ...APP_SETTINGS.receiptCustomization,
+          ...merged.receipt_customization,
+        };
+      }
+
+      function hydrateReceiptProfilesFromOfflineCache() {
+        const pendingMap = getPendingReceiptProfileMap();
+        const cachedProfiles = offlineCacheGet(RECEIPT_PROFILES_CACHE_KEY)?.data;
+        let list = Array.isArray(cachedProfiles) ? cachedProfiles.map((p) => ({ ...p })) : [];
+        if (!list.length) {
+          const cachedBranches = offlineCacheGet(BRANCHES_CACHE_KEY)?.data;
+          const branchSources = Array.isArray(cachedBranches) && cachedBranches.length
+            ? cachedBranches
+            : (currentBranch ? [currentBranch] : []);
+          list = branchSources.map((b) => {
+            const bSettings = offlineCacheGet(settingsCacheKey(b.id))?.data || {};
+            const defaults = { address: b.address || "", phone: b.phone || "", email: b.email || "" };
+            return {
+              branch_id: b.id,
+              branch_name: b.name,
+              branch_code: b.code,
+              is_active: b.is_active !== false,
+              is_default: Boolean(b.is_default),
+              branch_defaults: defaults,
+              paper_size: bSettings.receipt_paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM",
+              receipt_customization: buildEffectiveReceiptCustomization(
+                bSettings.receipt_customization || (String(b.id) === String(currentBranch?.id) ? APP_SETTINGS.receiptCustomization : {}),
+                defaults
+              ),
+              has_custom_override: Boolean(bSettings.receipt_customization),
+              updated_at: null,
+            };
+          });
+        }
+        receiptProfilesList = list.map((profile) => {
+          const normalized = {
+            ...profile,
+            receipt_customization: buildEffectiveReceiptCustomization(profile.receipt_customization, profile.branch_defaults),
+            pending_sync: Boolean(pendingMap[String(profile.branch_id)]),
+          };
+          return pendingMap[String(profile.branch_id)]
+            ? mergePendingEntryIntoProfile(normalized, pendingMap[String(profile.branch_id)])
+            : normalized;
+        });
+        receiptProfilesById = {};
+        receiptProfilesList.forEach((p) => { receiptProfilesById[String(p.branch_id)] = p; });
+        if (!receiptEditorBranchId || !receiptProfilesById[String(receiptEditorBranchId)]) {
+          receiptEditorBranchId = currentBranch?.id || receiptProfilesList[0]?.branch_id || null;
+        }
+        updateReceiptSyncStatusUI();
+        renderReceiptProfilesDirectory();
+      }
+
+      function getReceiptEditorBranchId() {
+        return receiptEditorBranchId || currentBranch?.id || receiptProfilesList[0]?.branch_id || null;
+      }
+
+      function getReceiptEditorProfile() {
+        const bid = getReceiptEditorBranchId();
+        if (bid != null && receiptProfilesById[String(bid)]) {
+          return receiptProfilesById[String(bid)];
+        }
+        if (currentBranch?.id && (bid == null || String(bid) === String(currentBranch.id))) {
+          return {
+            branch_id: currentBranch.id,
+            branch_name: currentBranch.name || "Active Branch",
+            branch_code: currentBranch.code || "",
+            is_active: true,
+            is_default: Boolean(currentBranch.is_default),
+            branch_defaults: {
+              address: currentBranch.address || "",
+              phone: currentBranch.phone || "",
+              email: currentBranch.email || "",
+            },
+            paper_size: APP_SETTINGS.receiptPaperSize || "THERMAL_80MM",
+            receipt_customization: buildEffectiveReceiptCustomization(APP_SETTINGS.receiptCustomization, currentBranch),
+            has_custom_override: false,
+            pending_sync: Boolean(getPendingReceiptProfileMap()[String(currentBranch.id)]),
+          };
+        }
+        return null;
+      }
+
+      function resolveEffectiveBranchReceiptConfig(branchId = currentBranch?.id) {
+        const bid = branchId != null ? String(branchId) : null;
+        const pendingMap = getPendingReceiptProfileMap();
+        let profile = bid ? receiptProfilesById[bid] : null;
+        if (!profile && bid) {
+          const cachedList = offlineCacheGet(RECEIPT_PROFILES_CACHE_KEY)?.data;
+          if (Array.isArray(cachedList)) {
+            profile = cachedList.find((item) => String(item.branch_id) === bid) || null;
+          }
+        }
+        if (profile && bid && pendingMap[bid]) {
+          profile = mergePendingEntryIntoProfile(profile, pendingMap[bid]);
+        }
+        if (profile) {
+          const rc = buildEffectiveReceiptCustomization(profile.receipt_customization, profile.branch_defaults);
+          return {
+            branch_id: profile.branch_id,
+            branch_name: profile.branch_name || currentBranch?.name || "",
+            paper_size: profile.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM",
+            receipt_customization: rc,
+          };
+        }
+        const branchSettings = bid ? offlineCacheGet(settingsCacheKey(bid))?.data : null;
+        const branchDefaults = (currentBranch && String(currentBranch.id) === bid)
+          ? { address: currentBranch.address || "", phone: currentBranch.phone || "", email: currentBranch.email || "" }
+          : {};
+        const rc = buildEffectiveReceiptCustomization(
+          (currentBranch && String(currentBranch.id) === bid ? APP_SETTINGS.receiptCustomization : null) || branchSettings?.receipt_customization || {},
+          branchDefaults
+        );
+        return {
+          branch_id: branchId,
+          branch_name: (currentBranch && String(currentBranch.id) === bid ? currentBranch.name : "") || "",
+          paper_size: (currentBranch && String(currentBranch.id) === bid ? APP_SETTINGS.receiptPaperSize : branchSettings?.receipt_paper_size) || "THERMAL_80MM",
+          receipt_customization: rc,
+        };
+      }
+
+      function updateReceiptSyncStatusUI() {
+        const pendingCount = Object.keys(getPendingReceiptProfileMap()).length;
+        const badge = document.getElementById("receipt-sync-status-badge");
+        const syncBtn = document.getElementById("sync-receipt-profiles-btn");
+        const offline = isBrowserOffline() || (typeof checkoutServerUnavailable !== "undefined" && checkoutServerUnavailable);
+        if (badge) {
+          if (pendingCount > 0) {
+            badge.className = "badge bg-warning-subtle text-dark border border-warning";
+            badge.textContent = `${pendingCount} branch update${pendingCount === 1 ? "" : "s"} pending sync`;
+          } else if (offline) {
+            badge.className = "badge bg-secondary-subtle text-dark border";
+            badge.textContent = "Offline · Cached locally";
+          } else {
+            badge.className = "badge bg-success-subtle text-success border";
+            badge.textContent = "Online · Synced";
+          }
+        }
+        if (syncBtn) {
+          syncBtn.classList.toggle("d-none", pendingCount === 0 || !hasManagerAccess());
+          syncBtn.disabled = isSyncingReceiptProfiles || offline;
+        }
+      }
+
+      async function loadReceiptProfiles({ force = false } = {}) {
+        if (!force && receiptProfilesList.length && isBrowserOffline()) {
+          hydrateReceiptProfilesFromOfflineCache();
+          return receiptProfilesList;
+        }
+        try {
+          const response = await fetch("/api/settings/receipt-profiles", { cache: "no-store" });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = await response.json();
+          if (!data.success || !Array.isArray(data.profiles)) throw new Error("Invalid receipt profiles response");
+          const pendingMap = getPendingReceiptProfileMap();
+          receiptProfilesList = data.profiles.map((profile) => {
+            const normalized = {
+              ...profile,
+              receipt_customization: buildEffectiveReceiptCustomization(profile.receipt_customization, profile.branch_defaults),
+              pending_sync: Boolean(pendingMap[String(profile.branch_id)]),
+            };
+            return pendingMap[String(profile.branch_id)]
+              ? mergePendingEntryIntoProfile(normalized, pendingMap[String(profile.branch_id)])
+              : normalized;
+          });
+          receiptProfilesById = {};
+          receiptProfilesList.forEach((p) => {
+            receiptProfilesById[String(p.branch_id)] = p;
+            syncBranchProfileIntoSettingsCache(p);
+          });
+          if (!receiptEditorBranchId || !receiptProfilesById[String(receiptEditorBranchId)]) {
+            receiptEditorBranchId = data.active_branch_id || currentBranch?.id || receiptProfilesList[0]?.branch_id || null;
+          }
+          persistReceiptProfilesOfflineCache();
+          updateReceiptSyncStatusUI();
+          populateReceiptEditorFromProfile(getReceiptEditorProfile(), { preserveFocused: true });
+          renderReceiptProfilesDirectory();
+          // Cache logos for offline printing (deduplicated by filename).
+          const seenLogos = new Set();
+          receiptProfilesList.forEach((p) => {
+            const fn = p.receipt_customization?.logo_filename;
+            const url = p.receipt_customization?.logo_url;
+            if (fn && url && !seenLogos.has(fn)) {
+              seenLogos.add(fn);
+              cacheReceiptLogoDataUrl(fn, url);
+            }
+          });
+          if (Object.keys(pendingMap).length > 0 && hasManagerAccess()) {
+            syncPendingReceiptProfiles(false);
+          }
+          return receiptProfilesList;
+        } catch (error) {
+          hydrateReceiptProfilesFromOfflineCache();
+          return receiptProfilesList;
+        }
+      }
+
+      function populateReceiptEditorFromProfile(profile, { preserveFocused = false } = {}) {
+        if (!profile) return;
+        const rc = buildEffectiveReceiptCustomization(profile.receipt_customization, profile.branch_defaults);
+        const fieldMap = {
+          "receipt-brand-name": rc.brand_name,
+          "receipt-email": rc.email,
+          "receipt-phone": rc.phone,
+          "receipt-address": rc.address,
+          "receipt-tagline": rc.tagline,
+          "receipt-tax-id": rc.tax_id,
+          "receipt-website": rc.website,
+          "receipt-footer-message": rc.footer_message,
+        };
+        Object.entries(fieldMap).forEach(([id, value]) => {
+          const field = document.getElementById(id);
+          if (field && (!preserveFocused || document.activeElement !== field)) {
+            field.value = value || "";
+          }
+        });
+        const showBranchField = document.getElementById("receipt-show-branch-name");
+        if (showBranchField && (!preserveFocused || document.activeElement !== showBranchField)) {
+          showBranchField.checked = rc.show_branch_name !== false;
+        }
+        const paperField = document.getElementById("receipt-profile-paper-size");
+        if (paperField && (!preserveFocused || document.activeElement !== paperField)) {
+          paperField.value = profile.paper_size === "THERMAL_58MM" ? "THERMAL_58MM" : "THERMAL_80MM";
+        }
+        const selectEl = document.getElementById("receipt-editor-branch-select");
+        if (selectEl && String(selectEl.value) !== String(profile.branch_id)) {
+          selectEl.value = String(profile.branch_id);
+        }
+        const bulkSourceEl = document.getElementById("receipt-bulk-source-name");
+        if (bulkSourceEl) {
+          bulkSourceEl.textContent = `${profile.branch_name} (${profile.branch_code})`;
+        }
+        const removeLogoButton = document.getElementById("remove-receipt-logo-btn");
+        if (removeLogoButton) {
+          removeLogoButton.disabled = !hasManagerAccess() || !(rc.logo_url || rc.logo_data_url || pendingReceiptLogoObjectUrl);
+        }
+        renderReceiptCustomizationPreview();
+      }
+
+      function selectReceiptEditorBranch(branchId) {
+        if (!branchId || !receiptProfilesById[String(branchId)]) return;
+        receiptEditorBranchId = Number(branchId);
+        pendingReceiptLogoFile = null;
+        if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
+        pendingReceiptLogoObjectUrl = null;
+        const logoInput = document.getElementById("receipt-logo-file");
+        if (logoInput) logoInput.value = "";
+        populateReceiptEditorFromProfile(receiptProfilesById[String(branchId)], { preserveFocused: false });
+        renderReceiptProfilesDirectory();
+      }
+
+      function toggleReceiptBulkCopyPanel(forceState) {
+        const panel = document.getElementById("receipt-bulk-copy-panel");
+        if (!panel) return;
+        const show = typeof forceState === "boolean" ? forceState : panel.classList.contains("d-none");
+        panel.classList.toggle("d-none", !show);
+        const profile = getReceiptEditorProfile();
+        const bulkSourceEl = document.getElementById("receipt-bulk-source-name");
+        if (bulkSourceEl && profile) {
+          bulkSourceEl.textContent = `${profile.branch_name} (${profile.branch_code})`;
+        }
+      }
+
+      function renderReceiptProfilesDirectory() {
+        const tbody = document.getElementById("receipt-profiles-table-body");
+        const countBadge = document.getElementById("receipt-profiles-count-badge");
+        const selectEl = document.getElementById("receipt-editor-branch-select");
+        const selectedId = String(getReceiptEditorBranchId() || "");
+        const pendingMap = getPendingReceiptProfileMap();
+
+        if (countBadge) {
+          const n = receiptProfilesList.length;
+          countBadge.textContent = `${n} branch${n === 1 ? "" : "es"}`;
+        }
+        if (selectEl && receiptProfilesList.length) {
+          selectEl.innerHTML = receiptProfilesList.map((p) => {
+            const isActive = currentBranch?.id && String(p.branch_id) === String(currentBranch.id);
+            const label = `${p.branch_name} (${p.branch_code})${isActive ? " · Active" : ""}`;
+            return `<option value="${Number(p.branch_id)}" ${String(p.branch_id) === selectedId ? "selected" : ""}>${escapeHtml(label)}</option>`;
+          }).join("");
+        }
+        updateReceiptSyncStatusUI();
+        if (!tbody) return;
+
+        if (!receiptProfilesList.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No branches loaded yet.</td></tr>';
+          return;
+        }
+
+        const query = (document.getElementById("receipt-branch-search")?.value || "").trim().toLowerCase();
+        const filter = (document.getElementById("receipt-branch-filter")?.value || "all").trim().toLowerCase();
+
+        const filtered = receiptProfilesList.filter((p) => {
+          const rc = p.receipt_customization || {};
+          const isPending = Boolean(pendingMap[String(p.branch_id)] || p.pending_sync);
+          if (filter === "custom" && !p.has_custom_override) return false;
+          if (filter === "defaults" && p.has_custom_override) return false;
+          if (filter === "pending" && !isPending) return false;
+          if (!query) return true;
+          const haystack = [
+            p.branch_name, p.branch_code, rc.brand_name,
+            rc.effective_address, rc.effective_phone, rc.effective_email,
+            rc.tagline, rc.tax_id, rc.website,
+          ].filter(Boolean).join(" ").toLowerCase();
+          return haystack.includes(query);
+        });
+
+        if (!filtered.length) {
+          tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">No branches match your search or filter.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = filtered.map((p) => {
+          const rc = p.receipt_customization || {};
+          const isSelected = String(p.branch_id) === selectedId;
+          const isActive = currentBranch?.id && String(p.branch_id) === String(currentBranch.id);
+          const isPending = Boolean(pendingMap[String(p.branch_id)] || p.pending_sync);
+          const addressText = rc.effective_address || "—";
+          const contactParts = [rc.effective_phone, rc.effective_email].filter(Boolean);
+          const paperLabel = p.paper_size === "THERMAL_58MM" ? "58 mm" : "80 mm";
+          const statusBadge = isPending
+            ? '<span class="badge bg-warning-subtle text-dark border border-warning">Pending sync</span>'
+            : (p.has_custom_override
+                ? '<span class="badge bg-success-subtle text-success border">Custom</span>'
+                : '<span class="badge bg-light text-secondary border">Defaults</span>');
+          return `<tr class="receipt-branch-row${isSelected ? " is-selected" : ""}">
+            <td>
+              <div class="fw-semibold">${escapeHtml(p.branch_name)} ${isActive ? '<span class="badge bg-primary-subtle text-primary border ms-1">Active</span>' : ""}</div>
+              <small class="text-muted">${escapeHtml(p.branch_code)}${p.is_active === false ? " · Inactive" : ""}</small>
+            </td>
+            <td>
+              <div class="small fw-semibold">${escapeHtml(rc.brand_name || "Parrot POS")}</div>
+              <div class="small text-muted text-truncate" style="max-width: 240px;" title="${escapeHtml(addressText)}">${escapeHtml(addressText)}</div>
+            </td>
+            <td class="small">
+              ${contactParts.length ? escapeHtml(contactParts.join(" · ")) : '<span class="text-muted">—</span>'}
+            </td>
+            <td class="small text-nowrap">${escapeHtml(paperLabel)}</td>
+            <td>${statusBadge}</td>
+            <td class="text-end text-nowrap">
+              <button type="button" class="btn btn-sm ${isSelected ? "btn-primary" : "btn-outline-primary"}" onclick="selectReceiptEditorBranch(${Number(p.branch_id)})">
+                ${isSelected ? "Editing" : "Edit"}
+              </button>
+            </td>
+          </tr>`;
+        }).join("");
+      }
+
       function getReceiptCustomizationFormValues() {
         return {
           brand_name: document.getElementById("receipt-brand-name")?.value.trim() || "",
           email: document.getElementById("receipt-email")?.value.trim() || "",
           phone: document.getElementById("receipt-phone")?.value.trim() || "",
           address: document.getElementById("receipt-address")?.value.trim() || "",
+          tagline: document.getElementById("receipt-tagline")?.value.trim() || "",
+          tax_id: document.getElementById("receipt-tax-id")?.value.trim() || "",
+          website: document.getElementById("receipt-website")?.value.trim() || "",
+          show_branch_name: document.getElementById("receipt-show-branch-name")?.checked !== false,
           footer_message: document.getElementById("receipt-footer-message")?.value.trim() || "",
         };
       }
 
+      function validateReceiptCustomizationValues(values) {
+        if (!values.brand_name) return "Receipt brand name is required";
+        const limits = { brand_name: 100, email: 100, phone: 30, address: 300, footer_message: 200, tagline: 160, tax_id: 60, website: 120 };
+        for (const [field, limit] of Object.entries(limits)) {
+          if (String(values[field] || "").length > limit) {
+            return `${field.replace(/_/g, " ")} must be ${limit} characters or fewer`;
+          }
+        }
+        if (values.email) {
+          const email = values.email;
+          const domain = email.split("@").slice(1).join("@");
+          if (!email.includes("@") || email.startsWith("@") || email.endsWith("@") || !domain.includes(".")) {
+            return "Invalid receipt email address";
+          }
+        }
+        return null;
+      }
+
       function renderReceiptCustomizationPreview() {
         const form = getReceiptCustomizationFormValues();
-        const saved = APP_SETTINGS.receiptCustomization;
+        const profile = getReceiptEditorProfile();
+        const saved = profile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        const defaults = profile?.branch_defaults || {};
+        const paperVal = document.getElementById("receipt-profile-paper-size")?.value || profile?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+
+        const previewPaperLabel = document.getElementById("receipt-preview-paper-label");
         const previewBrand = document.getElementById("receipt-preview-brand");
+        const previewTagline = document.getElementById("receipt-preview-tagline");
+        const previewBranch = document.getElementById("receipt-preview-branch");
         const previewAddress = document.getElementById("receipt-preview-address");
         const previewContact = document.getElementById("receipt-preview-contact");
+        const previewWebsite = document.getElementById("receipt-preview-website");
+        const previewTaxId = document.getElementById("receipt-preview-tax-id");
         const previewFooter = document.getElementById("receipt-preview-footer");
         const previewLogo = document.getElementById("receipt-preview-logo");
         const logoBox = document.getElementById("receipt-logo-preview");
-        const effectiveEmail = form.email || saved.effective_email || "";
-        const effectivePhone = form.phone || saved.effective_phone || "";
-        const effectiveAddress = form.address || saved.effective_address || "";
-        const logoUrl = pendingReceiptLogoObjectUrl || saved.logo_url;
 
+        const effectiveEmail = form.email || defaults.email || saved.effective_email || "";
+        const effectivePhone = form.phone || defaults.phone || saved.effective_phone || "";
+        const effectiveAddress = form.address || defaults.address || saved.effective_address || "";
+        const logoUrl = pendingReceiptLogoObjectUrl || saved.logo_data_url || saved.logo_url;
+
+        if (previewPaperLabel) previewPaperLabel.textContent = paperVal === "THERMAL_58MM" ? "55/58 mm preview" : "80 mm preview";
         if (previewBrand) previewBrand.textContent = form.brand_name || "Brand name";
+        if (previewTagline) {
+          previewTagline.textContent = form.tagline || "";
+          previewTagline.style.display = form.tagline ? "" : "none";
+        }
+        if (previewBranch) {
+          const branchTitle = form.show_branch_name ? (profile?.branch_name || currentBranch?.name || "") : "";
+          previewBranch.textContent = branchTitle;
+          previewBranch.style.display = branchTitle ? "" : "none";
+        }
         if (previewAddress) previewAddress.textContent = effectiveAddress;
         if (previewContact) previewContact.textContent = [effectivePhone, effectiveEmail].filter(Boolean).join(" · ");
+        if (previewWebsite) {
+          previewWebsite.textContent = form.website || "";
+          previewWebsite.style.display = form.website ? "" : "none";
+        }
+        if (previewTaxId) {
+          previewTaxId.textContent = form.tax_id || "";
+          previewTaxId.style.display = form.tax_id ? "" : "none";
+        }
         if (previewFooter) previewFooter.textContent = form.footer_message || "";
         if (previewLogo) {
           previewLogo.src = logoUrl || "";
@@ -9432,64 +10231,162 @@
         }
       }
 
-      async function uploadPendingReceiptLogo() {
-        if (!pendingReceiptLogoFile) return null;
+      async function uploadPendingReceiptLogo(branchId = getReceiptEditorBranchId()) {
+        if (!pendingReceiptLogoFile || branchId == null) return null;
         const formData = new FormData();
         formData.append("logo", pendingReceiptLogoFile);
-        formData.append("branch_id", String(currentBranch?.id || ""));
-        const response = await fetch("/api/settings/receipt-logo", { method: "POST", body: formData });
+        formData.append("branch_id", String(branchId));
+        const response = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(branchId)}/logo`, { method: "POST", body: formData });
         const data = await response.json();
         if (!response.ok || !data.success) throw new Error(data.message || "Failed to upload receipt logo");
         return data;
       }
 
+      async function saveReceiptProfileOffline(branchId, values, paperSize, { logoAction = null, logoFile = null } = {}) {
+        const existing = receiptProfilesById[String(branchId)] || getReceiptEditorProfile() || {
+          branch_id: Number(branchId),
+          branch_name: currentBranch?.name || `Branch #${branchId}`,
+          branch_code: currentBranch?.code || "",
+          is_active: true,
+          is_default: false,
+          branch_defaults: { address: "", phone: "", email: "" },
+          paper_size: paperSize || "THERMAL_80MM",
+          receipt_customization: {},
+        };
+        const pendingMap = getPendingReceiptProfileMap();
+        const prevPending = pendingMap[String(branchId)] || {};
+        let pendingLogoAction = logoAction || prevPending.pending_logo_action || null;
+        let pendingLogoDataUrl = prevPending.pending_logo_data_url || null;
+        let pendingLogoName = prevPending.pending_logo_name || null;
+
+        if (logoAction === "upload" && logoFile) {
+          pendingLogoDataUrl = await fileToDataUrl(logoFile);
+          pendingLogoName = logoFile.name || "logo.png";
+        } else if (logoAction === "delete") {
+          pendingLogoDataUrl = null;
+          pendingLogoName = null;
+        }
+
+        const nowIso = new Date().toISOString();
+        const pendingEntry = {
+          branch_id: Number(branchId),
+          paper_size: paperSize || existing.paper_size || "THERMAL_80MM",
+          receipt_customization: { ...values },
+          pending_logo_action: pendingLogoAction,
+          pending_logo_data_url: pendingLogoDataUrl,
+          pending_logo_name: pendingLogoName,
+          updated_at: nowIso,
+        };
+        pendingMap[String(branchId)] = pendingEntry;
+        savePendingReceiptProfileMap(pendingMap);
+
+        const updatedProfile = mergePendingEntryIntoProfile(existing, pendingEntry);
+        receiptProfilesById[String(branchId)] = updatedProfile;
+        const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(branchId));
+        if (idx >= 0) receiptProfilesList[idx] = updatedProfile;
+        else receiptProfilesList.push(updatedProfile);
+
+        persistReceiptProfilesOfflineCache();
+        syncBranchProfileIntoSettingsCache(updatedProfile);
+        pendingReceiptLogoFile = null;
+        if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
+        pendingReceiptLogoObjectUrl = null;
+        const logoInput = document.getElementById("receipt-logo-file");
+        if (logoInput) logoInput.value = "";
+        applySettingsUI();
+        return updatedProfile;
+      }
+
       async function saveReceiptCustomization() {
         if (!hasManagerAccess()) return;
-        const branchId = currentBranch?.id;
-        const values = getReceiptCustomizationFormValues();
-        if (!values.brand_name) {
-          showToast("Receipt brand name is required", "warning");
-          document.getElementById("receipt-brand-name")?.focus();
+        const branchId = getReceiptEditorBranchId();
+        if (branchId == null) {
+          showToast("Select a branch to configure its receipt settings", "warning");
           return;
         }
+        const values = getReceiptCustomizationFormValues();
+        const paperSize = document.getElementById("receipt-profile-paper-size")?.value || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        const validationError = validateReceiptCustomizationValues(values);
+        if (validationError) {
+          showToast(validationError, "warning");
+          if (!values.brand_name) document.getElementById("receipt-brand-name")?.focus();
+          return;
+        }
+
         const button = document.getElementById("save-receipt-customization-btn");
         const originalContent = button.innerHTML;
         button.disabled = true;
         button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
         try {
-          const response = await fetch("/api/settings", {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ branch_id: branchId, receipt_customization: values }),
-          });
-          const data = await response.json();
-          if (!response.ok || !data.success) throw new Error(data.message || "Failed to save receipt customization");
-          if (currentBranch?.id && String(data.branch_id) !== String(currentBranch.id)) return;
-          APP_SETTINGS.receiptCustomization = {
-            ...APP_SETTINGS.receiptCustomization,
-            ...(data.receipt_customization || {}),
-          };
-          const logoData = await uploadPendingReceiptLogo();
-          if (logoData && currentBranch?.id && String(logoData.branch_id) !== String(currentBranch.id)) return;
-          if (logoData) {
-            APP_SETTINGS.receiptCustomization.logo_filename = logoData.logo_filename;
-            APP_SETTINGS.receiptCustomization.logo_url = logoData.logo_url;
+          if (isBrowserOffline()) {
+            const savedOffline = await saveReceiptProfileOffline(branchId, values, paperSize, {
+              logoAction: pendingReceiptLogoFile ? "upload" : null,
+              logoFile: pendingReceiptLogoFile,
+            });
+            showToast(`Offline — saved receipt settings locally for ${savedOffline.branch_name}. They will sync automatically when back online.`, "warning");
+            return;
           }
+
+          let response;
+          try {
+            response = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(branchId)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ receipt_customization: values, paper_size: paperSize }),
+            });
+          } catch (networkError) {
+            const savedOffline = await saveReceiptProfileOffline(branchId, values, paperSize, {
+              logoAction: pendingReceiptLogoFile ? "upload" : null,
+              logoFile: pendingReceiptLogoFile,
+            });
+            showToast(`Connection lost — saved receipt settings locally for ${savedOffline.branch_name}. They will sync when reconnected.`, "warning");
+            return;
+          }
+
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) throw new Error(data.message || "Failed to save receipt customization");
+          let updatedProfile = data.profile;
+
+          if (pendingReceiptLogoFile) {
+            const stagedFile = pendingReceiptLogoFile;
+            const logoDataUrl = await fileToDataUrl(stagedFile).catch(() => null);
+            const logoData = await uploadPendingReceiptLogo(branchId);
+            if (logoData?.profile) updatedProfile = logoData.profile;
+            if (logoData?.logo_filename && logoDataUrl) {
+              saveCachedReceiptLogoDataUrl(logoData.logo_filename, logoDataUrl);
+            }
+          }
+
+          const pendingMap = getPendingReceiptProfileMap();
+          delete pendingMap[String(branchId)];
+          savePendingReceiptProfileMap(pendingMap);
+
+          updatedProfile = {
+            ...updatedProfile,
+            receipt_customization: buildEffectiveReceiptCustomization(updatedProfile.receipt_customization, updatedProfile.branch_defaults),
+            pending_sync: false,
+          };
+          receiptProfilesById[String(branchId)] = updatedProfile;
+          const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(branchId));
+          if (idx >= 0) receiptProfilesList[idx] = updatedProfile;
+          else receiptProfilesList.push(updatedProfile);
+
           pendingReceiptLogoFile = null;
           if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
           pendingReceiptLogoObjectUrl = null;
-          document.getElementById("receipt-logo-file").value = "";
-          offlineCacheSet(settingsCacheKey(), {
-            ...(offlineCacheGet(settingsCacheKey())?.data || {}),
-            receipt_customization: APP_SETTINGS.receiptCustomization,
-          });
+          const logoInput = document.getElementById("receipt-logo-file");
+          if (logoInput) logoInput.value = "";
+
+          persistReceiptProfilesOfflineCache();
+          syncBranchProfileIntoSettingsCache(updatedProfile);
+          if (updatedProfile.receipt_customization.logo_filename && updatedProfile.receipt_customization.logo_url) {
+            cacheReceiptLogoDataUrl(updatedProfile.receipt_customization.logo_filename, updatedProfile.receipt_customization.logo_url);
+          }
           applySettingsUI();
-          showToast("Receipt customization saved", "success");
+          showToast(data.message || "Receipt customization saved", "success");
         } catch (error) {
           console.error("Error saving receipt customization:", error);
           showToast(error.message || "Failed to save receipt customization", "error");
-          // Keep the draft and staged logo available for retry/copy. A failed
-          // request (including a branch mismatch) did not save this work.
         } finally {
           button.disabled = !hasManagerAccess();
           button.innerHTML = originalContent;
@@ -9497,34 +10394,306 @@
       }
 
       function removeReceiptLogo() {
-        if (!hasManagerAccess() || !APP_SETTINGS.receiptCustomization.logo_url) return;
+        const profile = getReceiptEditorProfile();
+        const rc = profile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        if (!hasManagerAccess() || !(rc.logo_url || rc.logo_data_url || pendingReceiptLogoObjectUrl)) return;
         showConfirmDialog(
           "Remove receipt logo",
-          "Remove the logo from future receipts? Historical receipts will keep their original logo.",
+          `Remove the logo from future receipts for ${profile?.branch_name || "this branch"}? Historical receipts will keep their original logo.`,
           performReceiptLogoRemoval
         );
       }
 
       async function performReceiptLogoRemoval() {
+        const branchId = getReceiptEditorBranchId();
+        if (branchId == null) return;
+        const values = getReceiptCustomizationFormValues();
+        const paperSize = document.getElementById("receipt-profile-paper-size")?.value || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        if (isBrowserOffline()) {
+          await saveReceiptProfileOffline(branchId, values, paperSize, { logoAction: "delete" });
+          showToast("Offline — logo removed locally and queued to sync when online", "warning");
+          return;
+        }
         try {
-          const response = await fetch(`/api/settings/receipt-logo?branch_id=${encodeURIComponent(currentBranch?.id || "")}`, { method: "DELETE" });
-          const data = await response.json();
+          let response;
+          try {
+            response = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(branchId)}/logo`, { method: "DELETE" });
+          } catch (networkError) {
+            await saveReceiptProfileOffline(branchId, values, paperSize, { logoAction: "delete" });
+            showToast("Connection lost — logo removed locally and queued to sync", "warning");
+            return;
+          }
+          const data = await response.json().catch(() => ({}));
           if (!response.ok || !data.success) throw new Error(data.message || "Failed to remove receipt logo");
-          if (currentBranch?.id && String(data.branch_id) !== String(currentBranch.id)) return;
-          APP_SETTINGS.receiptCustomization.logo_filename = "";
-          APP_SETTINGS.receiptCustomization.logo_url = null;
+          if (data.profile) {
+            const updatedProfile = {
+              ...data.profile,
+              receipt_customization: buildEffectiveReceiptCustomization(data.profile.receipt_customization, data.profile.branch_defaults),
+              pending_sync: Boolean(getPendingReceiptProfileMap()[String(branchId)]),
+            };
+            receiptProfilesById[String(branchId)] = updatedProfile;
+            const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(branchId));
+            if (idx >= 0) receiptProfilesList[idx] = updatedProfile;
+            persistReceiptProfilesOfflineCache();
+            syncBranchProfileIntoSettingsCache(updatedProfile);
+          }
           pendingReceiptLogoFile = null;
           if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
           pendingReceiptLogoObjectUrl = null;
-          offlineCacheSet(settingsCacheKey(), {
-            ...(offlineCacheGet(settingsCacheKey())?.data || {}),
-            receipt_customization: APP_SETTINGS.receiptCustomization,
-          });
           applySettingsUI();
           showToast("Receipt logo removed from future receipts", "success");
         } catch (error) {
           showToast(error.message || "Failed to remove receipt logo", "error");
         }
+      }
+
+      async function bulkApplyReceiptProfile() {
+        if (!hasManagerAccess()) return;
+        const sourceBranchId = getReceiptEditorBranchId();
+        if (sourceBranchId == null) return;
+        const fields = Array.from(document.querySelectorAll('#receipt-bulk-fields input[type="checkbox"]:checked'))
+          .map((input) => input.value);
+        if (!fields.length) {
+          showToast("Select at least one receipt field to copy", "warning");
+          return;
+        }
+        const targetProfiles = receiptProfilesList.filter((p) => String(p.branch_id) !== String(sourceBranchId) && p.is_active !== false);
+        if (!targetProfiles.length) {
+          showToast("There are no other active branches to update", "info");
+          return;
+        }
+        const btn = document.getElementById("bulk-apply-receipt-btn");
+        const originalHtml = btn ? btn.innerHTML : "";
+        if (btn) {
+          btn.disabled = true;
+          btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Applying...';
+        }
+        const applyLocallyOffline = () => {
+          const source = receiptProfilesById[String(sourceBranchId)];
+          if (!source) return 0;
+          const srcRc = source.receipt_customization || {};
+          const pendingMap = getPendingReceiptProfileMap();
+          const nowIso = new Date().toISOString();
+          targetProfiles.forEach((target) => {
+            const nextRc = { ...(target.receipt_customization || {}) };
+            let nextPaper = target.paper_size || "THERMAL_80MM";
+            fields.forEach((field) => {
+              if (field === "paper_size") nextPaper = source.paper_size || "THERMAL_80MM";
+              else if (field === "logo") {
+                nextRc.logo_filename = srcRc.logo_filename || "";
+                nextRc.logo_url = srcRc.logo_url || null;
+                nextRc.logo_data_url = srcRc.logo_data_url || null;
+              } else {
+                nextRc[field] = srcRc[field];
+              }
+            });
+            const entry = {
+              branch_id: target.branch_id,
+              paper_size: nextPaper,
+              receipt_customization: {
+                brand_name: nextRc.brand_name || "Parrot POS",
+                email: nextRc.email || "",
+                phone: nextRc.phone || "",
+                address: nextRc.address || "",
+                tagline: nextRc.tagline || "",
+                tax_id: nextRc.tax_id || "",
+                website: nextRc.website || "",
+                show_branch_name: nextRc.show_branch_name !== false,
+                footer_message: nextRc.footer_message ?? "",
+              },
+              updated_at: nowIso,
+            };
+            pendingMap[String(target.branch_id)] = entry;
+            const merged = mergePendingEntryIntoProfile({ ...target, receipt_customization: nextRc, paper_size: nextPaper }, entry);
+            receiptProfilesById[String(target.branch_id)] = merged;
+            const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(target.branch_id));
+            if (idx >= 0) receiptProfilesList[idx] = merged;
+            syncBranchProfileIntoSettingsCache(merged);
+          });
+          savePendingReceiptProfileMap(pendingMap);
+          persistReceiptProfilesOfflineCache();
+          applySettingsUI();
+          return targetProfiles.length;
+        };
+
+        try {
+          if (isBrowserOffline()) {
+            const count = applyLocallyOffline();
+            toggleReceiptBulkCopyPanel(false);
+            showToast(`Offline — applied settings locally to ${count} branch(es) and queued for sync`, "warning");
+            return;
+          }
+          let response;
+          try {
+            response = await fetch("/api/settings/receipt-profiles/bulk-apply", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                source_branch_id: sourceBranchId,
+                target_branch_ids: "all",
+                fields,
+              }),
+            });
+          } catch (networkError) {
+            const count = applyLocallyOffline();
+            toggleReceiptBulkCopyPanel(false);
+            showToast(`Connection lost — applied settings locally to ${count} branch(es) and queued for sync`, "warning");
+            return;
+          }
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) throw new Error(data.message || "Failed to apply settings across branches");
+          const pendingMap = getPendingReceiptProfileMap();
+          (data.updated_branch_ids || []).forEach((bid) => { delete pendingMap[String(bid)]; });
+          savePendingReceiptProfileMap(pendingMap);
+          if (Array.isArray(data.profiles)) {
+            receiptProfilesList = data.profiles.map((p) => {
+              const normalized = {
+                ...p,
+                receipt_customization: buildEffectiveReceiptCustomization(p.receipt_customization, p.branch_defaults),
+                pending_sync: Boolean(pendingMap[String(p.branch_id)]),
+              };
+              return pendingMap[String(p.branch_id)]
+                ? mergePendingEntryIntoProfile(normalized, pendingMap[String(p.branch_id)])
+                : normalized;
+            });
+            receiptProfilesById = {};
+            receiptProfilesList.forEach((p) => {
+              receiptProfilesById[String(p.branch_id)] = p;
+              syncBranchProfileIntoSettingsCache(p);
+            });
+            persistReceiptProfilesOfflineCache();
+          }
+          toggleReceiptBulkCopyPanel(false);
+          applySettingsUI();
+          showToast(data.message || "Applied receipt settings across branches", "success");
+        } catch (error) {
+          showToast(error.message || "Failed to apply receipt settings", "error");
+        } finally {
+          if (btn) {
+            btn.disabled = !hasManagerAccess();
+            btn.innerHTML = originalHtml;
+          }
+        }
+      }
+
+      async function syncPendingReceiptProfiles(manual = false) {
+        if (!hasManagerAccess() || isSyncingReceiptProfiles || isBrowserOffline()) return 0;
+        const pendingMap = getPendingReceiptProfileMap();
+        const entries = Object.values(pendingMap);
+        if (!entries.length) {
+          updateReceiptSyncStatusUI();
+          return 0;
+        }
+        isSyncingReceiptProfiles = true;
+        updateReceiptSyncStatusUI();
+        let syncedCount = 0;
+        try {
+          for (const entry of entries) {
+            const bid = entry.branch_id;
+            const resp = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(bid)}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                receipt_customization: entry.receipt_customization,
+                paper_size: entry.paper_size,
+              }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.success) {
+              if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) {
+                console.warn("Skipping rejected receipt profile sync for branch", bid, data.message);
+                continue;
+              }
+              throw new Error(data.message || "Network sync failed");
+            }
+            let syncedProfile = data.profile;
+            if (entry.pending_logo_action === "delete") {
+              const delResp = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(bid)}/logo`, { method: "DELETE" });
+              const delData = await delResp.json().catch(() => ({}));
+              if (delResp.ok && delData.profile) syncedProfile = delData.profile;
+            } else if (entry.pending_logo_action === "upload" && entry.pending_logo_data_url) {
+              const blob = dataUrlToBlob(entry.pending_logo_data_url);
+              const formData = new FormData();
+              formData.append("logo", blob, entry.pending_logo_name || "logo.png");
+              formData.append("branch_id", String(bid));
+              const upResp = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(bid)}/logo`, { method: "POST", body: formData });
+              const upData = await upResp.json().catch(() => ({}));
+              if (upResp.ok && upData.profile) {
+                syncedProfile = upData.profile;
+                if (upData.logo_filename) saveCachedReceiptLogoDataUrl(upData.logo_filename, entry.pending_logo_data_url);
+              }
+            }
+            delete pendingMap[String(bid)];
+            savePendingReceiptProfileMap(pendingMap);
+            if (syncedProfile) {
+              syncedProfile = {
+                ...syncedProfile,
+                receipt_customization: buildEffectiveReceiptCustomization(syncedProfile.receipt_customization, syncedProfile.branch_defaults),
+                pending_sync: false,
+              };
+              receiptProfilesById[String(bid)] = syncedProfile;
+              const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(bid));
+              if (idx >= 0) receiptProfilesList[idx] = syncedProfile;
+              syncBranchProfileIntoSettingsCache(syncedProfile);
+            }
+            syncedCount++;
+          }
+          if (syncedCount > 0) {
+            persistReceiptProfilesOfflineCache();
+            applySettingsUI();
+            showToast(`Synced receipt settings for ${syncedCount} branch${syncedCount === 1 ? "" : "es"}`, "success");
+          } else if (manual) {
+            showToast("Pending receipt changes could not be synced yet", "warning");
+          }
+        } catch (error) {
+          if (manual) showToast(error.message || "Could not sync receipt settings right now", "warning");
+        } finally {
+          isSyncingReceiptProfiles = false;
+          updateReceiptSyncStatusUI();
+        }
+        return syncedCount;
+      }
+
+      function printReceiptCustomizationSample() {
+        const form = getReceiptCustomizationFormValues();
+        const profile = getReceiptEditorProfile();
+        const saved = profile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        const defaults = profile?.branch_defaults || {};
+        const paperVal = document.getElementById("receipt-profile-paper-size")?.value || profile?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        const sampleReceipt = {
+          transactionId: "SAMPLE-00000001",
+          createdAt: new Date().toLocaleString(),
+          posName: form.brand_name || "Parrot POS",
+          brandName: form.brand_name || "Parrot POS",
+          logoDataUrl: pendingReceiptLogoObjectUrl || saved.logo_data_url || null,
+          logoUrl: pendingReceiptLogoObjectUrl || saved.logo_url || null,
+          tagline: form.tagline || "",
+          showBranchName: form.show_branch_name !== false,
+          branchName: profile?.branch_name || currentBranch?.name || "",
+          branchAddress: form.address || defaults.address || saved.effective_address || "",
+          branchPhone: form.phone || defaults.phone || saved.effective_phone || "",
+          branchEmail: form.email || defaults.email || saved.effective_email || "",
+          website: form.website || "",
+          taxId: form.tax_id || "",
+          footerMessage: form.footer_message,
+          currencySuffix: APP_SETTINGS.currencySuffix || "$",
+          paperWidthMm: paperVal === "THERMAL_58MM" ? 58 : 80,
+          cashierName: document.getElementById("username-display")?.textContent?.trim() || "Preview",
+          paymentMethod: "cash",
+          cashReceived: 10000,
+          change: 2500,
+          items: [
+            { name: "Sample Item A", quantity: 2, unitPrice: 3000, lineSubtotal: 6000, taxRate: 0, taxAmount: 0 },
+            { name: "Sample Item B", quantity: 1, unitPrice: 1500, lineSubtotal: 1500, taxRate: 0, taxAmount: 0 },
+          ],
+          subtotal: 7500,
+          tax: 0,
+          deliveryFee: 0,
+          couponDiscount: 0,
+          total: 7500,
+          isSamplePreview: true,
+        };
+        openOfflineReceiptWindow(sampleReceipt);
       }
 
       // ===== Purchase order letterhead canvas =====
@@ -11517,11 +12686,21 @@
           const field = document.getElementById(id);
           return field && !field.disabled && String(field.value) !== String(saved ?? "");
         };
-        const receipt = APP_SETTINGS.receiptCustomization;
+        const editorProfile = typeof getReceiptEditorProfile === "function" ? getReceiptEditorProfile() : null;
+        const receipt = editorProfile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        const editorPaper = editorProfile?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        const showBranchField = document.getElementById("receipt-show-branch-name");
+        const showBranchDiffers = Boolean(
+          showBranchField && !showBranchField.disabled &&
+          showBranchField.checked !== (receipt.show_branch_name !== false)
+        );
         const settingsChanged = differs("settings-currency-code", APP_SETTINGS.currencyCode) ||
           differs("settings-language", currentLanguage) ||
           differs("receipt-brand-name", receipt.brand_name) || differs("receipt-email", receipt.email) ||
           differs("receipt-phone", receipt.phone) || differs("receipt-address", receipt.address) ||
+          differs("receipt-tagline", receipt.tagline) || differs("receipt-tax-id", receipt.tax_id) ||
+          differs("receipt-website", receipt.website) || differs("receipt-profile-paper-size", editorPaper) ||
+          showBranchDiffers ||
           differs("receipt-footer-message", receipt.footer_message) ||
           Object.entries({"label-width-mm": "label_width_mm", "label-height-mm": "label_height_mm",
             "label-gap-mm": "label_gap_mm", "label-columns": "label_columns"}).some(([id, key]) => {
@@ -13139,6 +14318,9 @@
       const CATEGORY_CACHE_KEY = "pos_categories_cache";
       const CATEGORY_ACTIVE_CACHE_KEY = "pos_categories_active_cache";
       const SETTINGS_CACHE_KEY = "pos_settings_cache";
+      const RECEIPT_PROFILES_CACHE_KEY = "pos_receipt_profiles_cache";
+      const RECEIPT_PROFILES_PENDING_KEY = "pos_receipt_profiles_pending_sync";
+      const RECEIPT_LOGO_DATA_CACHE_KEY = "pos_receipt_logo_data_cache";
       const BRANCHES_CACHE_KEY = "pos_branches_cache";
       const CURRENT_BRANCH_CACHE_KEY = "pos_current_branch_cache";
 
@@ -13784,8 +14966,11 @@
         if (hasCapability("catalog.write")) loadUnits();
         loadBranchSelector();
         startCurrencyObserver();
-        ["receipt-brand-name", "receipt-email", "receipt-phone", "receipt-address", "receipt-footer-message"].forEach((id) => {
+        ["receipt-brand-name", "receipt-email", "receipt-phone", "receipt-address", "receipt-tagline", "receipt-tax-id", "receipt-website", "receipt-footer-message"].forEach((id) => {
           document.getElementById(id)?.addEventListener("input", renderReceiptCustomizationPreview);
+        });
+        ["receipt-show-branch-name", "receipt-profile-paper-size"].forEach((id) => {
+          document.getElementById(id)?.addEventListener("change", renderReceiptCustomizationPreview);
         });
         document.getElementById("receipt-logo-file")?.addEventListener("change", function () {
           const file = this.files?.[0] || null;
@@ -15041,16 +16226,40 @@
         const escape = escapeHtml;
         const money = (value) => formatOfflineReceiptMoney(value, receipt.currencySuffix);
         const receiptNumber = formatOfflineReceiptNumber(receipt.transactionId);
-        const itemRows = receipt.items.map((item) => `
+        const isNarrow = Number(receipt.paperWidthMm) === 58;
+        const paperWidthMm = isNarrow ? 58 : 80;
+        const itemRows = (receipt.items || []).map((item) => `
           <section class="item">
             <div class="item-name">${escape(item.name)}</div>
             <div class="item-detail"><span>${item.quantity} × ${money(item.unitPrice)}</span><span>${money(item.lineSubtotal)}</span></div>
             ${Number(item.taxAmount) ? `<div class="item-detail"><span>Tax ${Number(item.taxRate || 0).toFixed(2)}%</span><span>${money(item.taxAmount)}</span></div>` : ""}
           </section>
         `).join("");
-        const branch = receipt.branchName ? `<div>${escape(receipt.branchName)}</div>` : "";
-        const contact = [receipt.branchAddress, receipt.branchPhone, receipt.branchEmail]
-          .filter(Boolean).map((value) => `<div>${escape(value)}</div>`).join("");
+        const brandTitle = receipt.brandName || receipt.posName || "Parrot POS";
+        const logoSrc = receipt.logoDataUrl || receipt.logoUrl || "";
+        const logoHtml = logoSrc ? `<img class="receipt-logo" src="${escape(logoSrc)}" alt="${escape(brandTitle)} logo" />` : "";
+        const taglineHtml = receipt.tagline ? `<div class="contact">${escape(receipt.tagline)}</div>` : "";
+        const showBranch = receipt.showBranchName !== false;
+        const branch = showBranch && receipt.branchName ? `<div class="branch-name">${escape(receipt.branchName)}</div>` : "";
+        const addressLines = String(receipt.branchAddress || "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+          .map((line) => `<div class="contact">${escape(line)}</div>`).join("");
+        const phoneEmailText = [receipt.branchPhone, receipt.branchEmail].filter(Boolean).join(" · ");
+        const phoneEmailHtml = phoneEmailText ? `<div class="contact">${escape(phoneEmailText)}</div>` : "";
+        const websiteHtml = receipt.website ? `<div class="contact">${escape(receipt.website)}</div>` : "";
+        const taxIdHtml = receipt.taxId ? `<div class="contact">${escape(receipt.taxId)}</div>` : "";
+        const defaultFooter = "Thank you for your purchase.\nPlease keep your receipt.";
+        const rawFooter = receipt.footerMessage !== undefined && receipt.footerMessage !== null
+          ? String(receipt.footerMessage)
+          : defaultFooter;
+        const footerLinesHtml = rawFooter.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+          .map((line) => `<div>${escape(line)}</div>`).join("");
+        const statusNotice = receipt.isSamplePreview
+          ? "SAMPLE RECEIPT PREVIEW"
+          : (receipt.recoveryStatus === "synced"
+              ? "SAVED CHECKOUT COPY — server acknowledged"
+              : receipt.checkoutOffline === false
+                ? "SAVED CHECKOUT — verify central outcome; do not pay again"
+                : "OFFLINE SALE — pending sync / reconciliation");
         const cashRows = receipt.paymentMethod === "cash" ? `
           <hr><div class="row"><span>Cash received</span><span>${money(receipt.cashReceived)}</span></div>
           <div class="row"><span>Change</span><span>${money(receipt.change)}</span></div>
@@ -15065,34 +16274,35 @@
           receiptDocument.write(`<!doctype html>
             <html><head><meta charset="utf-8"><title>Offline Receipt ${escape(receiptNumber)}</title>
             <style>
-              @page { size: ${receipt.paperWidthMm}mm auto; margin: 0; }
-              * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font: 600 12px/1.35 "Courier New", monospace; }
-              .receipt { width: ${receipt.paperWidthMm}mm; min-height: 40mm; margin: 0 auto; padding: 4mm; overflow: hidden; background: #fff; }
-              .center { text-align: center; } h1 { margin: 0; font: 800 18px Arial, sans-serif; } .muted { color: #555; font-size: .9em; }
+              @page { size: ${paperWidthMm}mm auto; margin: 0; }
+              * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font: 600 ${isNarrow ? "10.5px" : "12px"}/1.35 "Courier New", "Padauk", "Myanmar Text", monospace; }
+              .receipt { width: ${paperWidthMm}mm; min-height: 40mm; margin: 0 auto; padding: ${isNarrow ? "3mm" : "4mm"}; overflow: hidden; background: #fff; }
+              .center { text-align: center; } h1 { margin: 0; font: 800 ${isNarrow ? "16px" : "18px"} Arial, "Padauk", "Myanmar Text", sans-serif; }
+              .receipt-logo { display: block; max-width: ${isNarrow ? "26mm" : "34mm"}; max-height: ${isNarrow ? "12mm" : "15mm"}; margin: 0 auto 5px; object-fit: contain; filter: grayscale(1) contrast(1.35); }
+              .branch-name { margin-top: 2px; font-weight: 700; }
+              .contact { margin-top: 2px; overflow-wrap: anywhere; font-size: .92em; color: #222; }
+              .muted { color: #555; font-size: .9em; }
               hr { border: 0; border-top: 1px dashed #111; margin: 7px 0; } .item { margin: 0 0 7px; break-inside: avoid; }
               .item-name { font-weight: 800; overflow-wrap: anywhere; } .item-detail, .row { display: flex; justify-content: space-between; gap: 8px; padding-left: 4px; }
               .item-detail span:last-child { text-align: right; white-space: nowrap; } .grand { font-size: 1.12em; font-weight: 900; }
               .row span:first-child { flex: 0 0 auto; }
               .row span:last-child { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+              .footer { margin-top: 6px; font-size: .92em; }
             </style></head><body>
             <main class="receipt">
-              <header class="center"><h1>${escape(receipt.posName)}</h1>${branch}<div class="muted">${contact}</div></header>
+              <header class="center">${logoHtml}<h1>${escape(brandTitle)}</h1>${taglineHtml}${branch}${addressLines}${phoneEmailHtml}${websiteHtml}${taxIdHtml}</header>
               <hr><div class="row"><span>Receipt</span><span>${escape(receiptNumber)}</span></div>
               <div class="row"><span>Date</span><span>${escape(receipt.createdAt)}</span></div>
               <div class="row"><span>Cashier</span><span>${escape(receipt.cashierName)}</span></div>
               <div class="row"><span>Payment</span><span>${escape(receipt.paymentMethod)}</span></div>
-              <div class="center muted">${escape(receipt.recoveryStatus === "synced"
-                ? "SAVED CHECKOUT COPY — server acknowledged"
-                : receipt.checkoutOffline === false
-                  ? "SAVED CHECKOUT — verify central outcome; do not pay again"
-                  : "OFFLINE SALE — pending sync / reconciliation")}</div><hr>
+              <div class="center muted">${escape(statusNotice)}</div><hr>
               ${itemRows}<hr>
               <div class="row"><span>Subtotal</span><span>${money(receipt.subtotal)}</span></div>
               <div class="row"><span>Tax</span><span>${money(receipt.tax)}</span></div>${Number(receipt.deliveryFee) ? `
               <div class="row"><span>Delivery fee</span><span>${money(receipt.deliveryFee)}</span></div>` : ""}${Number(receipt.couponDiscount) ? `
               <div class="row"><span>Coupon${receipt.couponCode ? " (" + escape(receipt.couponCode) + ")" : ""}</span><span>-${money(receipt.couponDiscount)}</span></div>` : ""}<hr>
               <div class="row grand"><span>TOTAL</span><span>${money(receipt.total)}</span></div>${cashRows}${splitRows}
-              <hr><footer class="center">Thank you for your purchase.<br>Please keep your receipt.</footer>
+              <hr><footer class="center footer">${footerLinesHtml}</footer>
             </main>
             </body></html>`);
           receiptDocument.close();
@@ -18069,17 +19279,33 @@
           ? centsToNumber(toCents(saleData.cash_received))
           : paymentBreakdown?.cash ? Number(paymentBreakdown.cash) : 0;
         const branch = currentBranch || {};
+        const branchReceipt = typeof resolveEffectiveBranchReceiptConfig === "function"
+          ? resolveEffectiveBranchReceiptConfig(branch.id)
+          : null;
+        const rc = branchReceipt?.receipt_customization || APP_SETTINGS.receiptCustomization || {};
+        const paperSize = branchReceipt?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        const brandName = rc.brand_name || APP_SETTINGS.posName || "Parrot POS";
 
         return {
           transactionId: saleData.transaction_id,
           createdAt: new Date().toLocaleString(),
-          posName: APP_SETTINGS.posName || "Parrot POS",
+          posName: brandName,
+          brandName: brandName,
+          logoDataUrl: rc.logo_data_url || null,
+          logoUrl: rc.logo_url || null,
+          tagline: rc.tagline || "",
+          showBranchName: rc.show_branch_name !== false,
+          website: rc.website || "",
+          taxId: rc.tax_id || "",
+          footerMessage: rc.footer_message !== undefined && rc.footer_message !== null
+            ? rc.footer_message
+            : "Thank you for your purchase.\nPlease keep your receipt.",
           currencySuffix: APP_SETTINGS.currencySuffix || "$",
-          paperWidthMm: APP_SETTINGS.receiptPaperSize === "THERMAL_58MM" ? 58 : 80,
-          branchName: branch.name || "",
-          branchAddress: branch.address || "",
-          branchPhone: branch.phone || "",
-          branchEmail: branch.email || "",
+          paperWidthMm: paperSize === "THERMAL_58MM" ? 58 : 80,
+          branchName: branch.name || branchReceipt?.branch_name || "",
+          branchAddress: rc.effective_address || rc.address || branch.address || "",
+          branchPhone: rc.effective_phone || rc.phone || branch.phone || "",
+          branchEmail: rc.effective_email || rc.email || branch.email || "",
           cashierName: document.getElementById("username-display")?.textContent?.trim() || "Unknown",
           paymentMethod: paymentMethod,
           paymentBreakdown: paymentBreakdown,
@@ -18331,6 +19557,10 @@
         // snapshots as well so reconnect does not present pre-outage data as live.
         invalidateAllCache();
         if (!await checkCheckoutConnection()) return;
+        if (typeof updateReceiptSyncStatusUI === "function") updateReceiptSyncStatusUI();
+        if (typeof syncPendingReceiptProfiles === "function") {
+          await syncPendingReceiptProfiles(false);
+        }
         if (getPendingSales().length) {
           syncPendingSales();
         } else {
@@ -18340,9 +19570,13 @@
       window.addEventListener("offline", function () {
         checkoutServerUnavailable = true;
         setConnectionStatus("offline");
+        if (typeof updateReceiptSyncStatusUI === "function") updateReceiptSyncStatusUI();
       });
       setInterval(async function () {
         if (await checkCheckoutConnection()) {
+          if (typeof syncPendingReceiptProfiles === "function") {
+            await syncPendingReceiptProfiles(false);
+          }
           if (getPendingSales().length) syncPendingSales();
         }
       }, 20000);
@@ -19649,6 +20883,9 @@
         if (groupId === "email" && window.EmailSecurity) EmailSecurity.loadSettings();
         if (groupId === "email") loadInventoryReminderSettings(true);
         if (groupId === "inventory") loadMoqSettings(true);
+        if (groupId === "receipt" && typeof loadReceiptProfiles === "function") {
+          loadReceiptProfiles();
+        }
         if (groupId === "po-template") {
           bindPoTemplateEditor();
           loadPoTemplateLogo();
@@ -22116,8 +23353,11 @@
         }
       }
 
+      let closeShiftModalGeneration = 0;
+
       async function openCloseShiftModal(shiftId) {
         if (!hasCapability("section.shifts")) return;
+        const requestGeneration = ++closeShiftModalGeneration;
         const summaryEl = document.getElementById("close-shift-summary");
         const idInput = document.getElementById("close-shift-id");
         const cashInput = document.getElementById("close-shift-cash");
@@ -22142,13 +23382,13 @@
         try {
           const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}`, { cache: "no-store" });
           const data = await response.json().catch(() => ({}));
+          if (requestGeneration !== closeShiftModalGeneration) return;
           if (!response.ok || !data.success || !data.shift) {
             throw new Error(data.message || "Could not load shift summary");
           }
           const shift = data.shift;
           closingShiftSnapshot = shift;
           const isBlind = shift.report_unlocked === false;
-          const varianceWrap = document.getElementById("close-shift-variance-wrap");
           if (varianceWrap) varianceWrap.classList.toggle("d-none", isBlind);
           if (summaryEl) {
             if (isBlind) {
@@ -22160,18 +23400,27 @@
                 <p class="mb-2 text-muted">Count the actual physical money in your drawer and enter the total below. Your shift sale report and any cash gap will unlock immediately after submitting.</p>
                 <div class="small">Opening Cash Float: <strong>${escapeHtml(formatCurrency(shift.opening_cash))}</strong></div>`;
             } else {
+              const cashSalesNet = Number(shift.cash_sales_total || 0);
+              const changeGivenTotal = shift.change_given_total !== null && shift.change_given_total !== undefined
+                ? Number(shift.change_given_total)
+                : Math.max(0, Number(shift.cash_received_total ?? cashSalesNet) - cashSalesNet);
+              const grossCashReceived = shift.cash_received_total !== null && shift.cash_received_total !== undefined
+                ? Number(shift.cash_received_total)
+                : cashSalesNet + changeGivenTotal;
               summaryEl.innerHTML = `
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                   <strong>${escapeHtml(shift.shift_number)} · ${escapeHtml(shift.username || "Unknown")}</strong>
                   <span class="text-muted">Started ${escapeHtml(shift.opened_at_local || "—")}</span>
                 </div>
                 <div class="row g-2">
-                  <div class="col-6 col-sm-4"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Cash Sales (Net)</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">POS Change / Refund</div><div class="fw-semibold text-warning-emphasis">${escapeHtml(formatCurrency(shift.change_given_total || 0))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Return Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total))}</div></div>
-                  <div class="col-6 col-sm-4"><div class="text-muted">Expected Drawer Cash</div><div class="fw-bold text-success fs-6">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Cash Received (POS)</div><div class="fw-semibold" id="close-shift-cash-received">${escapeHtml(formatCurrency(grossCashReceived))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">POS Change Given</div><div class="fw-semibold text-danger" id="close-shift-change-given">${escapeHtml(formatCurrency(changeGivenTotal))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Cash Sales (Net)</div><div class="fw-semibold">${escapeHtml(formatCurrency(cashSalesNet))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Exchange Cash In</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_collected_total || 0))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Return Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total || 0))}</div></div>
+                  <div class="col-6 col-sm-3"><div class="text-muted">Expected Drawer Cash</div><div class="fw-bold text-success fs-6">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
                 </div>`;
             }
           }
@@ -22185,6 +23434,7 @@
             }
           }
         } catch (error) {
+          if (requestGeneration !== closeShiftModalGeneration) return;
           if (summaryEl) summaryEl.innerHTML = `<div class="text-danger">${escapeHtml(error.message || "Failed to load shift")}</div>`;
         }
       }

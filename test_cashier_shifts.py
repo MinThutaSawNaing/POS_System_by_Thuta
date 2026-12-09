@@ -455,6 +455,46 @@ def test_backfill_links_unlinked_sales_and_returns_from_shift_window(world):
     assert detail['expected_cash'] == 450.0  # 100 opening + 500 cash sale - 150 cash refund
 
 
+def test_cash_sale_change_fallback_when_refund_amount_is_zero(world):
+    """Even if a cash sale only stored cash_received > total (refund_amount=0), change is reported."""
+    from datetime import datetime, timedelta
+    import pytz
+
+    m = world['m']
+    mgr = _client_as(world, 'manager')
+    opened = mgr.post('/api/shifts/open', json={'opening_cash': 100})
+    assert opened.status_code == 201
+    shift_id = opened.get_json()['shift']['id']
+
+    with m.app.app_context():
+        yangon_now = datetime.now(pytz.timezone('Asia/Yangon')).replace(tzinfo=None) + timedelta(seconds=1)
+        sale = m.Sale(
+            transaction_id='CHANGE-FALLBACK-1',
+            date=yangon_now,
+            total=350.0,
+            tax=0.0,
+            payment_method='cash',
+            cash_received=500.0,
+            refund_amount=0.0,
+            user_id=world['users']['manager'].id,
+            branch_id=world['branches'][0].id,
+            shift_id=shift_id,
+        )
+        m.db.session.add(sale)
+        m.db.session.commit()
+
+    detail = mgr.get(f'/api/shifts/{shift_id}').get_json()['shift']
+    assert detail['cash_received_total'] == 500.0
+    assert detail['change_given_total'] == 150.0
+    assert detail['sales'][0]['change_given'] == 150.0
+
+    current = mgr.get('/api/shifts/current').get_json()['shift']
+    assert current['change_given_total'] == 150.0
+
+    listing = mgr.get('/api/shifts').get_json()['items']
+    assert any(item['id'] == shift_id and item['change_given_total'] == 150.0 for item in listing)
+
+
 def test_dashboard_template_renders_shifts_and_auth_log_filters():
     from jinja2 import Environment, FileSystemLoader
     source = (Path(__file__).parent / 'templates' / 'dashboard.html').read_text(encoding='utf-8')
@@ -475,6 +515,9 @@ def test_dashboard_template_renders_shifts_and_auth_log_filters():
     assert 'onclick="showSection(\'shifts\')"' in cashier_sidebar
     assert 'id="openShiftModal"' in cashier_html
     assert 'id="closeShiftModal"' in cashier_html
+    assert 'id="close-shift-change-given"' in cashier_html
+    assert 'id="close-shift-cash-received"' in cashier_html
+    assert 'POS Change Given' in cashier_html
 
     manager_html = render('manager')
     manager_sidebar = manager_html.split('<!-- Main Content -->', 1)[0]

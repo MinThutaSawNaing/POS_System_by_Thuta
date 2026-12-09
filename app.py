@@ -55,6 +55,7 @@ from receipt import (
     normalize_delivery_payment_status,
     normalize_receipt_identity,
     normalize_receipt_paper_size,
+    parse_receipt_bool,
 )
 from po_template import (
     PO_MAX_ELEMENTS,
@@ -800,6 +801,58 @@ def get_currency_suffix(currency_code=None):
     code = currency_code or get_currency_code()
     return CURRENCY_OPTIONS.get(code, '$')
 
+RECEIPT_SETTING_KEYS = (
+    'receipt_brand_name',
+    'receipt_logo_filename',
+    'receipt_email',
+    'receipt_phone',
+    'receipt_address',
+    'receipt_footer_message',
+    'receipt_tagline',
+    'receipt_tax_id',
+    'receipt_website',
+    'receipt_show_branch_name',
+    'receipt_paper_size',
+    'receipt_updated_at',
+)
+
+RECEIPT_BULK_COPY_FIELD_MAP = {
+    'brand_name': ('receipt_brand_name', DEFAULT_RECEIPT_BRAND_NAME),
+    'logo': ('receipt_logo_filename', ''),
+    'tagline': ('receipt_tagline', ''),
+    'tax_id': ('receipt_tax_id', ''),
+    'website': ('receipt_website', ''),
+    'show_branch_name': ('receipt_show_branch_name', '1'),
+    'footer_message': ('receipt_footer_message', DEFAULT_RECEIPT_FOOTER),
+    'paper_size': ('receipt_paper_size', DEFAULT_RECEIPT_PAPER_SIZE),
+    'email': ('receipt_email', ''),
+    'phone': ('receipt_phone', ''),
+    'address': ('receipt_address', ''),
+}
+
+
+def _receipt_settings_lookup(branch_ids):
+    """Fetch global and branch-specific receipt settings in a single query."""
+    keys = set(RECEIPT_SETTING_KEYS)
+    for bid in branch_ids:
+        for field in RECEIPT_SETTING_KEYS:
+            keys.add(branch_setting_key(bid, field))
+    if not keys:
+        return {}
+    rows = AppSetting.query.filter(AppSetting.key.in_(keys)).all()
+    return {row.key: row.value for row in rows}
+
+
+def _resolve_setting_from_map(settings_map, branch_id, key, default=''):
+    if branch_id is not None:
+        bkey = branch_setting_key(branch_id, key)
+        if bkey in settings_map:
+            return settings_map[bkey]
+    if key in settings_map:
+        return settings_map[key]
+    return default
+
+
 def get_receipt_paper_size(branch=None):
     branch_id = branch.id if branch else None
     return normalize_receipt_paper_size(
@@ -814,6 +867,12 @@ def get_receipt_identity(branch=None):
         'email': get_branch_setting('receipt_email', '', branch_id),
         'phone': get_branch_setting('receipt_phone', '', branch_id),
         'address': get_branch_setting('receipt_address', '', branch_id),
+        'tagline': get_branch_setting('receipt_tagline', '', branch_id),
+        'tax_id': get_branch_setting('receipt_tax_id', '', branch_id),
+        'website': get_branch_setting('receipt_website', '', branch_id),
+        'show_branch_name': parse_receipt_bool(
+            get_branch_setting('receipt_show_branch_name', '1', branch_id), default=True
+        ),
         'footer_message': get_branch_setting('receipt_footer_message', DEFAULT_RECEIPT_FOOTER, branch_id),
     }, {
         'email': branch.email if branch else '',
@@ -821,22 +880,162 @@ def get_receipt_identity(branch=None):
         'address': branch.address if branch else '',
     })
 
-def get_receipt_customization_settings(branch=None):
-    identity = get_receipt_identity(branch)
+def get_receipt_customization_settings(branch=None, settings_map=None):
     branch_id = branch.id if branch else None
-    logo_filename = get_branch_setting('receipt_logo_filename', '', branch_id)
+    if settings_map is None:
+        brand_name = get_branch_setting('receipt_brand_name', DEFAULT_RECEIPT_BRAND_NAME, branch_id)
+        logo_filename = get_branch_setting('receipt_logo_filename', '', branch_id)
+        email = get_branch_setting('receipt_email', '', branch_id)
+        phone = get_branch_setting('receipt_phone', '', branch_id)
+        address = get_branch_setting('receipt_address', '', branch_id)
+        tagline = get_branch_setting('receipt_tagline', '', branch_id)
+        tax_id = get_branch_setting('receipt_tax_id', '', branch_id)
+        website = get_branch_setting('receipt_website', '', branch_id)
+        show_branch_name = parse_receipt_bool(
+            get_branch_setting('receipt_show_branch_name', '1', branch_id), default=True
+        )
+        footer_message = get_branch_setting('receipt_footer_message', DEFAULT_RECEIPT_FOOTER, branch_id)
+    else:
+        brand_name = _resolve_setting_from_map(settings_map, branch_id, 'receipt_brand_name', DEFAULT_RECEIPT_BRAND_NAME)
+        logo_filename = _resolve_setting_from_map(settings_map, branch_id, 'receipt_logo_filename', '')
+        email = _resolve_setting_from_map(settings_map, branch_id, 'receipt_email', '')
+        phone = _resolve_setting_from_map(settings_map, branch_id, 'receipt_phone', '')
+        address = _resolve_setting_from_map(settings_map, branch_id, 'receipt_address', '')
+        tagline = _resolve_setting_from_map(settings_map, branch_id, 'receipt_tagline', '')
+        tax_id = _resolve_setting_from_map(settings_map, branch_id, 'receipt_tax_id', '')
+        website = _resolve_setting_from_map(settings_map, branch_id, 'receipt_website', '')
+        show_branch_name = parse_receipt_bool(
+            _resolve_setting_from_map(settings_map, branch_id, 'receipt_show_branch_name', '1'), default=True
+        )
+        footer_message = _resolve_setting_from_map(settings_map, branch_id, 'receipt_footer_message', DEFAULT_RECEIPT_FOOTER)
+
+    identity = normalize_receipt_identity({
+        'brand_name': brand_name,
+        'logo_filename': logo_filename,
+        'email': email,
+        'phone': phone,
+        'address': address,
+        'tagline': tagline,
+        'tax_id': tax_id,
+        'website': website,
+        'show_branch_name': show_branch_name,
+        'footer_message': footer_message,
+    }, {
+        'email': branch.email if branch else '',
+        'phone': branch.phone if branch else '',
+        'address': branch.address if branch else '',
+    })
     return {
-        'brand_name': get_branch_setting('receipt_brand_name', DEFAULT_RECEIPT_BRAND_NAME, branch_id),
+        'brand_name': brand_name,
         'logo_filename': logo_filename,
         'logo_url': receipt_logo_url(logo_filename),
-        'email': get_branch_setting('receipt_email', '', branch_id),
-        'phone': get_branch_setting('receipt_phone', '', branch_id),
-        'address': get_branch_setting('receipt_address', '', branch_id),
-        'footer_message': get_branch_setting('receipt_footer_message', DEFAULT_RECEIPT_FOOTER, branch_id),
+        'email': email,
+        'phone': phone,
+        'address': address,
+        'tagline': tagline,
+        'tax_id': tax_id,
+        'website': website,
+        'show_branch_name': show_branch_name,
+        'footer_message': footer_message,
         'effective_email': identity['email'],
         'effective_phone': identity['phone'],
         'effective_address': identity['address'],
     }
+
+
+def get_branch_receipt_profile(branch, settings_map=None):
+    """Serialize a branch's full receipt management profile."""
+    if settings_map is None:
+        settings_map = _receipt_settings_lookup([branch.id])
+    customization = get_receipt_customization_settings(branch, settings_map=settings_map)
+    paper_size = normalize_receipt_paper_size(
+        _resolve_setting_from_map(settings_map, branch.id, 'receipt_paper_size', DEFAULT_RECEIPT_PAPER_SIZE)
+    )
+    override_keys = (
+        'receipt_brand_name', 'receipt_logo_filename', 'receipt_email',
+        'receipt_phone', 'receipt_address', 'receipt_footer_message',
+        'receipt_tagline', 'receipt_tax_id', 'receipt_website',
+        'receipt_show_branch_name', 'receipt_paper_size',
+    )
+    has_custom_override = any(
+        branch_setting_key(branch.id, field) in settings_map
+        for field in override_keys
+    )
+    updated_at = settings_map.get(branch_setting_key(branch.id, 'receipt_updated_at')) or None
+    return {
+        'branch_id': branch.id,
+        'branch_name': branch.name,
+        'branch_code': branch.code,
+        'is_active': bool(branch.is_active),
+        'is_default': bool(branch.is_default),
+        'branch_defaults': {
+            'address': branch.address or '',
+            'phone': branch.phone or '',
+            'email': branch.email or '',
+        },
+        'paper_size': paper_size,
+        'receipt_customization': customization,
+        'has_custom_override': has_custom_override,
+        'updated_at': updated_at,
+    }
+
+
+def _build_receipt_setting_updates(branch_id, customization, paper_size=None):
+    """Validate and build AppSetting key-value updates for a branch receipt profile."""
+    updates = {}
+    if paper_size is not None:
+        normalized_paper = str(paper_size).strip().upper()
+        if normalized_paper not in RECEIPT_PAPER_OPTIONS:
+            raise ValueError('Invalid receipt paper size')
+        updates[branch_setting_key(branch_id, 'receipt_paper_size')] = normalized_paper
+
+    if customization is not None:
+        if not isinstance(customization, dict):
+            raise ValueError('Invalid receipt customization')
+        if not str(customization.get('brand_name') or '').strip():
+            raise ValueError('Receipt brand name is required')
+        normalized_identity = normalize_receipt_identity({
+            'brand_name': customization.get('brand_name'),
+            'logo_filename': get_branch_setting('receipt_logo_filename', '', branch_id),
+            'email': customization.get('email'),
+            'phone': customization.get('phone'),
+            'address': customization.get('address'),
+            'tagline': customization.get('tagline'),
+            'tax_id': customization.get('tax_id'),
+            'website': customization.get('website'),
+            'show_branch_name': customization.get('show_branch_name', True),
+            'footer_message': customization.get('footer_message'),
+        })
+        updates.update({
+            branch_setting_key(branch_id, 'receipt_brand_name'): normalized_identity['brand_name'],
+            branch_setting_key(branch_id, 'receipt_email'): str(customization.get('email') or '').strip(),
+            branch_setting_key(branch_id, 'receipt_phone'): str(customization.get('phone') or '').strip(),
+            branch_setting_key(branch_id, 'receipt_address'): str(customization.get('address') or '').strip(),
+            branch_setting_key(branch_id, 'receipt_tagline'): normalized_identity['tagline'],
+            branch_setting_key(branch_id, 'receipt_tax_id'): normalized_identity['tax_id'],
+            branch_setting_key(branch_id, 'receipt_website'): normalized_identity['website'],
+            branch_setting_key(branch_id, 'receipt_show_branch_name'): '1' if normalized_identity['show_branch_name'] else '0',
+            branch_setting_key(branch_id, 'receipt_footer_message'): normalized_identity['footer_message'],
+        })
+
+    if updates:
+        updates[branch_setting_key(branch_id, 'receipt_updated_at')] = datetime.utcnow().isoformat() + 'Z'
+    return updates
+
+
+def _upsert_app_settings(updates):
+    if not updates:
+        return
+    existing = {
+        row.key: row
+        for row in AppSetting.query.filter(AppSetting.key.in_(list(updates.keys()))).all()
+    }
+    for key, value in updates.items():
+        row = existing.get(key)
+        if row:
+            row.value = value
+        else:
+            db.session.add(AppSetting(key=key, value=value))
 
 def receipt_logo_url(filename):
     return url_for('receipt_logo', filename=filename) if filename else None
@@ -1311,7 +1510,7 @@ ACCOUNTING_API_METHODS = {
 CASHIER_API_METHODS = {
     'api_auth_email': {'GET'}, 'api_user_email_start': {'POST'},
     'api_user_email_verify': {'POST'}, 'api_user_email_resend': {'POST'},
-    'api_settings': {'GET'}, 'api_current_branch': {'GET'},
+    'api_settings': {'GET'}, 'api_receipt_profiles': {'GET'}, 'api_current_branch': {'GET'},
     'api_categories': {'GET'}, 'api_single_category': {'GET'},
     'api_units': {'GET'}, 'api_units_convert': {'GET'},
     'api_products': {'GET'}, 'export_product_catalog': {'GET'},
@@ -1731,7 +1930,7 @@ class User(db.Model):
 class AppSetting(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(100), unique=True, nullable=False)
-    value = db.Column(db.String(255), nullable=False)
+    value = db.Column(db.Text, nullable=False)
 
 class Branch(db.Model):
     """Multi-branch support for POS system"""
@@ -4231,28 +4430,10 @@ def api_settings():
 
     customization = data.get('receipt_customization')
     if customization is not None:
-        if not isinstance(customization, dict):
-            return jsonify({'success': False, 'message': 'Invalid receipt customization'}), 400
-        if not str(customization.get('brand_name') or '').strip():
-            return jsonify({'success': False, 'message': 'Receipt brand name is required'}), 400
         try:
-            normalized_identity = normalize_receipt_identity({
-                'brand_name': customization.get('brand_name'),
-                'logo_filename': get_branch_setting('receipt_logo_filename', '', branch_id),
-                'email': customization.get('email'),
-                'phone': customization.get('phone'),
-                'address': customization.get('address'),
-                'footer_message': customization.get('footer_message'),
-            })
+            updated_settings.update(_build_receipt_setting_updates(branch_id, customization))
         except ValueError as error:
             return jsonify({'success': False, 'message': str(error)}), 400
-        updated_settings.update({
-            branch_setting_key(branch_id, 'receipt_brand_name'): normalized_identity['brand_name'],
-            branch_setting_key(branch_id, 'receipt_email'): str(customization.get('email') or '').strip(),
-            branch_setting_key(branch_id, 'receipt_phone'): str(customization.get('phone') or '').strip(),
-            branch_setting_key(branch_id, 'receipt_address'): str(customization.get('address') or '').strip(),
-            branch_setting_key(branch_id, 'receipt_footer_message'): normalized_identity['footer_message'],
-        })
 
     if updated_settings:
         for key, value in updated_settings.items():
@@ -5051,16 +5232,14 @@ def mmqr_image(filename):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
-@app.route('/api/settings/receipt-logo', methods=['POST', 'DELETE'])
-@manager_required
-def api_receipt_logo():
-    branch_id = get_current_branch_id()
-    expected_branch = request.values.get('branch_id')
-    if not branch_id or (expected_branch and str(expected_branch) != str(branch_id)):
-        return jsonify({'success': False, 'message': 'Active branch changed. Reload settings and try again'}), 409
+def _handle_branch_receipt_logo_upload(branch_id):
     if request.method == 'DELETE':
-        set_branch_setting('receipt_logo_filename', '', branch_id)
-        return jsonify({'success': True, 'branch_id': branch_id, 'message': 'Receipt logo removed', 'logo_url': None})
+        _upsert_app_settings({
+            branch_setting_key(branch_id, 'receipt_logo_filename'): '',
+            branch_setting_key(branch_id, 'receipt_updated_at'): datetime.utcnow().isoformat() + 'Z',
+        })
+        db.session.commit()
+        return jsonify({'success': True, 'branch_id': branch_id, 'message': 'Receipt logo removed', 'logo_filename': '', 'logo_url': None})
 
     logo = request.files.get('logo')
     if not logo or not logo.filename:
@@ -5079,13 +5258,181 @@ def api_receipt_logo():
     if os.path.getsize(destination) > 512 * 1024:
         os.remove(destination)
         return jsonify({'success': False, 'message': 'Receipt logo must be 512 KB or smaller'}), 413
-    set_branch_setting('receipt_logo_filename', filename, branch_id)
+    _upsert_app_settings({
+        branch_setting_key(branch_id, 'receipt_logo_filename'): filename,
+        branch_setting_key(branch_id, 'receipt_updated_at'): datetime.utcnow().isoformat() + 'Z',
+    })
+    db.session.commit()
     return jsonify({
         'success': True,
         'branch_id': branch_id,
         'message': 'Receipt logo updated',
         'logo_filename': filename,
         'logo_url': receipt_logo_url(filename)
+    })
+
+
+@app.route('/api/settings/receipt-logo', methods=['POST', 'DELETE'])
+@manager_required
+def api_receipt_logo():
+    branch_id = get_current_branch_id()
+    expected_branch = request.values.get('branch_id')
+    if not branch_id or (expected_branch and str(expected_branch) != str(branch_id)):
+        return jsonify({'success': False, 'message': 'Active branch changed. Reload settings and try again'}), 409
+    return _handle_branch_receipt_logo_upload(branch_id)
+
+
+@app.route('/api/settings/receipt-profiles', methods=['GET'])
+@login_required
+def api_receipt_profiles():
+    """Return receipt profiles for all branches (managers/bosses) or current branch (staff)."""
+    active_branch_id = get_current_branch_id()
+    if session.get('role') in ADMIN_ROLES:
+        branches = Branch.query.order_by(Branch.is_default.desc(), Branch.name.asc(), Branch.id.asc()).all()
+    else:
+        branch = db.session.get(Branch, active_branch_id) if active_branch_id else None
+        branches = [branch] if branch else []
+
+    settings_map = _receipt_settings_lookup([b.id for b in branches])
+    profiles = [get_branch_receipt_profile(b, settings_map=settings_map) for b in branches]
+    return jsonify({
+        'success': True,
+        'active_branch_id': active_branch_id,
+        'profiles': profiles,
+    })
+
+
+@app.route('/api/settings/receipt-profiles/<int:branch_id>', methods=['GET', 'PUT'])
+@login_required
+def api_branch_receipt_profile(branch_id):
+    """Get or update receipt settings for a specific branch without switching active branch."""
+    branch = db.session.get(Branch, branch_id)
+    if not branch:
+        return jsonify({'success': False, 'message': 'Branch not found'}), 404
+
+    if request.method == 'GET':
+        if session.get('role') not in ADMIN_ROLES and branch_id != get_current_branch_id():
+            return jsonify({'success': False, 'message': 'Manager access required'}), 403
+        return jsonify({'success': True, 'profile': get_branch_receipt_profile(branch)})
+
+    if session.get('role') not in ADMIN_ROLES:
+        return jsonify({'success': False, 'message': 'Manager access required'}), 403
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'success': False, 'message': 'Invalid JSON payload'}), 400
+
+    customization = data.get('receipt_customization')
+    if customization is None and any(k in data for k in ('brand_name', 'email', 'phone', 'address', 'footer_message', 'tagline', 'tax_id', 'website', 'show_branch_name')):
+        customization = data
+    paper_size = data.get('paper_size') if 'paper_size' in data else data.get('receipt_paper_size')
+
+    try:
+        updates = _build_receipt_setting_updates(branch_id, customization, paper_size=paper_size)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
+    if not updates:
+        return jsonify({'success': False, 'message': 'No receipt settings provided'}), 400
+
+    _upsert_app_settings(updates)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'message': f'Receipt settings saved for {branch.name}',
+        'branch_id': branch.id,
+        'profile': get_branch_receipt_profile(branch),
+    })
+
+
+@app.route('/api/settings/receipt-profiles/<int:branch_id>/logo', methods=['POST', 'DELETE'])
+@manager_required
+def api_branch_receipt_profile_logo(branch_id):
+    branch = db.session.get(Branch, branch_id)
+    if not branch:
+        return jsonify({'success': False, 'message': 'Branch not found'}), 404
+    resp = _handle_branch_receipt_logo_upload(branch_id)
+    if isinstance(resp, tuple):
+        return resp
+    payload = resp.get_json()
+    if payload and payload.get('success'):
+        payload['profile'] = get_branch_receipt_profile(branch)
+        return jsonify(payload)
+    return resp
+
+
+@app.route('/api/settings/receipt-profiles/bulk-apply', methods=['POST'])
+@manager_required
+def api_bulk_apply_receipt_profiles():
+    """Copy selected receipt fields from one branch to many branches at once."""
+    data = request.get_json(silent=True) or {}
+    source_branch_id = data.get('source_branch_id')
+    try:
+        source_branch_id = int(source_branch_id)
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Select a source branch'}), 400
+
+    source_branch = db.session.get(Branch, source_branch_id)
+    if not source_branch:
+        return jsonify({'success': False, 'message': 'Source branch not found'}), 404
+
+    requested_fields = data.get('fields')
+    if not isinstance(requested_fields, list) or not requested_fields:
+        return jsonify({'success': False, 'message': 'Select at least one field to copy'}), 400
+    fields = [str(f).strip() for f in requested_fields if str(f).strip() in RECEIPT_BULK_COPY_FIELD_MAP]
+    if not fields:
+        return jsonify({'success': False, 'message': 'No valid receipt fields selected'}), 400
+
+    raw_targets = data.get('target_branch_ids')
+    if raw_targets == 'all':
+        target_branches = Branch.query.filter(
+            Branch.id != source_branch_id,
+            Branch.is_active.is_(True),
+        ).order_by(Branch.is_default.desc(), Branch.name.asc(), Branch.id.asc()).all()
+    elif isinstance(raw_targets, list) and raw_targets:
+        clean_ids = []
+        for raw_id in raw_targets:
+            try:
+                bid = int(raw_id)
+            except (TypeError, ValueError):
+                continue
+            if bid != source_branch_id and bid not in clean_ids:
+                clean_ids.append(bid)
+        if not clean_ids:
+            return jsonify({'success': False, 'message': 'Select at least one other target branch'}), 400
+        target_branches = Branch.query.filter(Branch.id.in_(clean_ids)).all()
+    else:
+        return jsonify({'success': False, 'message': 'Select target branches to update'}), 400
+
+    if not target_branches:
+        return jsonify({'success': False, 'message': 'No matching target branches found'}), 400
+
+    all_ids = [source_branch_id] + [b.id for b in target_branches]
+    settings_map = _receipt_settings_lookup(all_ids)
+
+    source_values = {}
+    for field in fields:
+        setting_key, default_val = RECEIPT_BULK_COPY_FIELD_MAP[field]
+        source_values[setting_key] = _resolve_setting_from_map(settings_map, source_branch_id, setting_key, default_val)
+
+    now_iso = datetime.utcnow().isoformat() + 'Z'
+    updates = {}
+    for target in target_branches:
+        for setting_key, val in source_values.items():
+            updates[branch_setting_key(target.id, setting_key)] = val
+        updates[branch_setting_key(target.id, 'receipt_updated_at')] = now_iso
+
+    _upsert_app_settings(updates)
+    db.session.commit()
+
+    all_branches = Branch.query.order_by(Branch.is_default.desc(), Branch.name.asc(), Branch.id.asc()).all()
+    refreshed_map = _receipt_settings_lookup([b.id for b in all_branches])
+    return jsonify({
+        'success': True,
+        'message': f'Applied {len(fields)} receipt setting(s) from {source_branch.name} to {len(target_branches)} branch(es)',
+        'updated_count': len(target_branches),
+        'updated_branch_ids': [b.id for b in target_branches],
+        'profiles': [get_branch_receipt_profile(b, settings_map=refreshed_map) for b in all_branches],
     })
 
 @app.route('/uploads/po-logos/<path:filename>')

@@ -135,6 +135,19 @@ def _parse_breakdown(raw):
         return None
 
 
+def _cash_sale_change(sale_total, cash_received, refund_amount):
+    """Return exact cash change given for a cash sale, falling back to cash_received - total."""
+    recorded = _dec(refund_amount)
+    if recorded > Decimal('0.00'):
+        return recorded
+    if cash_received is not None:
+        cash_in = _dec(cash_received)
+        total = _dec(sale_total)
+        if cash_in > total:
+            return (cash_in - total).quantize(CENT, rounding=ROUND_HALF_UP)
+    return Decimal('0.00')
+
+
 def compute_shift_metrics(db, models, shift):
     """Compute exact financial totals for a shift from linked sales and returns."""
     Sale = models['Sale']
@@ -200,7 +213,7 @@ def compute_shift_metrics(db, models, shift):
         elif method == 'cash':
             cash_sales += sale_total
             sale_cash_in = _dec(sale.cash_received) if sale.cash_received is not None else sale_total
-            sale_change = _dec(sale.refund_amount)
+            sale_change = _cash_sale_change(sale_total, sale.cash_received, sale.refund_amount)
             cash_received_total += sale_cash_in
             change_given_total += sale_change
             payment_totals['cash'] += sale_total
@@ -481,7 +494,11 @@ def serialize_shift(db, models, shift, *, include_transactions=False,
                 'total': float(_dec(s.total)),
                 'tax': float(_dec(s.tax)),
                 'cash_received': float(_dec(s.cash_received)) if s.cash_received is not None else None,
-                'change_given': float(_dec(s.refund_amount)),
+                'change_given': float(
+                    _cash_sale_change(s.total, s.cash_received, s.refund_amount)
+                    if (s.payment_method or 'cash').strip().lower() == 'cash'
+                    else _dec(s.refund_amount)
+                ),
                 'payment_method': s.payment_method,
                 'payment_breakdown': _parse_breakdown(s.payment_breakdown),
             }
@@ -795,7 +812,7 @@ def list_shifts(db, models, *, actor_user_id, actor_role, branch_id, args):
             bucket = sale_cash_map[sid]
             if m_norm == 'cash':
                 bucket['cash_received'] += _dec(cash_in) if cash_in is not None else _dec(total_val)
-                bucket['change_given'] += _dec(change_val)
+                bucket['change_given'] += _cash_sale_change(total_val, cash_in, change_val)
             elif m_norm == 'split_payment':
                 bd = _parse_breakdown(breakdown_raw) or {}
                 if 'cash' in bd:

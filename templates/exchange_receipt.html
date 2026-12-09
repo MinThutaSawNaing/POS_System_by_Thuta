@@ -73,9 +73,12 @@
         <header class="center">
           {% if exchange.logo_url %}<img class="receipt-logo" src="{{ exchange.logo_url }}" alt="{{ exchange.brand_name }} logo" />{% endif %}
           <h1 class="brand">{{ exchange.brand_name }}</h1>
-          {% if exchange.branch.name %}<div class="branch-name">{{ exchange.branch.name }}</div>{% endif %}
+          {% if exchange.tagline %}<div class="contact">{{ exchange.tagline }}</div>{% endif %}
+          {% if exchange.show_branch_name and exchange.branch.name %}<div class="branch-name">{{ exchange.branch.name }}</div>{% endif %}
           {% for address_line in exchange.address_lines %}<div class="contact">{{ address_line }}</div>{% endfor %}
           {% if exchange.phone or exchange.email %}<div class="contact">{{ exchange.phone }}{% if exchange.phone and exchange.email %} · {% endif %}{{ exchange.email }}</div>{% endif %}
+          {% if exchange.website %}<div class="contact">{{ exchange.website }}</div>{% endif %}
+          {% if exchange.tax_id %}<div class="contact">{{ exchange.tax_id }}</div>{% endif %}
         </header>
         <hr class="rule strong" />
         <div class="doc-title center">{{ exchange.document_title }}</div>

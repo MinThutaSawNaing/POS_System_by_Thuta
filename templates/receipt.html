@@ -72,9 +72,12 @@
         <header class="center">
           {% if receipt.logo_url %}<img class="receipt-logo" src="{{ receipt.logo_url }}" alt="{{ receipt.brand_name }} logo" />{% endif %}
           <h1 class="brand">{{ receipt.brand_name }}</h1>
-          {% if receipt.branch.name %}<div class="branch-name">{{ receipt.branch.name }}</div>{% endif %}
+          {% if receipt.tagline %}<div class="contact">{{ receipt.tagline }}</div>{% endif %}
+          {% if receipt.show_branch_name and receipt.branch.name %}<div class="branch-name">{{ receipt.branch.name }}</div>{% endif %}
           {% for address_line in receipt.address_lines %}<div class="contact">{{ address_line }}</div>{% endfor %}
           {% if receipt.phone or receipt.email %}<div class="contact">{{ receipt.phone }}{% if receipt.phone and receipt.email %} · {% endif %}{{ receipt.email }}</div>{% endif %}
+          {% if receipt.website %}<div class="contact">{{ receipt.website }}</div>{% endif %}
+          {% if receipt.tax_id %}<div class="contact">{{ receipt.tax_id }}</div>{% endif %}
         </header>
         <hr class="rule strong" />
         <div class="meta-row"><span>Receipt</span><span>{{ receipt.receipt_number }}</span></div>

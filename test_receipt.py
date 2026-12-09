@@ -269,6 +269,36 @@ class ReceiptTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertIn("Thanks &lt;b&gt;friend&lt;/b&gt;", html)
 
+    def test_extended_receipt_fields_render_and_escape_cleanly(self):
+        snapshot = self._snapshot()
+        snapshot["receipt_identity"] = {
+            "brand_name": "Star Coffee",
+            "logo_filename": "",
+            "tagline": "Open 24/7 <Fresh>",
+            "tax_id": "TIN-998877",
+            "website": "www.starcoffee.example",
+            "show_branch_name": False,
+            "email": "branch12@starcoffee.example",
+            "phone": "+95 9 777 888",
+            "address": "No. 12 Pyay Rd\nYangon",
+            "footer_message": "See you soon!",
+        }
+        view = build_receipt_view(snapshot, RECEIPT_PAPER_80MM)
+        self.assertEqual(view["tagline"], "Open 24/7 <Fresh>")
+        self.assertEqual(view["tax_id"], "TIN-998877")
+        self.assertEqual(view["website"], "www.starcoffee.example")
+        self.assertFalse(view["show_branch_name"])
+
+        template_folder = Path(__file__).resolve().parent / "templates"
+        flask_app = Flask(__name__, template_folder=str(template_folder))
+        with flask_app.app_context():
+            html = render_template("receipt.html", receipt=view)
+
+        self.assertIn("Open 24/7 &lt;Fresh&gt;", html)
+        self.assertIn("TIN-998877", html)
+        self.assertIn("www.starcoffee.example", html)
+        self.assertNotIn('<div class="branch-name">Main Branch</div>', html)
+
 
 if __name__ == "__main__":
     unittest.main()

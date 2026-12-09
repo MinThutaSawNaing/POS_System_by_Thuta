@@ -20,7 +20,23 @@ RECEIPT_IDENTITY_LIMITS = {
     "phone": 30,
     "address": 300,
     "footer_message": 200,
+    "tagline": 160,
+    "tax_id": 60,
+    "website": 120,
 }
+
+
+def parse_receipt_bool(value: Any, default: bool = True) -> bool:
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in {"1", "true", "yes", "on"}:
+        return True
+    if text in {"0", "false", "no", "off"}:
+        return False
+    return default
 
 PAPER_PROFILES = {
     RECEIPT_PAPER_58MM: {
@@ -89,12 +105,16 @@ def normalize_receipt_identity(
     """Validate receipt identity and resolve blank contact overrides from a branch."""
     values = values or {}
     branch = branch or {}
-    normalized = {
+    normalized: dict[str, Any] = {
         "brand_name": str(values.get("brand_name") or DEFAULT_RECEIPT_BRAND_NAME).strip(),
         "logo_filename": str(values.get("logo_filename") or "").strip(),
         "email": str(values.get("email") or "").strip() or str(branch.get("email") or "").strip(),
         "phone": str(values.get("phone") or "").strip() or str(branch.get("phone") or "").strip(),
         "address": str(values.get("address") or "").strip() or str(branch.get("address") or "").strip(),
+        "tagline": str(values.get("tagline") or "").strip(),
+        "tax_id": str(values.get("tax_id") or "").strip(),
+        "website": str(values.get("website") or "").strip(),
+        "show_branch_name": parse_receipt_bool(values.get("show_branch_name"), default=True),
         "footer_message": str(
             values.get("footer_message")
             if "footer_message" in values
@@ -291,6 +311,10 @@ def build_delivery_slip_view(slip: Mapping[str, Any], paper_size: Any) -> dict[s
         "is_narrow": profile["width_mm"] == 58,
         "brand_name": identity["brand_name"],
         "logo_filename": identity["logo_filename"],
+        "tagline": identity["tagline"],
+        "tax_id": identity["tax_id"],
+        "website": identity["website"],
+        "show_branch_name": identity["show_branch_name"],
         "email": identity["email"],
         "phone": identity["phone"],
         "address_lines": identity["address"].splitlines() if identity["address"] else [],
@@ -376,6 +400,10 @@ def build_receipt_view(snapshot: Mapping[str, Any], paper_size: Any) -> dict[str
         "pos_name": identity["brand_name"],
         "brand_name": identity["brand_name"],
         "logo_filename": identity["logo_filename"],
+        "tagline": identity["tagline"],
+        "tax_id": identity["tax_id"],
+        "website": identity["website"],
+        "show_branch_name": identity["show_branch_name"],
         "email": identity["email"],
         "phone": identity["phone"],
         "address_lines": identity["address"].splitlines() if identity["address"] else [],
@@ -484,6 +512,10 @@ def build_return_exchange_view(record: Mapping[str, Any], paper_size: Any) -> di
         "is_narrow": profile["width_mm"] == 58,
         "brand_name": identity["brand_name"],
         "logo_filename": identity["logo_filename"],
+        "tagline": identity["tagline"],
+        "tax_id": identity["tax_id"],
+        "website": identity["website"],
+        "show_branch_name": identity["show_branch_name"],
         "email": identity["email"],
         "phone": identity["phone"],
         "address_lines": identity["address"].splitlines() if identity["address"] else [],
