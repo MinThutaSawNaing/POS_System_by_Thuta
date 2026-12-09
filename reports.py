@@ -169,6 +169,7 @@ WAREHOUSE_STOCK_COLUMNS = (
     column("product_branch", "Catalog Branch", width=20),
     column("barcode", "Barcode", width=18),
     column("sku", "SKU", width=18),
+    column("product_number", "Product No.", width=18),
     column("location", "Location", width=14),
     column("batch_number", "Batch", width=16),
     column("quantity", "Qty", width=9, align="right", kind="int"),
@@ -200,6 +201,7 @@ PURCHASE_ORDER_ITEM_COLUMNS = (
     column("product_branch", "Product Branch", width=20),
     column("product_name", "Product Name", width=34),
     column("sku", "SKU", width=18),
+    column("product_number", "Product No.", width=18),
     column("ordered_qty", "Ordered", width=10, align="right", kind="int"),
     column("received_qty", "Received", width=10, align="right", kind="int"),
     column("progress_percent", "Progress", width=12, align="right", kind="percent"),
@@ -442,6 +444,7 @@ def build_warehouse_stock_report(
             "product_branch": str(record.get("product_branch") or ""),
             "barcode": record.get("barcode"),
             "sku": record.get("sku") or record.get("product_sku"),
+            "product_number": record.get("product_number"),
             "location": record.get("location"),
             "batch_number": record.get("batch_number"),
             "quantity": quantity,
@@ -501,6 +504,7 @@ def build_product_catalog_report(
         "branch_code": record.get("branch_code"),
         "barcode": record.get("barcode"),
         "sku": record.get("sku"),
+        "product_number": record.get("product_number"),
         "product_name": str(record.get("product_name") or ""),
         "category": record.get("category"),
         "price": round_money_value(record.get("price")),
@@ -518,6 +522,7 @@ def build_product_catalog_report(
               if include_branch else ()),
             column("barcode", "Barcode", width=18),
             column("sku", "SKU", width=18),
+            column("product_number", "Product Number", width=18),
             column("product_name", "Product Name", width=32),
             column("category", "Category", width=18),
             column("price", "Price", width=13, align="right", kind="money"),
@@ -553,6 +558,7 @@ def build_catalog_differences_report(
         "product_name": str(record.get("product_name") or ""),
         "barcode": record.get("barcode"),
         "sku": record.get("sku"),
+        "product_number": record.get("product_number"),
         "present_in": str(record.get("present_in") or ""),
         "missing_from": str(record.get("missing_from") or ""),
         "result": str(record.get("result") or ""),
@@ -575,6 +581,7 @@ def build_catalog_differences_report(
             column("product_name", "Product", width=32),
             column("barcode", "Barcode", width=18),
             column("sku", "SKU", width=18),
+            column("product_number", "Product No.", width=18),
             column("present_in", "Present in", width=26),
             column("missing_from", "Missing from", width=26),
             column("result", "Result", width=16),
@@ -599,6 +606,7 @@ LOW_STOCK_COLUMNS = (
     column("product_name", "Product Name", width=34),
     column("barcode", "Barcode", width=18),
     column("sku", "SKU", width=18),
+    column("product_number", "Product No.", width=18),
     column("category", "Category", width=18),
     column("current_stock", "On hand", width=10, align="right", kind="int"),
     column("reorder_point", "Reorder at", width=11, align="right", kind="int"),
@@ -634,6 +642,7 @@ def build_low_stock_report(
             "product_name": str(record.get("name") or record.get("product_name") or "Unknown"),
             "barcode": record.get("barcode"),
             "sku": record.get("sku"),
+            "product_number": record.get("product_number"),
             "category": record.get("category"),
             "current_stock": current,
             "reorder_point": int(round(number_value(record.get("reorder_point")))),
@@ -778,6 +787,7 @@ def build_purchase_order_item_rows(
                 "product_branch": str(record.get("product_branch") or ""),
                 "product_name": str(item.get("product_name") or "Unknown product"),
                 "sku": item.get("sku") or item.get("product_sku"),
+                "product_number": item.get("product_number"),
                 "ordered_qty": ordered,
                 "received_qty": received,
                 "progress_percent": round(received / ordered * 100) if ordered else 0,
@@ -1292,8 +1302,8 @@ def _write_worksheet(
             align = str(entry.get("align") or "left")
             cell_format = number_formats[(align, kind)]
             value = row.get(entry.get("key"))
-            if entry.get("key") == "sku":
-                # Optional SKU must round-trip as blank, not a display placeholder.
+            if entry.get("key") in ("sku", "product_number"):
+                # Optional SKU and Product Number must round-trip as blank, not a display placeholder.
                 # Write identifiers as text to retain leading zeros and avoid formulas.
                 worksheet.write_string(excel_row, index, str(value) if value is not None else "", cell_format)
             elif kind in ("money", "int", "percent"):

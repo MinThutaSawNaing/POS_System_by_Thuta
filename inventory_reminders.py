@@ -61,9 +61,14 @@ def reminder_email(branch_name, items, brand_name=''):
         '',
     ]
     for item in items:
-        sku = f" [SKU {item['sku']}]" if item.get('sku') else ''
+        tags = []
+        if item.get('sku'):
+            tags.append(f"SKU {item['sku']}")
+        if item.get('product_number'):
+            tags.append(f"Prod No. {item['product_number']}")
+        ident = f" [{' | '.join(tags)}]" if tags else ''
         lines.append(
-            f"- {item['name']}{sku}: {item['current_stock']} on hand, "
+            f"- {item['name']}{ident}: {item['current_stock']} on hand, "
             f"MOQ {item['moq']}, suggested order {item['suggested_qty']}")
     lines += ['',
               'Restock in Warehouse, then transfer the units to the branch so '
@@ -78,6 +83,8 @@ def reminder_email(branch_name, items, brand_name=''):
         f'<strong>{_escape(item["name"])}</strong>'
         + (f'<div style="color:#6f6f6f;font-size:12px;">SKU {_escape(item["sku"])}</div>'
            if item.get('sku') else '')
+        + (f'<div style="color:#6f6f6f;font-size:12px;">Prod No. {_escape(item["product_number"])}</div>'
+           if item.get('product_number') else '')
         + '</td>'
         f'<td style="padding:8px 12px;border-bottom:1px solid #ececec;text-align:right;">'
         f'{_escape(item["current_stock"])}</td>'
@@ -183,6 +190,7 @@ def register_inventory_reminders(app, db, pos):
                 'name': product.name,
                 'barcode': product.barcode,
                 'sku': product.sku,
+                'product_number': getattr(product, 'product_number', None),
                 'category': product.category,
                 'current_stock': current,
                 'moq': moq_value,

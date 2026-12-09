@@ -188,13 +188,13 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "search_products": {
         "name": "search_products",
-        "description": "Search products in the active branch by exact case-insensitive SKU first, then name, barcode or category. SKU is distinct from barcode. Returns SKU, stock level, price, cost and status for every matching product.",
+        "description": "Search products in the active branch by exact case-insensitive SKU or product number first, then name, barcode or category. SKU and product number are distinct from barcode. Returns SKU, product number, stock level, price, cost and status for every matching product.",
         "parameters": {
             "type": "object",
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Exact SKU (case insensitive), product name, barcode or category. SKU fragments are not searched."
+                    "description": "Exact SKU or product number (case insensitive), product name, barcode or category. SKU and product number fragments are not searched."
                 },
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10}
             },
@@ -225,9 +225,9 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "get_purchase_order_products": {
         "name": "get_purchase_order_products",
-        "description": "Find shared purchase-order product choices across branches by exact case-insensitive SKU first, then name. Same SKU in multiple branches returns all choices with branch IDs; resolve ambiguity and use explicit product IDs for PO items. Normal product tools remain branch-local.",
+        "description": "Find shared purchase-order product choices across branches by exact case-insensitive SKU or product number first, then name. Same SKU or product number in multiple branches returns all choices with branch IDs; resolve ambiguity and use explicit product IDs for PO items. Normal product tools remain branch-local.",
         "parameters": {"type": "object", "properties": {
-            "query": {"type": "string", "description": "Optional exact SKU or product name filter."},
+            "query": {"type": "string", "description": "Optional exact SKU, product number, or product name filter."},
             "limit": {"type": "integer", "description": "Maximum choices (1-100)."}}}
     },
     "get_supplier_details": {
@@ -466,7 +466,8 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                     "type": "string",
                     "description": "Alternative: the barcode of the product."
                 },
-                "sku": {"type": "string", "description": "Alternative: exact case-insensitive SKU in the active branch, distinct from barcode."}
+                "sku": {"type": "string", "description": "Alternative: exact case-insensitive SKU in the active branch, distinct from barcode."},
+                "product_number": {"type": "string", "description": "Alternative: exact case-insensitive product number in the active branch, distinct from barcode and SKU."}
             }
         }
     },
@@ -557,6 +558,7 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                 "reorder_quantity": {"type": "integer", "description": "Reorder quantity, >= 0. Default 50."},
                 "barcode": {"type": "string", "description": "Optional barcode."},
                 "sku": {"type": "string", "description": "Optional branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."},
+                "product_number": {"type": "string", "description": "Optional branch-unique product number (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."},
                 "product_id": {"type": "integer", "description": "Provide to update an existing product instead of creating one."}
             },
             "required": ["name", "price"]
@@ -703,7 +705,7 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "update_product": {
         "name": "update_product",
-        "description": "Rename or partially edit one existing product: name, barcode, SKU, category, price, cost, tax rate or reorder settings. Only the fields you pass change; stock is untouched (use adjust_product_stock). Use get_product_details or search_products first to find product_id.",
+        "description": "Rename or partially edit one existing product: name, barcode, SKU, product number, category, price, cost, tax rate or reorder settings. Only the fields you pass change; stock is untouched (use adjust_product_stock). Use get_product_details or search_products first to find product_id.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -711,6 +713,7 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                 "name": {"type": "string", "description": "New product name, for a rename."},
                 "barcode": {"type": "string", "description": "New barcode value."},
                 "sku": {"type": "string", "description": "New branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."},
+                "product_number": {"type": "string", "description": "New branch-unique product number (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."},
                 "category": {"type": "string", "description": "Category name to move the product into."},
                 "price": {"type": "number", "description": "New selling price, >= 0."},
                 "cost": {"type": "number", "description": "New unit cost, >= 0."},
@@ -1263,13 +1266,13 @@ TOOL_SCHEMAS: Dict[str, Dict] = {
 # ==============================================================================
 TOOL_OUTPUT_HINTS: Dict[str, str] = {
     "search_products":
-        "total_products, inventory[] {product_id, name, barcode, sku, category, current_stock, price, cost, status}",
+        "total_products, inventory[] {product_id, name, barcode, sku, product_number, category, current_stock, price, cost, status}",
     "get_inventory_status":
-        "total_products, inventory[] {product_id, name, barcode, sku, current_stock, reorder_point, price, cost, status}",
+        "total_products, inventory[] {product_id, name, barcode, sku, product_number, current_stock, reorder_point, price, cost, status}",
     "get_product_details":
-        "product_id, name, barcode, sku, category, price, cost, stock, tax_rate, supplier_prices[] {supplier_id, agreed_price}",
+        "product_id, name, barcode, sku, product_number, category, price, cost, stock, tax_rate, supplier_prices[] {supplier_id, agreed_price}",
     "get_low_stock_items":
-        "summary {low_stock_count, out_of_stock_count}, items[] {product_id, name, barcode, sku, current_stock, suggested_reorder_qty, unit_cost}",
+        "summary {low_stock_count, out_of_stock_count}, items[] {product_id, name, barcode, sku, product_number, current_stock, suggested_reorder_qty, unit_cost}",
     "get_supplier_list":
         "total_suppliers, suppliers[] {supplier_id, name, category, phone, quality_rating}",
     "get_supplier_details":
@@ -1279,7 +1282,7 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
     "get_purchase_orders":
         "total_orders, orders[] {po_id, po_number, supplier_id, status, total_amount, notes, items[] {purchase_order_item_id, product_id, ordered_qty, received_qty, unit_cost}}",
     "get_purchase_order_products":
-        "total_products, products[] {product_id, name, sku, branch_id, cost}",
+        "total_products, products[] {product_id, name, sku, product_number, branch_id, cost}",
     "get_warehouse_inventory":
         "total_items, warehouse_items[] {warehouse_item_id, product_id, product_name, quantity, batch_number}",
     "get_warehouse_transfer_history":
@@ -1364,6 +1367,28 @@ class AITools:
                 return None, {"error": "SKU already exists in the active branch"}
         return sku, None
 
+    def _validate_product_number(self, product_number, product_id=None):
+        """Validate before touching an ORM object; omitted product_number leaves it alone."""
+        if product_number is None:
+            return None, None
+        if not isinstance(product_number, str):
+            return None, {"error": "product_number must be a string"}
+        product_number = product_number.strip() or None
+        if product_number and len(product_number) > 100:
+            return None, {"error": "product_number must be at most 100 characters"}
+        Product = self._get_model('Product')
+        if product_number:
+            if not hasattr(Product, 'product_number'):
+                return None, {"error": "Product number support is unavailable until the backend is integrated"}
+            duplicate = Product.query.filter(
+                Product.branch_id == self._branch_id(),
+                self.db.func.lower(Product.product_number) == product_number.lower())
+            if product_id is not None:
+                duplicate = duplicate.filter(Product.id != product_id)
+            if duplicate.first():
+                return None, {"error": "Product number already exists in the active branch"}
+        return product_number, None
+
     def _supplier_category(self, category=None, category_id=None):
         """Shared supplier choices must never resolve ambiguous names with first()."""
         Category = self._get_model('Category')
@@ -1417,6 +1442,7 @@ class AITools:
                 "product_id": product.id,
                 "name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "barcode": product.barcode,
                 "category": product.category,
                 "current_stock": current_stock,
@@ -1455,6 +1481,7 @@ class AITools:
                     "product_id": product.id,
                     "name": product.name,
                     "sku": getattr(product, "sku", None),
+                    "product_number": getattr(product, "product_number", None),
                     "barcode": product.barcode,
                     "category": product.category,
                     "current_stock": current_stock,
@@ -1489,11 +1516,16 @@ class AITools:
             return self._scope({"total_products": 0, "inventory": [], "suggestions": []})
         base = self._branch_filter(Product.query, Product)
         sku_column = getattr(Product, 'sku', None)
+        pn_column = getattr(Product, 'product_number', None)
         sku_identifier = bool(re.fullmatch(
             r'(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]+(?:[-_.:/][A-Za-z0-9]+)+', query_text))
         rows = (base.filter(self.db.func.lower(sku_column) == query_text.lower()).all()
                 if sku_column is not None else [])
         matched_by = "sku" if rows else "name"
+        if not rows and pn_column is not None:
+            rows = base.filter(self.db.func.lower(pn_column) == query_text.lower()).all()
+            if rows:
+                matched_by = "product_number"
         if not rows and sku_identifier:
             # A missing identifier must not degrade to a similarly named item.
             rows = base.filter(Product.barcode == query_text).all()
@@ -1522,6 +1554,7 @@ class AITools:
                 "product_id": product.id,
                 "name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "branch_id": getattr(product, "branch_id", None),
                 "barcode": product.barcode,
                 "category": product.category,
@@ -1626,18 +1659,25 @@ class AITools:
         if query:
             query = str(query).strip()
             sku_column = getattr(Product, 'sku', None)
+            pn_column = getattr(Product, 'product_number', None)
             sku_matches = (choices.filter(self.db.func.lower(sku_column) == query.lower())
                            if sku_column is not None else None)
+            pn_matches = (choices.filter(self.db.func.lower(pn_column) == query.lower())
+                          if pn_column is not None else None)
             if sku_matches is not None and sku_matches.first():
                 # Procurement is shared: return all branch choices, never pick one.
                 choices = sku_matches
+            elif pn_matches is not None and pn_matches.first():
+                choices = pn_matches
             elif re.fullmatch(r'(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]+(?:[-_.:/][A-Za-z0-9]+)+', query):
                 choices = choices.filter(Product.barcode == query)
             else:
                 choices = choices.filter(Product.name.ilike(f'%{query}%'))
         products = choices.order_by(Product.name, Product.id).limit(self._limit(limit, 50)).all()
         rows = [{"product_id": p.id, "name": p.name, "branch_id": p.branch_id,
-                 "sku": getattr(p, "sku", None), "cost": money_str(p.cost or 0)} for p in products]
+                 "sku": getattr(p, "sku", None),
+                 "product_number": getattr(p, "product_number", None),
+                 "cost": money_str(p.cost or 0)} for p in products]
         return {"products": rows, "total_products": len(rows)}
         
     def get_supplier_details(self, supplier_id: int) -> Dict[str, Any]:
@@ -1657,6 +1697,7 @@ class AITools:
                 "product_id": pa.product_id,
                 "product_name": pa.product.name if pa.product else None,
                 "sku": getattr(pa.product, "sku", None),
+                "product_number": getattr(pa.product, "product_number", None),
                 "agreed_price": money_str(pa.agreed_price),
                 "valid_from": pa.valid_from.isoformat() if pa.valid_from else None,
                 "valid_to": pa.valid_to.isoformat() if pa.valid_to else None
@@ -1717,6 +1758,7 @@ class AITools:
                     "product_branch_id": item.product.branch_id if item.product else None,
                     "product_name": item.product.name if item.product else None,
                     "sku": getattr(item.product, "sku", None),
+                    "product_number": getattr(item.product, "product_number", None),
                     "ordered_qty": item.ordered_qty,
                     "received_qty": item.received_qty,
                     "unit_cost": money_str(item.unit_cost or 0)
@@ -1810,6 +1852,7 @@ class AITools:
                 "product_id": product_id,
                 "product_name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "quantity": quantity,
                 "unit_cost": money_str(unit_cost)
             })
@@ -1884,6 +1927,7 @@ class AITools:
                     "product_name": item.product.name if item.product else None,
                     "barcode": item.product.barcode if item.product else None,
                     "sku": getattr(item.product, "sku", None),
+                    "product_number": getattr(item.product, "product_number", None),
                     "quantity": item.quantity,
                     "location": item.location,
                     "batch_number": item.batch_number,
@@ -1970,6 +2014,30 @@ class AITools:
                 target = Product.query.filter_by(branch_id=target_branch_id, barcode=product.barcode).first()
             if not target and product.branch_id == target_branch_id:
                 target = product
+            source_sku = getattr(product, "sku", None)
+            if source_sku and hasattr(Product, "sku"):
+                sku_match = Product.query.filter(
+                    Product.branch_id == target_branch_id,
+                    self.db.func.lower(Product.sku) == source_sku.lower()).first()
+                if sku_match and (not target or sku_match.id != target.id):
+                    self.db.session.rollback()
+                    return {"error": "Destination SKU belongs to another catalog product. Reconcile SKU before transferring."}
+                target_sku = getattr(target, "sku", None) if target else None
+                if target and target_sku and target_sku.lower() != source_sku.lower():
+                    self.db.session.rollback()
+                    return {"error": "Destination catalog SKU differs. Reconcile SKU before transferring."}
+            source_pn = getattr(product, "product_number", None)
+            if source_pn and hasattr(Product, "product_number"):
+                pn_match = Product.query.filter(
+                    Product.branch_id == target_branch_id,
+                    self.db.func.lower(Product.product_number) == source_pn.lower()).first()
+                if pn_match and (not target or pn_match.id != target.id):
+                    self.db.session.rollback()
+                    return {"error": "Destination product number belongs to another catalog product. Reconcile product number before transferring."}
+                target_pn = getattr(target, "product_number", None) if target else None
+                if target and target_pn and target_pn.lower() != source_pn.lower():
+                    self.db.session.rollback()
+                    return {"error": "Destination catalog product number differs. Reconcile product number before transferring."}
             if not target:
                 source_category = product.category_ref
                 category_name = source_category.name if source_category else product.category
@@ -1986,13 +2054,18 @@ class AITools:
                         self.db.session.flush()
                 if not product.catalog_id:
                     product.catalog_id = uuid.uuid4().hex
-                target = Product(catalog_id=product.catalog_id, barcode=product.barcode,
+                target_kwargs = dict(catalog_id=product.catalog_id, barcode=product.barcode,
                     name=product.name, price=product.price, cost=product.cost, stock=0,
                     category_id=category.id if category else None,
                     category=category.name if category else None, unit_id=product.unit_id,
                     tax_rate=product.tax_rate, photo_filename=product.photo_filename,
                     reorder_point=product.reorder_point, reorder_quantity=product.reorder_quantity,
                     reorder_enabled=product.reorder_enabled, branch_id=target_branch_id)
+                if hasattr(Product, "sku"):
+                    target_kwargs["sku"] = source_sku
+                if hasattr(Product, "product_number"):
+                    target_kwargs["product_number"] = source_pn
+                target = Product(**target_kwargs)
                 self.db.session.add(target)
             self.db.session.flush()
             Product.query.filter_by(id=target.id).update(
@@ -2015,6 +2088,8 @@ class AITools:
             return {"success": True, "transfer_id": transfer.id, "product_id": product_id,
                 "sku": getattr(target, "sku", None),
                 "source_sku": getattr(product, "sku", None),
+                "product_number": getattr(target, "product_number", None),
+                "source_product_number": getattr(product, "product_number", None),
                 "target_product_id": target.id, "target_branch_id": target_branch_id,
                 "product_name": target.name, "quantity_transferred": quantity,
                 "new_stock_level": target.stock, "transferred_from": transferred_from}
@@ -2069,6 +2144,10 @@ class AITools:
         if hasattr(Product, "sku") and rows:
             sku_by_id = dict(self.db.session.query(Product.id, Product.sku).filter(
                 Product.id.in_([row.product_id for row in rows])).all())
+        pn_by_id = {}
+        if hasattr(Product, "product_number") and rows:
+            pn_by_id = dict(self.db.session.query(Product.id, Product.product_number).filter(
+                Product.id.in_([row.product_id for row in rows])).all())
         return self._scope({
             "period": "all_time" if all_time else "rolling_days",
             "period_days": None if all_time else days,
@@ -2083,6 +2162,7 @@ class AITools:
             "top_selling_products": [{
                 "product_id": row.product_id, "product_name": row.name or "Unknown (deleted product)",
                 "sku": sku_by_id.get(row.product_id),
+                "product_number": pn_by_id.get(row.product_id),
                 "total_quantity": row.total_quantity,
                 "total_revenue": money_plain(row.total_revenue or 0),
                 "sale_count": row.sale_count,
@@ -2090,7 +2170,7 @@ class AITools:
         })
         
     def get_product_details(self, product_id: int = None, barcode: str = None,
-                            sku: str = None) -> Dict[str, Any]:
+                            sku: str = None, product_number: str = None) -> Dict[str, Any]:
         """Get detailed product information"""
         Product = self._get_model('Product')
         
@@ -2106,16 +2186,39 @@ class AITools:
                 matches = matches.filter_by(id=product_id)
             if barcode is not None:
                 matches = matches.filter_by(barcode=barcode)
+            if product_number is not None:
+                if not isinstance(product_number, str) or not product_number.strip() or len(product_number.strip()) > 100:
+                    return {"error": "product_number must be a nonblank string of at most 100 characters"}
+                pn_column = getattr(Product, 'product_number', None)
+                if pn_column is None:
+                    return {"error": "Product not found"}
+                matches = matches.filter(self.db.func.lower(pn_column) == product_number.strip().lower())
             matches = matches.all()
             if len(matches) > 1:
                 return {"error": "SKU is ambiguous across branches; select an active branch or provide product_id"}
+            product = matches[0] if matches else None
+        elif product_number is not None:
+            if not isinstance(product_number, str) or not product_number.strip() or len(product_number.strip()) > 100:
+                return {"error": "product_number must be a nonblank string of at most 100 characters"}
+            pn_column = getattr(Product, 'product_number', None)
+            if pn_column is None:
+                return {"error": "Product not found"}
+            matches = self._branch_filter(Product.query.filter(
+                self.db.func.lower(pn_column) == product_number.strip().lower()), Product)
+            if product_id is not None:
+                matches = matches.filter_by(id=product_id)
+            if barcode is not None:
+                matches = matches.filter_by(barcode=barcode)
+            matches = matches.all()
+            if len(matches) > 1:
+                return {"error": "Product number is ambiguous across branches; select an active branch or provide product_id"}
             product = matches[0] if matches else None
         elif product_id:
             product = self._branch_filter(Product.query.filter_by(id=product_id), Product).first()
         elif barcode:
             product = self._branch_filter(Product.query.filter_by(barcode=barcode), Product).first()
         else:
-            return {"error": "Either product_id, barcode or sku must be provided"}
+            return {"error": "Either product_id, barcode, sku or product_number must be provided"}
             
         if not product:
             return {"error": "Product not found"}
@@ -2123,7 +2226,8 @@ class AITools:
         if trusted_tool_context(self.context).get('role') in ('cashier', 'staff'):
             return self._scope({
                 'product_id': product.id, 'name': product.name,
-                'barcode': product.barcode, 'sku': getattr(product, 'sku', None), 'category': product.category,
+                'barcode': product.barcode, 'sku': getattr(product, 'sku', None),
+                'product_number': getattr(product, 'product_number', None), 'category': product.category,
                 'price': money_str(product.price or 0), 'stock': product.stock or 0,
                 'tax_rate': float(product.tax_rate or 0),
             })
@@ -2142,6 +2246,7 @@ class AITools:
             "product_id": product.id,
             "name": product.name,
             "sku": getattr(product, "sku", None),
+            "product_number": getattr(product, "product_number", None),
             "barcode": product.barcode,
             "category": product.category,
             "price": money_str(product.price or 0),
@@ -2193,6 +2298,7 @@ class AITools:
                 "product_id": product_id,
                 "name": item['name'],
                 "sku": item.get("sku"),
+                "product_number": item.get("product_number"),
                 "current_stock": item['current_stock'],
                 "daily_sales_velocity": round(daily_velocity, 2),
                 "suggested_reorder_qty": suggested_qty,
@@ -2275,7 +2381,7 @@ class AITools:
             state = 'active' if promo.start_date <= now <= promo.end_date else ('upcoming' if promo.start_date > now else 'expired')
             if status and status.lower() not in ('all', state):
                 continue
-            rows.append({"id": promo.id, "product_id": promo.product_id, "product_name": promo.product.name if promo.product else None, "sku": getattr(promo.product, "sku", None),
+            rows.append({"id": promo.id, "product_id": promo.product_id, "product_name": promo.product.name if promo.product else None, "sku": getattr(promo.product, "sku", None), "product_number": getattr(promo.product, "product_number", None),
                          "discount_type": promo.discount_type, "discount_value": money_str(promo.discount_value or 0), "status": state,
                          "start_date": promo.start_date.isoformat() if promo.start_date else None, "end_date": promo.end_date.isoformat() if promo.end_date else None})
         return self._scope({"total_promotions": len(rows), "promotions": rows})
@@ -2444,7 +2550,7 @@ class AITools:
     def get_warehouse_transfer_history(self, limit: int = 20) -> Dict[str, Any]:
         Transfer = self._get_model('WarehouseTransfer')
         transfers = Transfer.query.order_by(Transfer.created_at.desc()).limit(self._limit(limit)).all()
-        rows = [{"id": t.id, "target_branch_id": t.branch_id, "product_name": t.product.name if t.product else 'Unknown', "sku": getattr(t.product, "sku", None), "quantity": t.quantity, "batch_number": t.batch_number, "performed_by": t.performer.username if t.performer else None, "created_at": t.created_at.isoformat() if t.created_at else None} for t in transfers]
+        rows = [{"id": t.id, "target_branch_id": t.branch_id, "product_name": t.product.name if t.product else 'Unknown', "sku": getattr(t.product, "sku", None), "product_number": getattr(t.product, "product_number", None), "quantity": t.quantity, "batch_number": t.batch_number, "performed_by": t.performer.username if t.performer else None, "created_at": t.created_at.isoformat() if t.created_at else None} for t in transfers]
         return {"total_transfers": len(rows), "transfers": rows}
 
     def get_sales_summary(self, days: int = 30, limit: int = 10, all_time: bool = False) -> Dict[str, Any]:
@@ -2633,11 +2739,15 @@ class AITools:
     def upsert_product(self, name: str, price, cost=None, tax_rate=0.0, stock: int = None,
                        category: str = None, reorder_point: int = 10,
                        reorder_quantity: int = 50, barcode: str = None,
-                       product_id: int = None, sku: str = None) -> Dict[str, Any]:
+                       product_id: int = None, sku: str = None,
+                       product_number: str = None) -> Dict[str, Any]:
         """Create a product or update an existing one (manager only)."""
         Product = self._get_model('Product')
         Category = self._get_model('Category')
         normalized_sku, error = self._validate_sku(sku, product_id)
+        if error:
+            return error
+        normalized_product_number, error = self._validate_product_number(product_number, product_id)
         if error:
             return error
         if not isinstance(name, str) or not name.strip():
@@ -2746,6 +2856,9 @@ class AITools:
         if sku is not None:
             product.sku = normalized_sku
             changed_fields.append("sku")
+        if product_number is not None:
+            product.product_number = normalized_product_number
+            changed_fields.append("product_number")
         try:
             self.db.session.flush()
             if accounting_active and target_stock != previous_stock:
@@ -2764,7 +2877,7 @@ class AITools:
             return {"error": str(exc)}
         except IntegrityError:
             self.db.session.rollback()
-            return {"error": "Failed to save product; check for a duplicate barcode or SKU in the active branch"}
+            return {"error": "Failed to save product; check for a duplicate barcode, SKU or product number in the active branch"}
         except OperationalError:
             self.db.session.rollback()
             return {"error": "Product changes are busy. Reload before retrying."}
@@ -2777,6 +2890,7 @@ class AITools:
             "product_id": product.id,
             "product_name": product.name,
             "sku": getattr(product, "sku", None),
+            "product_number": getattr(product, "product_number", None),
             "changed_fields": changed_fields,
             "price": money_plain(product.price),
             "cost": money_plain(product.cost or 0),
@@ -2788,7 +2902,8 @@ class AITools:
     def update_product(self, product_id: int, name: str = None, barcode: str = None,
                        category: str = None, price=None, cost=None, tax_rate=None,
                        reorder_point: int = None, reorder_quantity: int = None,
-                       reorder_enabled: bool = None, sku: str = None) -> Dict[str, Any]:
+                       reorder_enabled: bool = None, sku: str = None,
+                       product_number: str = None) -> Dict[str, Any]:
         """Edit one product in place; every field you do not pass keeps its value."""
         Product = self._get_model('Product')
         Category = self._get_model('Category')
@@ -2800,11 +2915,15 @@ class AITools:
         normalized_sku, error = self._validate_sku(sku, product_id)
         if error:
             return error
-        fields = {"name": name, "barcode": barcode, "sku": sku, "category": category, "price": price,
+        normalized_product_number, error = self._validate_product_number(product_number, product_id)
+        if error:
+            return error
+        fields = {"name": name, "barcode": barcode, "sku": sku, "product_number": product_number,
+                  "category": category, "price": price,
                   "cost": cost, "tax_rate": tax_rate, "reorder_point": reorder_point,
                   "reorder_quantity": reorder_quantity, "reorder_enabled": reorder_enabled}
         if all(value is None for value in fields.values()):
-            return {"error": "Tell me which field to change: name, barcode, sku, category, price, "
+            return {"error": "Tell me which field to change: name, barcode, sku, product_number, category, price, "
                              "cost, tax_rate, reorder_point, reorder_quantity or reorder_enabled"}
 
         changed = []
@@ -2896,21 +3015,26 @@ class AITools:
         if sku is not None and normalized_sku != getattr(product, 'sku', None):
             product.sku = normalized_sku
             changed.append("sku")
+        if product_number is not None and normalized_product_number != getattr(product, 'product_number', None):
+            product.product_number = normalized_product_number
+            changed.append("product_number")
         if not changed:
             return {"success": True, "product_id": product.id,
-                    "product_name": product.name, "sku": getattr(product, 'sku', None), "changed": [],
+                    "product_name": product.name, "sku": getattr(product, 'sku', None),
+                    "product_number": getattr(product, 'product_number', None), "changed": [],
                     "message": f"Nothing to change: '{product.name}' already matches."}
         try:
             self.db.session.commit()
         except Exception:
             self.db.session.rollback()
-            return {"error": "Failed to save product; check for a duplicate barcode or SKU in the active branch"}
+            return {"error": "Failed to save product; check for a duplicate barcode, SKU or product number in the active branch"}
         if changed == ["name"]:
             message = f"Renamed product {product.id} to '{product.name}'."
         else:
             message = f"Updated '{product.name}' ({', '.join(changed)})."
         return {"success": True, "product_id": product.id, "product_name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "barcode": product.barcode, "category": product.category,
                 "price": money_plain(product.price or 0),
                 "cost": money_plain(product.cost or 0),
@@ -2976,6 +3100,7 @@ class AITools:
             "product_id": product.id,
             "product_name": product.name,
             "sku": getattr(product, "sku", None),
+            "product_number": getattr(product, "product_number", None),
             "previous_stock": old_stock,
             "delta": delta_val,
             "new_stock": new_stock,
@@ -3019,6 +3144,7 @@ class AITools:
             "product_id": product.id,
             "product_name": product.name,
             "sku": getattr(product, "sku", None),
+            "product_number": getattr(product, "product_number", None),
             "discount_type": discount_type,
             "discount_value": money_plain(value_dec),
             "start_date": start_dt.date().isoformat(),
@@ -3313,6 +3439,7 @@ class AITools:
                 "product_id": product.id,
                 "product_name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "usage": removable_usage,
                 "sales_history_count": sales_history_count,
                 "error": (
@@ -3329,6 +3456,7 @@ class AITools:
                 "product_id": product.id,
                 "product_name": product.name,
                 "sku": getattr(product, "sku", None),
+                "product_number": getattr(product, "product_number", None),
                 "sales_history_count": sales_history_count,
                 "error": (
                     f"Product '{product.name}' (ID {product.id}) has "
@@ -3341,6 +3469,7 @@ class AITools:
 
         product_name = product.name
         product_sku = getattr(product, "sku", None)
+        product_number = getattr(product, "product_number", None)
         removed = {}
         if removable_usage:
             # Mirrors remove_product_catalog_records() in app.py; the agent
@@ -3366,6 +3495,7 @@ class AITools:
             "deleted_product_id": product_id,
             "deleted_product_name": product_name,
             "sku": product_sku,
+            "product_number": product_number,
             "changed_fields": ["deleted"]
         }
         if sales_history_count:
@@ -3503,6 +3633,7 @@ class AITools:
             "product_id": product.id,
             "product_name": product.name,
             "sku": getattr(product, "sku", None),
+            "product_number": getattr(product, "product_number", None),
             "old_price": money_plain(old_price),
             "new_price": money_plain(price_dec),
             "changed_fields": ["price"]

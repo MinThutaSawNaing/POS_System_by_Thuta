@@ -14,7 +14,7 @@
     assets: "Search asset name prefix or #ID",
     receivables: "Search customer prefix or #sale ID",
     payables: "Search reference prefix or #ID",
-    inventory: "Search product name, SKU, barcode or #ID",
+    inventory: "Search product name, SKU, product number, barcode or #ID",
     invoices: "Search invoice number prefix or #ID",
   };
   const tabs = [...root.querySelectorAll("[data-accounting-tab]")];

@@ -386,14 +386,19 @@ def purchase_order_body(width, *, details, buyer, supplier, invoice, lines, curr
             ('RIGHTPADDING', (0, 0), (-1, -1), 10),
         ])
 
-    headers = ('Line', 'Item description', 'SKU', 'Qty', 'Unit', 'Unit price', 'Line total')
-    rows = [[text(name, column if index < 3 or index == 4 else column_right)
+    headers = ('Line', 'Item description', 'SKU', 'Prod No.', 'Qty', 'Unit', 'Unit price', 'Line total')
+    rows = [[text(name, column if index < 4 or index == 5 else column_right)
              for index, name in enumerate(headers)]]
-    for number, (name, sku, quantity, unit, unit_price, line_total) in enumerate(lines, 1):
-        rows.append([text(number), text(name), text(sku or '-'), text(quantity, numeric),
-                     text(unit or '-'), text(unit_price, numeric), text(line_total, numeric)])
-    rows.append([text(f'Order total ({currency})', total_style), '', '', '', '', '', text(total, total_style)])
-    table = LongTable(rows, colWidths=[width * fraction for fraction in (.065, .30, .15, .095, .09, .15, .15)],
+    for number, line_entry in enumerate(lines, 1):
+        if len(line_entry) == 7:
+            name, sku, product_number, quantity, unit, unit_price, line_total = line_entry
+        else:
+            name, sku, quantity, unit, unit_price, line_total = line_entry
+            product_number = None
+        rows.append([text(number), text(name), text(sku or '-'), text(product_number or '-'),
+                     text(quantity, numeric), text(unit or '-'), text(unit_price, numeric), text(line_total, numeric)])
+    rows.append([text(f'Order total ({currency})', total_style), '', '', '', '', '', '', text(total, total_style)])
+    table = LongTable(rows, colWidths=[width * fraction for fraction in (.055, .255, .13, .13, .085, .075, .135, .135)],
                       repeatRows=1, style=[
         ('BACKGROUND', (0, 0), (-1, 0), band),
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),

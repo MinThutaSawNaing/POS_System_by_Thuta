@@ -147,7 +147,7 @@
     list.className = "small text-muted mb-0 ps-3";
     for (const record of records) {
       const entry = document.createElement("li");
-      entry.textContent = `${name(record.branch_id)}: ${record.name} (${record.barcode || record.sku || "no barcode or SKU"})`;
+      entry.textContent = `${name(record.branch_id)}: ${record.name} (${record.barcode || record.sku || record.product_number || "no barcode, SKU or product no."})`;
       list.append(entry);
     }
     detail.append(list);
@@ -175,7 +175,7 @@
       rows.replaceChildren();
       for (const item of data.items) {
         const row = rows.insertRow();
-        for (const value of [item.name, item.barcode || "—", item.sku || "—", names(item.present),
+        for (const value of [item.name, item.barcode || "—", item.sku || "—", item.product_number || "—", names(item.present),
             item.unverified ? "Not verified" : names(item.missing)]) row.insertCell().textContent = value;
         const detail = row.insertCell();
         renderResult(detail, item, data.baseline, names);

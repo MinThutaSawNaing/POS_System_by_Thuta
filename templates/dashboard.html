@@ -2556,13 +2556,13 @@
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setPOSPriceCheckOpen(false)" aria-label="Close Price Check"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
               </div>
               <form onsubmit="event.preventDefault(); checkPOSPrice()">
-                <label class="form-label small fw-semibold" for="pos-price-check-query">Product name, SKU or barcode</label>
+                <label class="form-label small fw-semibold" for="pos-price-check-query">Product name, SKU, product number or barcode</label>
                 <div class="input-group mb-2">
                   <input id="pos-price-check-query" class="form-control" type="search" autocomplete="off" placeholder="Scan or type a product" />
                   <button class="btn btn-primary" type="submit">Check price</button>
                 </div>
               </form>
-              <div id="pos-price-check-status" class="small text-muted mb-2" role="status" aria-live="polite">Enter a product name, SKU or barcode.</div>
+              <div id="pos-price-check-status" class="small text-muted mb-2" role="status" aria-live="polite">Enter a product name, SKU, product number or barcode.</div>
               <div id="pos-price-check-results" class="pos-price-check-results" aria-label="Price Check results"></div>
             </div>
             <div id="pos-offline-status" class="small text-muted mb-2" role="status" aria-live="polite"></div>
@@ -2831,10 +2831,10 @@
                   type="text"
                   id="products-search"
                   class="form-control"
-                  placeholder="Starts with name, SKU, barcode or category"
+                  placeholder="Starts with name, SKU, product number, barcode or category"
                   aria-describedby="products-search-hint"
                 />
-                <small id="products-search-hint" class="text-muted">Search matches the beginning of a name, SKU, barcode or category.</small>
+                <small id="products-search-hint" class="text-muted">Search matches the beginning of a name, SKU, product number, barcode or category.</small>
               </div>
               <div class="col-12 col-sm-5 col-lg-3" data-capability="admin">
                 <label for="products-catalog-scope" class="form-label mb-1">Catalog scope</label>
@@ -2912,6 +2912,7 @@
                     <th>Photo</th>
                     <th>Barcode</th>
                     <th>SKU</th>
+                    <th>Product No.</th>
                     <th>Name</th>
                     <th>Price</th>
                     <th>Stock</th>
@@ -2924,7 +2925,7 @@
                 <tbody id="products-table">
                   <!-- Products will be loaded here -->
                   <tr>
-                    <td colspan="11" class="text-center py-4">
+                    <td colspan="12" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -2971,7 +2972,7 @@
               <div class="col-12 col-md-5">
                 <label class="form-label" for="branch-inventory-search">Product search</label>
                 <div class="input-group">
-                  <input class="form-control" id="branch-inventory-search" type="search" maxlength="100" placeholder="Starts with name, SKU or barcode" />
+                  <input class="form-control" id="branch-inventory-search" type="search" maxlength="100" placeholder="Starts with name, SKU, product number or barcode" />
                   <button type="submit" class="btn btn-primary">Search</button>
                 </div>
               </div>
@@ -2980,7 +2981,7 @@
             <div class="table-responsive products-table-scroll" tabindex="0" role="region" aria-label="Branch Inventory results">
               <table class="table table-hover align-middle mb-0">
                 <thead><tr>
-                  <th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Barcode</th>
+                  <th scope="col">Product</th><th scope="col">SKU</th><th scope="col">Product No.</th><th scope="col">Barcode</th>
                   <th scope="col" class="text-end">On hand</th><th scope="col">Unit</th><th scope="col">Status</th>
                 </tr></thead>
                 <tbody id="branch-inventory-table"></tbody>
@@ -4157,8 +4158,8 @@
             <div class="row g-2 align-items-end filter-row">
               <div class="col-12 col-sm-6 col-md-4">
                 <label class="form-label small">Search</label>
-                <input type="text" id="warehouse-search" class="form-control form-control-sm" placeholder="Starts with product name, SKU or barcode" aria-describedby="warehouse-search-hint" />
-                <small id="warehouse-search-hint" class="text-muted">Matches the beginning of a name, SKU or barcode.</small>
+                <input type="text" id="warehouse-search" class="form-control form-control-sm" placeholder="Starts with product name, SKU, product number or barcode" aria-describedby="warehouse-search-hint" />
+                <small id="warehouse-search-hint" class="text-muted">Matches the beginning of a name, SKU, product number or barcode.</small>
               </div>
               <div class="col-6 col-sm-3 col-md-2">
                 <label class="form-label small">Low Stock</label>
@@ -4985,7 +4986,7 @@
                 <div class="row g-2 align-items-end mb-2">
                   <div class="col-12 col-lg-5">
                     <label class="form-label" for="moq-product-search">Search products</label>
-                    <input class="form-control" id="moq-product-search" type="search" maxlength="100" placeholder="Starts with name, SKU or barcode" />
+                    <input class="form-control" id="moq-product-search" type="search" maxlength="100" placeholder="Starts with name, SKU, product number or barcode" />
                   </div>
                   <div class="col-6 col-lg-3">
                     <label class="form-label" for="moq-product-filter">Status</label>
@@ -6075,6 +6076,10 @@
                 <input type="text" class="form-control product-sku-input" id="add-sku" maxlength="100" placeholder="TSH-BLK-M-001" />
               </div>
               <div class="mb-3">
+                <label class="form-label" for="add-product-number">Product Number <small class="text-muted">(optional)</small></label>
+                <input type="text" class="form-control product-sku-input" id="add-product-number" maxlength="100" placeholder="PN-1001" />
+              </div>
+              <div class="mb-3">
                 <label class="form-label"
                   >Barcode <small class="text-muted">(optional)</small></label
                 >
@@ -6245,6 +6250,10 @@
               <div class="mb-3">
                 <label class="form-label" for="edit-sku">SKU <small class="text-muted">(optional)</small></label>
                 <input type="text" class="form-control product-sku-input" id="edit-sku" maxlength="100" placeholder="TSH-BLK-M-001" />
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="edit-product-number">Product Number <small class="text-muted">(optional)</small></label>
+                <input type="text" class="form-control product-sku-input" id="edit-product-number" maxlength="100" placeholder="PN-1001" />
               </div>
               <div class="mb-3">
                 <label class="form-label"
@@ -6785,7 +6794,7 @@
                   type="search"
                   class="form-control"
                   id="barcode-product-search"
-                  placeholder="Starts with name, SKU, barcode, or category"
+                  placeholder="Starts with name, SKU, product number, barcode, or category"
                   aria-label="Search products for barcode labels"
                   aria-controls="barcode-products-table"
                   autocomplete="off"
@@ -8240,8 +8249,8 @@
             </div>
             <details class="border rounded p-2 mb-3">
               <summary class="text-primary">Select Multiple Products</summary>
-              <label for="po-products-search" class="form-label mt-2">Search products by name, SKU or barcode</label>
-              <input type="search" id="po-products-search" class="form-control form-control-sm mb-2" placeholder="Starts with product name, SKU or barcode…" oninput="loadPurchaseOrderProducts()" />
+              <label for="po-products-search" class="form-label mt-2">Search products by name, SKU, product number or barcode</label>
+              <input type="search" id="po-products-search" class="form-control form-control-sm mb-2" placeholder="Starts with product name, SKU, product number or barcode…" oninput="loadPurchaseOrderProducts()" />
               <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(true)">Select results</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(false)">Clear selection</button>
@@ -8803,7 +8812,7 @@
                   </fieldset>
                 </div>
                 <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                  <p id="product-differences-help" class="small text-muted mb-0 flex-grow-1">Matches products by shared catalog ID or barcode, or by SKU when both records have no barcode. Products without any identifier are matched by name and flagged for review.</p>
+                  <p id="product-differences-help" class="small text-muted mb-0 flex-grow-1">Matches products by shared catalog ID or barcode, or by SKU or product number when both records have no barcode. Products without any identifier are matched by name and flagged for review.</p>
                   <button type="submit" class="btn btn-primary px-4 ms-auto" id="product-differences-run" disabled>
                     <i class="bi bi-arrow-left-right me-1"></i>Compare catalogs
                   </button>
@@ -8836,6 +8845,7 @@
                       <th scope="col">Product</th>
                       <th scope="col">Barcode</th>
                       <th scope="col">SKU</th>
+                      <th scope="col">Product No.</th>
                       <th scope="col">Present in</th>
                       <th scope="col">Missing from</th>
                       <th scope="col">Result</th>
@@ -8892,7 +8902,7 @@
 
             <div id="product-import-pane-import">
               <div class="alert alert-info small">
-                <strong>Stock is protected.</strong> This updates catalog fields (name, barcode, SKU, price, cost, category, unit, tax rate, photo) and deletes safely. Existing stock is kept and new products start at zero.
+                <strong>Stock is protected.</strong> This updates catalog fields (name, barcode, SKU, product number, price, cost, category, unit, tax rate, photo) and deletes safely. Existing stock is kept and new products start at zero.
                 Blank spreadsheet cells never erase existing values.
               </div>
               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -8916,7 +8926,7 @@
                     <option value="update">Update existing products &amp; add new (recommended for daily price/cost changes)</option>
                     <option value="sync">Full table sync (add new, update changed, and delete products removed from sheet)</option>
                   </select>
-                  <div class="form-text">Matches by Product ID (from editable download), Barcode, or SKU. Products with live warehouse stock, locked POs, or accounting history are protected from deletion.</div>
+                  <div class="form-text">Matches by Product ID (from editable download), Barcode, SKU, or Product Number. Products with live warehouse stock, locked POs, or accounting history are protected from deletion.</div>
                 </div>
               </div>
               <div class="row g-3 mt-1 align-items-center">
@@ -8953,7 +8963,7 @@
                 <p class="small">Review the actions below. Fix all error rows in Excel and upload again before importing. Duplicate rows within the file are never silently applied.</p>
                 <div class="table-responsive" style="max-height: 22rem;">
                   <table class="table table-sm table-striped align-middle">
-                    <thead><tr><th>Excel row</th><th>Branch</th><th>Product</th><th>Barcode</th><th>SKU</th><th>Action</th><th>Details</th></tr></thead>
+                    <thead><tr><th>Excel row</th><th>Branch</th><th>Product</th><th>Barcode</th><th>SKU</th><th>Product No.</th><th>Action</th><th>Details</th></tr></thead>
                     <tbody id="product-import-rows"></tbody>
                   </table>
                 </div>
@@ -11178,8 +11188,8 @@
         ctx.fillStyle = "#1e293b";
         ctx.fillRect(margin, tableTop, contentWidth, 8 * scale);
         ctx.fillStyle = "#ffffff";
-        ["Line", "Item description", "SKU", "Qty", "Unit", "Unit price", "Line total"].forEach((label, index) => {
-          ctx.fillText(label, margin + contentWidth * [0.012, 0.077, 0.377, 0.527, 0.622, 0.712, 0.862][index],
+        ["Line", "Item description", "SKU", "Prod No.", "Qty", "Unit", "Unit price", "Line total"].forEach((label, index) => {
+          ctx.fillText(label, margin + contentWidth * [0.012, 0.068, 0.345, 0.467, 0.590, 0.670, 0.755, 0.875][index],
             tableTop + 5 * scale);
         });
         for (let index = 0; index < 4; index += 1) {
@@ -12551,7 +12561,8 @@
           const meta = document.createElement("small");
           meta.className = "d-block text-muted";
           meta.textContent = [item.sku ? `SKU ${item.sku}` : "",
-            item.barcode ? item.barcode : ""].filter(Boolean).join(" · ") || "No SKU or barcode";
+            item.product_number ? `Prod No. ${item.product_number}` : "",
+            item.barcode ? item.barcode : ""].filter(Boolean).join(" · ") || "No SKU, product no. or barcode";
           nameCell.appendChild(name);
           nameCell.appendChild(meta);
           row.appendChild(nameCell);
@@ -14812,6 +14823,7 @@
         return {
           id: p.id,
           sku: p.sku || null,
+          product_number: p.product_number || null,
           name: p.name,
           price: p.price,
           stock: p.stock,
@@ -17435,10 +17447,10 @@
           const name = document.createElement("span");
           name.textContent = item.name || "Unnamed product";
           nameCell.appendChild(name);
-          if (item.sku) {
+          if (item.sku || item.product_number) {
             const sku = document.createElement("small");
             sku.className = "d-block text-muted";
-            sku.textContent = `SKU: ${item.sku}`;
+            sku.textContent = [item.sku && `SKU: ${item.sku}`, item.product_number && `Prod No.: ${item.product_number}`].filter(Boolean).join(" · ");
             nameCell.appendChild(sku);
           }
           row.appendChild(nameCell);
@@ -17578,6 +17590,7 @@
               return (
                 String(p.product_name || "").toLowerCase().includes(query) ||
                 String(p.sku || "").toLowerCase().includes(query) ||
+                String(p.product_number || "").toLowerCase().includes(query) ||
                 String(p.discount_type || "").toLowerCase().includes(query)
               );
             });
@@ -17599,7 +17612,7 @@
                 : '<span class="badge bg-secondary">Inactive</span>';
               const row = document.createElement("tr");
               row.innerHTML = `
-                <td>${escapeHtml(p.product_name)}${p.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(p.sku)}</small>` : ""}</td>
+                <td>${escapeHtml(p.product_name)}${p.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(p.sku)}</small>` : ""}${p.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(p.product_number)}</small>` : ""}</td>
                 <td>${
                   p.discount_type === "percent"
                     ? p.discount_value + "%"
@@ -18025,7 +18038,7 @@
         if (posIsOffline()) {
           let saved = getCachedProducts();
           const query = (document.getElementById("product-search")?.value || "").trim().toLowerCase();
-          if (query) saved = saved.filter(product => [product.name, product.sku, product.barcode]
+          if (query) saved = saved.filter(product => [product.name, product.sku, product.product_number, product.barcode]
             .some(value => String(value || "").toLowerCase().includes(query)));
           if (saved.length) {
             if (!resetPage) posProductPage++;
@@ -18100,6 +18113,7 @@
                   }</h6>
                   <p class="card-text mb-1">${formatCurrency(product.price)}</p>
                   ${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}
+                  ${product.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(product.product_number)}</small>` : ""}
                   ${posStockHtml(product)}
               </div>
           </div>
@@ -18180,7 +18194,7 @@
         if (products.length === 0) {
           productGrid.innerHTML = posCategoryFilterId !== null
             ? posGridState("No saved products in this category", "The saved catalogue has no products in this category. Choose All products, or reload when the connection is available.", "category")
-            : posGridState("No saved products match", "Try a different name, SKU or barcode, or reload products when the connection is available.");
+            : posGridState("No saved products match", "Try a different name, SKU, product number or barcode, or reload products when the connection is available.");
           return;
         }
 
@@ -18195,6 +18209,7 @@
               <h6 class="card-title fw-bold text-success mb-2">${escapeHtml(product.name)}</h6>
               <p class="card-text mb-1">${formatCurrency(product.price)}</p>
               ${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}
+              ${product.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(product.product_number)}</small>` : ""}
                   ${posStockHtml(product)}
             </div>
           </div>
@@ -18238,7 +18253,7 @@
         if (posIsOffline()) {
           const normalized = query.toLowerCase();
           const matches = getCachedProducts().filter(product =>
-            [product.name, product.sku, product.barcode].some(value =>
+            [product.name, product.sku, product.product_number, product.barcode].some(value =>
               String(value || "").toLowerCase().includes(normalized)));
           renderProductsFromCacheForPOS(matches, true);
           return;
@@ -18261,7 +18276,7 @@
 
             if (data.length === 0) {
               productGrid.innerHTML =
-                posGridState("No matching products", "Check the SKU, barcode or spelling, or clear the search to browse all products.");
+                posGridState("No matching products", "Check the SKU, product number, barcode or spelling, or clear the search to browse all products.");
               return;
             }
 
@@ -18280,6 +18295,7 @@
                                           }</h6>
                                           <p class="card-text">${formatCurrency(product.price)}</p>
                                           ${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}
+                                          ${product.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(product.product_number)}</small>` : ""}
                   ${posStockHtml(product)}
                                       </div>
                                   </div>
@@ -18308,6 +18324,7 @@
                 ? cached.filter((p) =>
                     String(p.name || "").toLowerCase().includes(query) ||
                     String(p.sku || "").toLowerCase().includes(query) ||
+                    String(p.product_number || "").toLowerCase().includes(query) ||
                     String(p.barcode || "").toLowerCase().includes(query))
                 : cached;
               posProductPage = 1;
@@ -18330,7 +18347,7 @@
         if (open) {
           posPriceCheckRequest++;
           document.getElementById("pos-price-check-results").replaceChildren();
-          document.getElementById("pos-price-check-status").textContent = "Enter a product name, SKU or barcode.";
+          document.getElementById("pos-price-check-status").textContent = "Enter a product name, SKU, product number or barcode.";
           document.getElementById("pos-price-check-query").focus({preventScroll: true});
         } else {
           posPriceCheckRequest++;
@@ -18345,7 +18362,7 @@
         const request = ++posPriceCheckRequest;
         results.replaceChildren();
         if (!query) {
-          status.textContent = "Enter a product name, SKU or barcode.";
+          status.textContent = "Enter a product name, SKU, product number or barcode.";
           return;
         }
         const branchId = currentBranch?.id;
@@ -18375,17 +18392,17 @@
         if (saved) {
           const needle = query.toLowerCase();
           products = getCachedProducts().filter(product =>
-            [product.name, product.sku, product.barcode].some(value =>
+            [product.name, product.sku, product.product_number, product.barcode].some(value =>
               String(value || "").toLowerCase().includes(needle))).slice(0, 10);
         }
         if (request !== posPriceCheckRequest || !posCartScopeCurrent(branchId) || results.closest("[hidden]")) return;
         if (!products.length) {
           status.textContent = saved ? "No match in saved products. Reconnect to check current prices." :
-            "No matching products. Check the name, SKU or barcode.";
+            "No matching products. Check the name, SKU, product number or barcode.";
           return;
         }
         const exact = products.find(product =>
-          [product.barcode, product.sku].some(value => String(value || "").toLowerCase() === query.toLowerCase()));
+          [product.barcode, product.sku, product.product_number].some(value => String(value || "").toLowerCase() === query.toLowerCase()));
         status.textContent = (saved ? "Saved prices (may be outdated). " : "Current catalog prices. ") +
           (exact ? "Exact code match shown first." : `${products.length} matching product${products.length === 1 ? "" : "s"}.`);
         for (const product of exact ? [exact, ...products.filter(row => row !== exact)] : products) {
@@ -18396,7 +18413,7 @@
           const name = document.createElement("span");
           name.textContent = product.name;
           const detail = document.createElement("small");
-          detail.textContent = [product.sku && `SKU: ${product.sku}`, product.barcode && `Barcode: ${product.barcode}`].filter(Boolean).join(" · ");
+          detail.textContent = [product.sku && `SKU: ${product.sku}`, product.product_number && `Prod No.: ${product.product_number}`, product.barcode && `Barcode: ${product.barcode}`].filter(Boolean).join(" · ");
           label.append(name, detail);
           const price = document.createElement("strong");
           price.textContent = formatCurrency(product.price);
@@ -20189,6 +20206,7 @@
               row.dataset.searchText = [
                 product.name,
                 product.sku,
+                product.product_number,
                 product.barcode,
                 product.category,
               ].filter(Boolean).join(" ").toLocaleLowerCase();
@@ -20197,7 +20215,7 @@
                             product.id
                           }"${prefill ? " checked" : ""}></td>
                           <td>${escapeHtml(product.barcode || "N/A")}</td>
-                          <td>${escapeHtml(product.name)}${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}</td>
+                          <td>${escapeHtml(product.name)}${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}${product.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(product.product_number)}</small>` : ""}</td>
                           <td>${formatCurrency(product.price)}</td>
                           <td>
                             <input type="number" class="form-control form-control-sm barcode-qty" data-id="${product.id}" min="1" step="1" value="1" />
@@ -21565,10 +21583,10 @@
           for (const item of data.items) {
             const row = table.insertRow();
             const stockStatus = item.stock <= 0 ? "Out of stock" : item.stock < data.low_stock_threshold ? "Low stock" : "In stock";
-            [item.name, item.sku, item.barcode, item.stock, item.unit_symbol, stockStatus].forEach((value, index) => {
+            [item.name, item.sku, item.product_number, item.barcode, item.stock, item.unit_symbol, stockStatus].forEach((value, index) => {
               const cell = row.insertCell();
               cell.textContent = value ?? "—";
-              if (index === 3) cell.className = "text-end fw-semibold";
+              if (index === 4) cell.className = "text-end fw-semibold";
             });
           }
           status.textContent = data.items.length ? `Showing ${data.items.length} products at ${location.selectedOptions[0]?.text || "this branch"}.` : "No products match these filters.";
@@ -21595,7 +21613,7 @@
         if (!data.items || data.items.length === 0) {
           productsTable.innerHTML = `
                                   <tr>
-                                      <td colspan="11" class="text-center py-4 text-muted">No products found.</td>
+                                      <td colspan="12" class="text-center py-4 text-muted">No products found.</td>
                                   </tr>
                               `;
           syncProductSelectionUi();
@@ -21638,6 +21656,7 @@
                                   <td>${getProductPhotoHtml(product.photo_url, product.name, "product-thumb")}</td>
                                   <td>${escapeHtml(product.barcode || "N/A")}</td>
                                   <td class="text-break">${escapeHtml(product.sku || "—")}</td>
+                                  <td class="text-break">${escapeHtml(product.product_number || "—")}</td>
                                   <td>${escapeHtml(product.name)}${branchLabel}</td>
                                   <td>$${product.price.toFixed(2)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
@@ -21684,7 +21703,7 @@
         const productsTable = document.getElementById("products-table");
         productsTable.innerHTML = `
                       <tr>
-                          <td colspan="9" class="text-center py-4">
+                          <td colspan="12" class="text-center py-4">
                               <div class="spinner-border text-primary" role="status">
                                   <span class="visually-hidden">Loading...</span>
                               </div>
@@ -21736,7 +21755,7 @@
             }
             productsTable.innerHTML = `
                               <tr>
-                                  <td colspan="9" class="text-center py-4 text-danger">Failed to load products.</td>
+                                  <td colspan="12" class="text-center py-4 text-danger">Failed to load products.</td>
                               </tr>
                           `;
             if (!request) renderPagination("products", "products-pagination", 1, loadProducts);
@@ -21760,6 +21779,11 @@
         const sku = document.getElementById("add-sku").value.trim();
         if (sku.length > 100) {
           showToast("SKU must be 100 characters or fewer", "warning");
+          return;
+        }
+        const productNumber = (document.getElementById("add-product-number")?.value || "").trim();
+        if (productNumber.length > 100) {
+          showToast("Product number must be 100 characters or fewer", "warning");
           return;
         }
         const barcode = document.getElementById("add-barcode").value.trim();
@@ -21790,6 +21814,7 @@
 
         const productData = new FormData();
         productData.append("sku", sku);
+        productData.append("product_number", productNumber);
         productData.append("barcode", barcode || "");
         productData.append("name", name);
         productData.append("price", String(price));
@@ -21844,6 +21869,7 @@
           .then((product) => {
             currentProduct = product;
             document.getElementById("edit-sku").value = product.sku || "";
+            document.getElementById("edit-product-number").value = product.product_number || "";
             document.getElementById("edit-product-id").value = product.id;
             document.getElementById("edit-barcode").value =
               product.barcode || "";
@@ -21909,6 +21935,11 @@
           showToast("SKU must be 100 characters or fewer", "warning");
           return;
         }
+        const productNumber = (document.getElementById("edit-product-number")?.value || "").trim();
+        if (productNumber.length > 100) {
+          showToast("Product number must be 100 characters or fewer", "warning");
+          return;
+        }
         const barcode = document.getElementById("edit-barcode").value.trim();
         const name = document.getElementById("edit-product-name").value.trim();
         const price = parseFloat(document.getElementById("edit-price").value);
@@ -21939,6 +21970,7 @@
 
         const productData = new FormData();
         productData.append("sku", sku);
+        productData.append("product_number", productNumber);
         productData.append("barcode", barcode || "");
         productData.append("name", name);
         productData.append("price", String(price));
@@ -22665,7 +22697,7 @@
           opt.value = item.sale_item_id;
           opt.dataset.maxQty = item.available_return_quantity;
           opt.dataset.price = item.price;
-          opt.textContent = `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""} | Sold: ${item.quantity} | Returnable: ${item.available_return_quantity} | ${formatCurrency(item.price)}`;
+          opt.textContent = `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""}${item.product_number ? ` | Prod No.: ${item.product_number}` : ""} | Sold: ${item.quantity} | Returnable: ${item.available_return_quantity} | ${formatCurrency(item.price)}`;
           select.appendChild(opt);
         });
 
@@ -24744,7 +24776,7 @@
               ) {
                 const currentProduct = document.createElement("option");
                 currentProduct.value = productId;
-                currentProduct.textContent = promo.product_name + (promo.sku ? ` | SKU: ${promo.sku}` : "");
+                currentProduct.textContent = promo.product_name + (promo.sku ? ` | SKU: ${promo.sku}` : "") + (promo.product_number ? ` | Prod No.: ${promo.product_number}` : "");
                 productSelect.appendChild(currentProduct);
               }
 
@@ -27018,8 +27050,8 @@
             items.slice(0, 30).forEach(item => {
               const option = document.createElement("option");
               option.value = String(item.id);
-              option.textContent = branchProduct ? `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""} | Stock: ${item.stock || 0} | ${formatCurrency(item.price || 0)}` : product
-                ? `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""} — ${item.branch_name || "Unassigned"} (${formatCurrency(item.price || 0)})` : item.name;
+              option.textContent = branchProduct ? `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""}${item.product_number ? ` | Prod No.: ${item.product_number}` : ""} | Stock: ${item.stock || 0} | ${formatCurrency(item.price || 0)}` : product
+                ? `${item.name}${item.sku ? ` | SKU: ${item.sku}` : ""}${item.product_number ? ` | Prod No.: ${item.product_number}` : ""} — ${item.branch_name || "Unassigned"} (${formatCurrency(item.price || 0)})` : item.name;
               if (product) {
                 option.dataset.unitCost = String(item.unit_cost ?? item.cost ?? 0);
                 option.dataset.cost = String(item.cost ?? item.unit_cost ?? 0);
@@ -27139,7 +27171,7 @@
           <div class="col-auto align-self-end"><button type="button" class="btn btn-outline-danger mb-2" aria-label="Remove order line"><i class="bi bi-trash"></i></button></div>`;
         const product = row.querySelector("select");
         product.add(new Option("Select product", ""));
-        if (item.product_id != null) product.add(new Option((item.product_name || "Current product") + (item.sku ? ` | SKU: ${item.sku}` : ""), String(item.product_id), true, true));
+        if (item.product_id != null) product.add(new Option((item.product_name || "Current product") + (item.sku ? ` | SKU: ${item.sku}` : "") + (item.product_number ? ` | Prod No.: ${item.product_number}` : ""), String(item.product_id), true, true));
         row.querySelector(".edit-po-quantity").value = item.ordered_qty ?? item.quantity ?? 1;
         row.querySelector(".edit-po-cost").value = item.unit_cost ?? 0;
         row.querySelector("button").addEventListener("click", () => { if (!recordManagementSaving && !editingPurchaseOrder.linesLocked) row.remove(); });
@@ -27474,9 +27506,9 @@
           return data;
         };
         const lineTable = (items, quantity) => `<table class="table table-sm">
-          <thead><tr><th>Product</th><th>SKU</th><th class="text-end">Quantity</th></tr></thead>
+          <thead><tr><th>Product</th><th>SKU</th><th>Prod No.</th><th class="text-end">Quantity</th></tr></thead>
           <tbody>${items.map(item => `<tr><td>${escapeHtml(item.product_name)}</td>
-            <td>${escapeHtml(item.sku || '-')}</td><td class="text-end">${Number(item[quantity])}</td></tr>`).join('')}</tbody></table>`;
+            <td>${escapeHtml(item.sku || '-')}</td><td>${escapeHtml(item.product_number || '-')}</td><td class="text-end">${Number(item[quantity])}</td></tr>`).join('')}</tbody></table>`;
         const renderInvoice = (invoice) => {
           title.textContent = 'Purchase Invoice';
           content.innerHTML = `<dl><dt>Purchase order</dt><dd>${escapeHtml(invoice.po_number)}</dd>
@@ -27680,7 +27712,7 @@
                 <tbody>
                   ${po.items.map(item => `
                     <tr>
-                      <td>${escapeHtml(item.product_name)}${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}</td>
+                      <td>${escapeHtml(item.product_name)}${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}${item.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(item.product_number)}</small>` : ""}</td>
                       <td class="text-center">${item.ordered_qty}</td>
                       <td class="text-center ${item.received_qty >= item.ordered_qty ? 'text-success' : (item.received_qty > 0 ? 'text-warning' : '')}">${item.received_qty}</td>
                       <td class="text-end">${formatCurrency(item.unit_cost)}</td>
@@ -27893,7 +27925,7 @@
             updatePurchaseOrderProductCount();
           });
           const text = document.createElement("span");
-          text.textContent = `${product.name}${product.sku ? ` | SKU: ${product.sku}` : ""} — ${product.branch_name || "Unassigned"} | Cost: ${formatCurrency(product.cost ?? 0)}`;
+          text.textContent = `${product.name}${product.sku ? ` | SKU: ${product.sku}` : ""}${product.product_number ? ` | Prod No.: ${product.product_number}` : ""} — ${product.branch_name || "Unassigned"} | Cost: ${formatCurrency(product.cost ?? 0)}`;
           label.appendChild(checkbox);
           label.appendChild(text);
           results.appendChild(label);
@@ -27990,7 +28022,7 @@
         if (product) {
           const option = document.createElement("option");
           option.value = String(product.id);
-          option.textContent = `${product.name}${product.sku ? ` | SKU: ${product.sku}` : ""} — ${product.branch_name || "Unassigned"} (${formatCurrency(product.price || 0)})`;
+          option.textContent = `${product.name}${product.sku ? ` | SKU: ${product.sku}` : ""}${product.product_number ? ` | Prod No.: ${product.product_number}` : ""} — ${product.branch_name || "Unassigned"} (${formatCurrency(product.price || 0)})`;
           option.dataset.unitCost = String(product.cost ?? 0);
           productSelect.appendChild(option);
           productSelect.value = option.value;
@@ -28123,7 +28155,7 @@
               const row = document.createElement("div");
               row.className = "row g-2 mb-2 align-items-center";
               row.innerHTML = `
-                <div class="col-md-5"><strong>${escapeHtml(item.product_name)}</strong>${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}</div>
+                <div class="col-md-5"><strong>${escapeHtml(item.product_name)}</strong>${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}${item.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(item.product_number)}</small>` : ""}</div>
                 <div class="col-md-3"><small>Remaining: ${remaining}</small></div>
                 <div class="col-md-4">
                   <input type="number" min="0" max="${remaining}" value="${savedItems?.find(saved => saved.purchase_order_item_id === item.id)?.received_qty || 0}" ${retry ? "disabled" : ""} class="form-control receive-item-qty" data-po-item-id="${item.id}" />
@@ -28912,7 +28944,7 @@
               const row = document.createElement("tr");
               row.innerHTML = `
                 <td><input type="checkbox" class="form-check-input warehouse-row-select" aria-label="Select ${escapeHtml(item.product_name)}" ${warehouseSelection.has(String(item.id)) ? 'checked' : ''} ${item.quantity <= 0 ? 'disabled' : ''} /></td>
-                <td><strong>${escapeHtml(item.product_name)}</strong>${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}</td>
+                <td><strong>${escapeHtml(item.product_name)}</strong>${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}${item.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(item.product_number)}</small>` : ""}</td>
                 <td class="d-none d-md-table-cell">${escapeHtml(item.product_branch || '-')}</td>
                 <td class="d-none d-md-table-cell">${escapeHtml(item.barcode || '-')}</td>
                 <td><span class="badge ${item.quantity <= 5 ? 'bg-warning' : 'bg-primary'}">${item.quantity}</span></td>
@@ -29320,7 +29352,7 @@
         table.innerHTML = "";
         items.forEach(item => {
           const row = document.createElement("tr");
-          row.innerHTML = `<td>${escapeHtml(item.view.productName)}${item.view.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.view.sku)}</small>` : ""}<br><small>${escapeHtml(item.payload.batch_number || '-')}</small></td>
+          row.innerHTML = `<td>${escapeHtml(item.view.productName)}${item.view.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.view.sku)}</small>` : ""}${item.view.productNumber ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(item.view.productNumber)}</small>` : ""}<br><small>${escapeHtml(item.payload.batch_number || '-')}</small></td>
             <td>${Number(item.view.availableQty)}</td>
             <td><input class="form-control form-control-sm" type="number" min="1" step="1" max="${Number(item.view.availableQty)}" aria-label="Quantity for ${escapeHtml(item.view.productName)}" /></td>
             <td>${item.skipped ? 'Skipped (rejected)' : item.done ? 'Confirmed' : item.rejected ? 'Rejected' : saved ? 'Pending / retry' : 'Ready'}</td>`;
@@ -29350,7 +29382,7 @@
           warehouseBulkDraft = queue?.items || [...warehouseSelection.values()].map(item => ({
             done: false, rowId: String(item.id),
             payload: {product_id: Number(item.product_id), quantity: 1, batch_number: item.batch_number || null},
-            view: {productName: item.product_name, sku: item.sku || null, availableQty: item.quantity}
+            view: {productName: item.product_name, sku: item.sku || null, productNumber: item.product_number || null, availableQty: item.quantity}
           }));
           const branch = document.getElementById("warehouse-bulk-branch");
           branch.innerHTML = branchesList.filter(b => b.is_active).map(b =>
@@ -29475,7 +29507,7 @@
             table.innerHTML = transfers.slice(0, 50).map((t) => `
               <tr>
                 <td><small>${new Date(t.created_at).toLocaleString()}</small></td>
-                <td>${escapeHtml(t.product_name)}${t.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(t.sku)}</small>` : ""}</td>
+                <td>${escapeHtml(t.product_name)}${t.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(t.sku)}</small>` : ""}${t.product_number ? `<small class="d-block text-muted text-break">Prod No.: ${escapeHtml(t.product_number)}</small>` : ""}</td>
                 <td>${escapeHtml(t.target_branch_name || '-')}</td>
                 <td><span class="badge bg-success">${t.quantity}</span></td>
                 <td><small>${escapeHtml(t.batch_number || '-')}</small></td>
@@ -29536,11 +29568,11 @@
       }
     </script>
 
-    <script src="/public/accounting.js"></script>
+    <script src="/public/accounting.js?v=pn1"></script>
     <script src="/public/customer-display-publisher.js"></script>
     <script src="/public/myanmyanpay.js"></script>
-    <script src="/public/product-import.js?v=catalog-sync-vc1"></script>
-    <script src="/public/product-differences.js?v=difference-filter-export"></script>
+    <script src="/public/product-import.js?v=catalog-sync-vc2"></script>
+    <script src="/public/product-differences.js?v=difference-filter-export-pn1"></script>
     <script src="/public/email-security.js"></script>
     <!-- AI Agent Widget (manager/owner only; cashiers have no assistant access) -->
     {% if session.role in ('manager', 'boss') %}

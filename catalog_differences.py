@@ -64,12 +64,15 @@ def compare_catalogs(rows, branch_ids):
             keys.append(('catalog', row.catalog_id))
         barcode = (row.barcode or '').strip()
         sku = (row.sku or '').strip()
+        product_number = (getattr(row, 'product_number', None) or '').strip()
         if barcode:
             keys.append(('barcode', barcode))
         elif sku:
             keys.append(('sku', sku.casefold()))
+        elif product_number:
+            keys.append(('product_number', product_number.casefold()))
         else:
-            # Products saved without a barcode or SKU cannot be matched by an
+            # Products saved without a barcode, SKU or product number cannot be matched by an
             # identifier. Fall back to the normalized name so identical copies
             # carried by every branch are treated as one product instead of
             # being reported as a separate "needs review" row per branch.
@@ -94,10 +97,11 @@ def compare_catalogs(rows, branch_ids):
         duplicates = [branch_id for branch_id, count in present.items() if count > 1]
         barcodes = list(dict.fromkeys(row.barcode.strip() for row in group if row.barcode and row.barcode.strip()))
         conflict = len(barcodes) > 1
-        # Without catalog ID, barcode or SKU the match is only a name match, so
+        # Without catalog ID, barcode, SKU or product number the match is only a name match, so
         # a reported row still asks the manager to verify it manually.
         unverified = bool(missing) and not any(
-            (row.barcode or '').strip() or (row.sku or '').strip() for row in group)
+            (row.barcode or '').strip() or (row.sku or '').strip() or (getattr(row, 'product_number', None) or '').strip()
+            for row in group)
         # Only genuine differences are surfaced: a product carried identically
         # by every compared branch never reaches the result list.
         if not missing and not duplicates and not conflict:
@@ -112,11 +116,14 @@ def compare_catalogs(rows, branch_ids):
             name=representative.name,
             barcode=', '.join(barcodes),
             sku=', '.join(dict.fromkeys(row.sku for row in group if row.sku)),
+            product_number=', '.join(dict.fromkeys(
+                getattr(row, 'product_number', None) for row in group if getattr(row, 'product_number', None))),
             present=list(present), missing=missing, duplicates=duplicates,
             conflict=conflict, unverified=unverified,
-            records=[dict(branch_id=row.branch_id, name=row.name, barcode=row.barcode, sku=row.sku)
+            records=[dict(branch_id=row.branch_id, name=row.name, barcode=row.barcode,
+                          sku=row.sku, product_number=getattr(row, 'product_number', None))
                      for row in group] if conflict or duplicates else [],
         ))
-    differences.sort(key=lambda item: (item['name'].casefold(), item['barcode'], item['sku']))
+    differences.sort(key=lambda item: (item['name'].casefold(), item['barcode'], item['sku'], item['product_number']))
     return {'counts': {branch_id: counts[branch_id] for branch_id in branch_ids}, 'differences': differences,
             'summary': summary}

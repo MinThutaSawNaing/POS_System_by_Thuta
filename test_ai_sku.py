@@ -22,6 +22,7 @@ def catalog():
         branch_id = db.Column(db.Integer)
         name = db.Column(db.String(200))
         sku = db.Column(db.String(100), nullable=True)
+        product_number = db.Column(db.String(100), nullable=True)
         barcode = db.Column(db.String(100))
         category = db.Column(db.String(100))
         category_id = db.Column(db.Integer)
@@ -42,10 +43,10 @@ def catalog():
     with app.app_context():
         db.create_all()
         db.session.add_all([
-            Product(id=1, branch_id=1, name='Widget', sku='AB-123', barcode='987'),
-            Product(id=2, branch_id=1, name='AB-123 name decoy', sku='ZZ-999'),
-            Product(id=3, branch_id=2, name='Other branch', sku='ab-123'),
-            Product(id=4, branch_id=1, name='Unrelated', sku='XX-123'),
+            Product(id=1, branch_id=1, name='Widget', sku='AB-123', product_number='PN-100', barcode='987'),
+            Product(id=2, branch_id=1, name='AB-123 name decoy', sku='ZZ-999', product_number='PN-200'),
+            Product(id=3, branch_id=2, name='Other branch', sku='ab-123', product_number='pn-100'),
+            Product(id=4, branch_id=1, name='Unrelated', sku='XX-123', product_number='PN-400'),
         ])
         db.session.commit()
         tools = AITools(db, {'Product': Product, 'Category': Category})
@@ -171,4 +172,59 @@ def test_sku_prompts_schema_routing_and_formatting():
     empty = [{'function_name': 'search_products', 'result': {
         'inventory': [], 'suggestions': ['Unrelated']}}]
     assert orch._retry_empty_product_search(empty, [], 0, 'find SKU AB-124') == empty
+    agent.chat.assert_not_called()
+
+
+def test_product_number_ai_lookup_crud_procurement_and_routing(catalog):
+    tools, db, Product = catalog
+    found = tools.search_products(' pn-100 ')
+    assert found['matched_by'] == 'product_number'
+    assert [row['product_id'] for row in found['inventory']] == [1]
+    assert found['inventory'][0]['product_number'] == 'PN-100'
+    assert tools.get_product_details(product_number=' pn-100 ')['product_id'] == 1
+    assert tools.get_product_details(barcode='987')['product_number'] == 'PN-100'
+    assert 'error' in tools.get_product_details(product_number='PN-100', product_id=2)
+
+    # Shared procurement lookup returns all branch choices for matching product_number.
+    po_rows = tools.get_purchase_order_products(' pn-100 ')['products']
+    assert {r['branch_id'] for r in po_rows} == {1, 2}
+    assert {r['product_id'] for r in po_rows} == {1, 3}
+
+    # Ambiguous unscoped product_number never silently picks first.
+    tools.set_context({'user_id': 1, 'role': 'manager'})
+    assert 'ambiguous' in tools.get_product_details(product_number='pn-100')['error']
+    assert tools.get_product_details(product_number='pn-100', product_id=3)['product_id'] == 3
+
+    # Create, edit, preserve, clear, max length, and branch uniqueness.
+    tools.set_context({'user_id': 1, 'role': 'manager', 'branch_id': 1})
+    created = tools.upsert_product('New Bolt', price=15, product_number='  PN-NEW-1  ')
+    assert created['success'] and created['product_number'] == 'PN-NEW-1'
+    pid = created['product_id']
+    assert tools.update_product(pid, price=16)['product_number'] == 'PN-NEW-1'
+    assert tools.update_product(pid, product_number=' pn-new-2 ')['product_number'] == 'pn-new-2'
+    assert tools.update_product(pid, product_number='  ')['product_number'] is None
+    assert db.session.get(Product, pid).product_number is None
+    assert 'already exists' in tools.upsert_product('Dup PN', price=1, product_number='pn-100')['error']
+    assert 'error' in tools.update_product(pid, product_number='p' * 101)
+
+    # Schema, orchestrator routing, and formatting coverage.
+    for tool in ('get_product_details', 'upsert_product', 'update_product'):
+        assert 'product_number' in TOOL_SCHEMAS[tool]['parameters']['properties']
+    agent = AIAgent(api_key='test')
+    agent.set_system_prompt('Test')
+    assert 'product_number' in agent.conversation_history[0].content
+    orch = AgentOrchestrator(agent, {})
+    assert orch._contains_write_intent('clear the product number for widget')
+    offered = {t['function']['name'] for t in orch._filter_tools_for_query('find product number PN-100')}
+    assert {'search_products', 'get_product_details'} <= offered
+    formatted = orch._format_tool_results_for_user([{
+        'function_name': 'search_products',
+        'result': {'total_products': 1, 'inventory': [
+            {'product_id': 1, 'name': 'Widget', 'sku': 'AB-123', 'product_number': 'PN-100', 'barcode': '987'}
+        ]},
+    }], 'find product number PN-100')
+    assert 'Product No.: PN-100' in formatted
+    agent.chat = Mock()
+    empty = [{'function_name': 'search_products', 'result': {'inventory': [], 'suggestions': ['Unrelated']}}]
+    assert orch._retry_empty_product_search(empty, [], 0, 'find product number PN-999') == empty
     agent.chat.assert_not_called()

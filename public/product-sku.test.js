@@ -14,12 +14,15 @@ function fn(name) {
   return source.slice(start, end + '\n      }'.length);
 }
 
-function harness(sku) {
+function harness(sku, productNumber = '') {
   const requests = [], messages = [];
   const elements = new Map();
   const context = vm.createContext({
     document: {getElementById(id) {
-      if (!elements.has(id)) elements.set(id, {value: id.endsWith('sku') ? sku : '1', files: [], checked: false});
+      if (!elements.has(id)) {
+        const value = id.endsWith('sku') ? sku : id.endsWith('product-number') ? productNumber : '1';
+        elements.set(id, {value, files: [], checked: false});
+      }
       return elements.get(id);
     }},
     requireCapability: () => true, currentProduct: {stock: 3},
@@ -32,41 +35,59 @@ function harness(sku) {
   return {context, requests, messages, elements};
 }
 
-test('create and edit submit trimmed optional SKU separately from barcode', () => {
+test('create and edit submit trimmed optional SKU and product number separately from barcode', () => {
   for (const name of ['saveProduct', 'updateProduct']) {
     for (const [input, expected] of [['  TSH-BLK-M-001  ', 'TSH-BLK-M-001'], ['', ''], ['   ', ''], ['x'.repeat(100), 'x'.repeat(100)]]) {
-      const h = harness(input);
+      const h = harness(input, '  PN-1001  ');
       vm.runInContext(`${fn(name)}; ${name}();`, h.context);
       assert.equal(h.requests.length, 1);
       assert.equal(h.requests[0].options.body.get('sku'), expected);
+      assert.equal(h.requests[0].options.body.get('product_number'), 'PN-1001');
+      assert.equal(h.requests[0].options.body.get('barcode'), '1');
+    }
+    for (const [input, expected] of [['  PN-0042  ', 'PN-0042'], ['', ''], ['   ', ''], ['y'.repeat(100), 'y'.repeat(100)]]) {
+      const h = harness('', input);
+      vm.runInContext(`${fn(name)}; ${name}();`, h.context);
+      assert.equal(h.requests.length, 1);
+      assert.equal(h.requests[0].options.body.get('product_number'), expected);
+      assert.equal(h.requests[0].options.body.get('sku'), '');
       assert.equal(h.requests[0].options.body.get('barcode'), '1');
     }
   }
 });
 
-test('create and edit reject overlength SKU before making requests', () => {
+test('create and edit reject overlength SKU or product number before making requests', () => {
   for (const name of ['saveProduct', 'updateProduct']) {
     const h = harness('x'.repeat(101));
     vm.runInContext(`${fn(name)}; ${name}();`, h.context);
     assert.equal(h.requests.length, 0);
     assert.match(h.messages[0], /100 characters/);
+
+    const hPn = harness('', 'y'.repeat(101));
+    vm.runInContext(`${fn(name)}; ${name}();`, hPn.context);
+    assert.equal(hPn.requests.length, 0);
+    assert.match(hPn.messages[0], /100 characters/);
   }
 });
 
-test('SKU fields have optional max length, linked labels and faded example', () => {
-  for (const id of ['add-sku', 'edit-sku']) {
+test('SKU and product number fields have optional max length, linked labels and faded example', () => {
+  for (const [id, placeholder] of [
+    ['add-sku', 'TSH-BLK-M-001'], ['edit-sku', 'TSH-BLK-M-001'],
+    ['add-product-number', 'PN-1001'], ['edit-product-number', 'PN-1001'],
+  ]) {
     const input = source.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))[0];
     assert.match(input, /maxlength="100"/);
-    assert.match(input, /placeholder="TSH-BLK-M-001"/);
+    assert.match(input, new RegExp(`placeholder="${placeholder}"`));
     assert.doesNotMatch(input, /required/);
     assert.match(source, new RegExp(`for="${id}"`));
   }
   assert.match(source, /product-sku-input::placeholder\s*\{[^}]*opacity: 0\.6/s);
   assert.match(fn('editProduct'), /getElementById\("edit-sku"\)\.value = product\.sku \|\| ""/);
+  assert.match(fn('editProduct'), /getElementById\("edit-product-number"\)\.value = product\.product_number \|\| ""/);
 });
 
-test('management table renders escaped SKU and nullable fallback with aligned cells', () => {
-  for (const sku of ['<img src=x onerror=alert(1)>', null, undefined]) {
+test('management table renders escaped SKU, product number and nullable fallback with aligned cells', () => {
+  for (const code of ['<img src=x onerror=alert(1)>', null, undefined]) {
     const h = harness('');
     const table = {innerHTML: '', rows: [], appendChild(row) { this.rows.push(row); }};
     h.elements.set('products-table', table);
@@ -77,35 +98,40 @@ test('management table renders escaped SKU and nullable fallback with aligned ce
       getProductPhotoHtml: () => '', syncProductSelectionUi() {}, renderPagination() {}, loadProducts() {},
     });
     h.context.document.createElement = () => ({dataset: {}});
-    h.context.payload = {items: [{id: 1, name: 'Shirt', price: 1, stock: 2, tax_rate: 0, sku}]};
+    h.context.payload = {items: [{id: 1, name: 'Shirt', price: 1, stock: 2, tax_rate: 0, sku: code, product_number: code}]};
     vm.runInContext(`${fn('renderProductsResponse')}; renderProductsResponse(payload);`, h.context);
     const html = table.rows[0].innerHTML;
     assert.equal((html.match(/<td[ >]/g) || []).length, 11);
     assert.doesNotMatch(html, /<img|>null<|>undefined</);
-    assert.ok(html.includes(sku ? '&lt;img' : '—'));
+    assert.ok(html.includes(code ? '&lt;img' : '—'));
   }
 });
 
-test('offline SKU search finds a cached product without requiring a barcode', async () => {
-  const h = harness('');
-  h.elements.set('product-search', {value: 'tsh-blk'});
-  const product = {id: 1, name: 'Shirt', sku: 'TSH-BLK-M-001', barcode: null};
-  let matches;
-  Object.assign(h.context, {
-    currentBranch: {id: 1}, posCategoryFilterId: null,
-    console: {error() {}},
-    fetch: () => Promise.reject(new Error('offline')),
-    posResponseJSON() {}, getCachedProducts: () => [product],
-    renderProductsFromCacheForPOS: rows => { matches = rows; },
-  });
-  vm.runInContext(`${fn('searchProducts')}; searchProducts();`, h.context);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(matches, [product]);
+test('offline SKU and product number search finds a cached product without requiring a barcode', async () => {
+  for (const [query, product] of [
+    ['tsh-blk', {id: 1, name: 'Shirt', sku: 'TSH-BLK-M-001', product_number: null, barcode: null}],
+    ['pn-009', {id: 2, name: 'Bolt', sku: null, product_number: 'PN-0099', barcode: null}],
+  ]) {
+    const h = harness('');
+    h.elements.set('product-search', {value: query});
+    let matches;
+    Object.assign(h.context, {
+      currentBranch: {id: 1}, posCategoryFilterId: null, posIsOffline: () => false,
+      posCartScopeCurrent: () => true, showPOSCatalogError() {},
+      console: {error() {}},
+      fetch: () => Promise.reject(new Error('offline')),
+      posResponseJSON() {}, getCachedProducts: () => [product],
+      renderProductsFromCacheForPOS: rows => { matches = rows; },
+    });
+    vm.runInContext(`${fn('searchProducts')}; searchProducts();`, h.context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(matches, [product]);
+  }
 });
 
-test('import mapping and preview keep SKU distinct from barcode', () => {
+test('import mapping and preview keep SKU and product number distinct from barcode', () => {
   const importer = fs.readFileSync(path.join(__dirname, 'product-import.js'), 'utf8');
-  assert.match(importer, /barcode: "Barcode", sku: "SKU \(optional\)"/);
-  assert.match(importer, /row\.barcode, row\.sku, row\.action/);
-  assert.match(source, /<th>Barcode<\/th><th>SKU<\/th><th>Action<\/th>/);
+  assert.match(importer, /barcode: "Barcode",\s*sku: "SKU \(optional\)",\s*product_number: "Product Number \(optional\)"/s);
+  assert.match(importer, /row\.barcode, row\.sku, row\.product_number/);
+  assert.match(source, /<th>Barcode<\/th><th>SKU<\/th><th>Product No\.<\/th><th>Action<\/th>/);
 });

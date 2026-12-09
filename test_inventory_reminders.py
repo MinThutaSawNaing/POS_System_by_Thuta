@@ -246,7 +246,7 @@ def test_legacy_alert_payload_keeps_its_documented_shape(world):
     assert data['summary'] == {'total_products': 4, 'low_stock_count': 2,
                                'out_of_stock_count': 1}
     assert set(data['low_stock_items'][0]) == {
-        'product_id', 'name', 'barcode', 'sku', 'category', 'current_stock',
+        'product_id', 'name', 'barcode', 'sku', 'product_number', 'category', 'current_stock',
         'reorder_point', 'reorder_quantity', 'suggested_qty'}
     assert [row['suggested_qty'] for row in
             data['suggested_purchase_order']['items']] == [12, 10]

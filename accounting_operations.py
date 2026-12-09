@@ -381,7 +381,7 @@ def install_operations(service):
             else:
                 pattern = prefix_pattern(term)
                 found_ids = set()
-                for col in (Product.name, Product.barcode, Product.sku):
+                for col in (Product.name, Product.barcode, Product.sku, getattr(Product, 'product_number', None)):
                     if col is None:
                         continue
                     for (pid,) in db.session.query(Product.id).filter(

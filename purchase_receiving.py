@@ -195,6 +195,7 @@ def receive_purchase_order(db, models, po_id, items=None, *, receive_all=False,
             received_lines.append({'purchase_order_item_id': item_id, 'received_qty': quantity})
             snapshot_lines.append({**received_lines[-1], 'product_id': item.product_id,
                 'product_name': item.product.name, 'sku': getattr(item.product, 'sku', None),
+                'product_number': getattr(item.product, 'product_number', None),
                 'branch_id': item.product.branch_id, 'ordered_qty': item.ordered_qty,
                 'total_received_qty': item.received_qty, 'unit_cost': str(item.unit_cost or 0)})
         db.session.flush()

@@ -1151,6 +1151,7 @@ def build_inventory_alert_payload(branch_id=None):
         'name': item['name'],
         'barcode': item['barcode'],
         'sku': item['sku'],
+        'product_number': item.get('product_number'),
         'category': item['category'],
         'current_stock': item['current_stock'],
         'reorder_point': item['reorder_point'],
@@ -1250,10 +1251,26 @@ def validated_product_sku(value, branch_id, product_id=None):
             raise ValueError('SKU already in use in this branch')
     return sku
 
+def validated_product_number(value, branch_id, product_id=None):
+    """Keep client product numbers textual, optional and unambiguous within a branch."""
+    if value is not None and not isinstance(value, str):
+        raise ValueError('Product number must be text')
+    product_number = (value.strip() or None) if value is not None else None
+    if product_number and len(product_number) > 100:
+        raise ValueError('Product number must be 100 characters or fewer')
+    if product_number:
+        query = Product.query.filter(Product.branch_id == branch_id, Product.product_number == product_number)
+        if product_id is not None:
+            query = query.filter(Product.id != product_id)
+        if query.first():
+            raise ValueError('Product number already in use in this branch')
+    return product_number
+
 def serialize_product(product):
     data = {
         'id': product.id,
         'sku': product.sku,
+        'product_number': product.product_number,
         'barcode': product.barcode,
         'name': product.name,
         'price': product.price,
@@ -2200,10 +2217,12 @@ class Unit(db.Model):
 class Product(db.Model):
     __table_args__ = (db.UniqueConstraint('branch_id', 'barcode', name='uq_product_branch_barcode'),
                       db.UniqueConstraint('branch_id', 'sku', name='uq_product_branch_sku'),
+                      db.UniqueConstraint('branch_id', 'product_number', name='uq_product_branch_product_number'),
                       db.UniqueConstraint('branch_id', 'catalog_id', name='uq_product_branch_catalog'))
     id = db.Column(db.Integer, primary_key=True)
     barcode = db.Column(db.String(50))  # Physical scan value; unique inside a branch.
     sku = db.Column(db.String(100, collation='NOCASE'))  # Optional internal stock code, not a barcode.
+    product_number = db.Column(db.String(100, collation='NOCASE'))  # Optional client product number, branch-unique.
     catalog_id = db.Column(db.String(64), default=lambda: uuid.uuid4().hex)
     name = db.Column(db.String(100), nullable=False)
     price = db.Column(db.Float, nullable=False)
@@ -2764,7 +2783,7 @@ AUDIT_SENSITIVE_FIELDS = {
 }
 AUDIT_LABEL_FIELDS = (
     'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'shift_number', 'commit_hash', 'name',
-    'username', 'key', 'sku', 'barcode', 'memory_id', 'batch_number', 'id',
+    'username', 'key', 'sku', 'product_number', 'barcode', 'memory_id', 'batch_number', 'id',
 )
 AUDIT_TIMEZONE = pytz.timezone('Asia/Yangon')
 AUDIT_PAGE_SIZE = 30
@@ -3707,6 +3726,7 @@ with app.app_context():
         db.session.commit()
     product_migrations = [
         ('sku', 'ALTER TABLE product ADD COLUMN sku VARCHAR(100) COLLATE NOCASE'),
+        ('product_number', 'ALTER TABLE product ADD COLUMN product_number VARCHAR(100) COLLATE NOCASE'),
         ('reorder_point', 'ALTER TABLE product ADD COLUMN reorder_point INTEGER DEFAULT 10'),
         ('reorder_quantity', 'ALTER TABLE product ADD COLUMN reorder_quantity INTEGER DEFAULT 50'),
         ('reorder_enabled', 'ALTER TABLE product ADD COLUMN reorder_enabled BOOLEAN DEFAULT 1'),
@@ -3714,8 +3734,13 @@ with app.app_context():
     ]
     for column_name, migration_sql in product_migrations:
         if column_name not in product_columns:
-            db.session.execute(text(migration_sql))
-            db.session.commit()
+            try:
+                db.session.execute(text(migration_sql))
+                db.session.commit()
+            except OperationalError:
+                db.session.rollback()
+                if column_name not in {col['name'] for col in inspect(db.engine).get_columns('product')}:
+                    raise
 
     # Legacy defaults for rows created before these columns existed. New rows
     # always receive model defaults, so this full-table work is upgrade-only.
@@ -3737,6 +3762,9 @@ with app.app_context():
     db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_product_branch_barcode ON product (branch_id, barcode)'))
     db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_product_branch_sku ON product (branch_id, sku COLLATE NOCASE)'))
     db.session.execute(text('CREATE INDEX IF NOT EXISTS idx_product_sku_nocase ON product (sku COLLATE NOCASE, id DESC)'))
+    db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_product_branch_product_number ON product (branch_id, product_number COLLATE NOCASE)'))
+    db.session.execute(text('CREATE INDEX IF NOT EXISTS idx_product_number_nocase ON product (product_number COLLATE NOCASE, id DESC)'))
+    db.session.execute(text('CREATE INDEX IF NOT EXISTS idx_product_branch_number_nocase ON product (branch_id, product_number COLLATE NOCASE, id DESC)'))
     db.session.execute(text('CREATE UNIQUE INDEX IF NOT EXISTS uq_product_branch_catalog ON product (branch_id, catalog_id)'))
     db.session.execute(text('CREATE INDEX IF NOT EXISTS idx_product_branch_id ON product (branch_id, id DESC)'))
     transfer_columns = {col['name'] for col in inspect(db.engine).get_columns('warehouse_transfer')}
@@ -4673,6 +4701,7 @@ def api_moq_products():
         'id': row.id,
         'name': row.name,
         'sku': row.sku,
+        'product_number': row.product_number,
         'barcode': row.barcode,
         'stock': int(row.stock or 0),
         'moq': max(int(row.reorder_point or 0), 0),
@@ -6101,7 +6130,7 @@ def product_prefix_ids(search, branch_id=None, include_category=False, page_boun
     if branch_id is not None:
         base = base.filter(Product.branch_id == branch_id)
     probes = [base.filter(column.like(pattern, escape='\\'))
-              for column in (Product.name, Product.barcode, Product.sku)]
+              for column in (Product.name, Product.barcode, Product.sku, Product.product_number)]
     if include_category:
         # The free-text `product.category` column has no usable prefix index, so
         # probing it forces a catalogue scan on the bounded path. Category names
@@ -6125,7 +6154,7 @@ def product_lookup_candidates(search, branch_id=None):
         base = base.filter(Product.branch_id == branch_id)
     pattern = prefix_pattern(search)
     candidates = []
-    for column in (Product.name, Product.barcode, Product.sku):
+    for column in (Product.name, Product.barcode, Product.sku, Product.product_number):
         probe = base.filter(column.like(pattern, escape='\\')).order_by(
             Product.name.collate('NOCASE'), Product.id).limit(size).subquery()
         candidates.append(select(probe.c.id))
@@ -6203,7 +6232,7 @@ def api_print_branch_inventory():
     # cursor_rows is paginated: walk the same scoped query using bounded pages.
     location = db.session.get(Branch, payload['location_id'])
     stock = func.coalesce(Product.stock, 0)
-    query = db.session.query(Product.id, Product.name, Product.sku, Product.barcode,
+    query = db.session.query(Product.id, Product.name, Product.sku, Product.product_number, Product.barcode,
         stock.label('stock'), Unit.symbol.label('unit_symbol')).outerjoin(Unit, Product.unit_id == Unit.id)
     query = query.filter(Product.branch_id == location.id)
     status = request.args.get('stock', 'all')
@@ -6220,8 +6249,8 @@ def api_print_branch_inventory():
     return verification_pdf(location, 'Branch Inventory', f'{location.name}  |  {now}',
         [('Branch', location.name), ('Snapshot', now), ('Stock filter', status),
          ('Search', search or 'All products'), ('Products', len(items))],
-        ('#', 'Product', 'SKU / Barcode', 'System qty', 'Unit', 'Physical count'),
-        [(index, item.name, f'{item.sku or "-"} / {item.barcode or "-"}',
+        ('#', 'Product', 'SKU / Prod No. / Barcode', 'System qty', 'Unit', 'Physical count'),
+        [(index, item.name, f'{item.sku or "-"} / {item.product_number or "-"} / {item.barcode or "-"}',
           item.stock, item.unit_symbol or '-', '________') for index, item in enumerate(items, 1)],
         'PHYSICAL STOCK VERIFICATION  |  Write the counted quantity in the last column')
 
@@ -6245,7 +6274,7 @@ def api_branch_inventory():
         return jsonify(message='Branch not found'), 404
 
     stock = func.coalesce(Product.stock, 0)
-    query = db.session.query(Product.id, Product.name, Product.sku, Product.barcode,
+    query = db.session.query(Product.id, Product.name, Product.sku, Product.product_number, Product.barcode,
         stock.label('stock'), Unit.symbol.label('unit_symbol')).outerjoin(Unit, Product.unit_id == Unit.id)
     query = query.filter(Product.branch_id == location_id)
     status = request.args.get('stock', 'all')
@@ -6344,7 +6373,7 @@ def api_products():
                 return jsonify({'success': False, 'message': 'Invalid category'}), 400
 
             pos_query = db.session.query(
-                Product.id, Product.barcode, Product.sku, Product.name, Product.price,
+                Product.id, Product.barcode, Product.sku, Product.product_number, Product.name, Product.price,
                 Product.stock, Product.tax_rate, Product.photo_filename,
                 Product.unit_id, Product.category_id,
             ).filter(Product.branch_id == branch_id)
@@ -6367,6 +6396,7 @@ def api_products():
                 'id': row.id,
                 'barcode': row.barcode,
                 'sku': row.sku,
+                'product_number': row.product_number,
                 'name': row.name,
                 'price': row.price,
                 'stock': row.stock,
@@ -6412,6 +6442,7 @@ def api_products():
                 (Product.name.ilike(like_q)) |
                 (Product.barcode.ilike(like_q)) |
                 (Product.sku.ilike(like_q)) |
+                (Product.product_number.ilike(like_q)) |
                 (Product.category.ilike(like_q))
             )
 
@@ -6480,6 +6511,7 @@ def api_products():
         # Check for duplicate barcode within same branch
         try:
             sku = validated_product_sku(data.get('sku'), branch_id)
+            product_number = validated_product_number(data.get('product_number'), branch_id)
         except ValueError as error:
             return jsonify(success=False, message=str(error)), 400
         barcode = data.get('barcode') or None
@@ -6518,6 +6550,7 @@ def api_products():
         product = Product(
             barcode=barcode,
             sku=sku,
+            product_number=product_number,
             name=name,
             price=price,
             cost=cost,
@@ -6557,7 +6590,7 @@ def api_products():
             db.session.rollback()
             if photo_filename:
                 delete_product_image(photo_filename)
-            return jsonify(success=False, message='Barcode or SKU already in use in this branch'), 409
+            return jsonify(success=False, message='Barcode, SKU, or Product Number already in use in this branch'), 409
         except OperationalError:
             db.session.rollback()
             if photo_filename:
@@ -6603,7 +6636,7 @@ def difference_filter_arguments(target_ids):
 def compare_branch_catalogs(target_ids):
     """Load only the identifiers the comparison needs, then group them."""
     rows = (db.session.query(Product.id, Product.branch_id, Product.catalog_id, Product.barcode,
-                             Product.sku, Product.name)
+                             Product.sku, Product.product_number, Product.name)
             .filter(Product.branch_id.in_(target_ids)).order_by(Product.id).all())
     return compare_catalogs(rows, target_ids)
 
@@ -6689,6 +6722,7 @@ def export_product_differences():
             product_name=item['name'],
             barcode=item['barcode'],
             sku=item['sku'],
+            product_number=item.get('product_number', ''),
             present_in=branch_list(item['present']),
             missing_from=branch_list(item['missing']),
             result=difference_result_label(item, target),
@@ -6768,6 +6802,7 @@ def export_product_catalog():
             Product.name.ilike(like_search),
             Product.barcode.ilike(like_search),
             Product.sku.ilike(like_search),
+            Product.product_number.ilike(like_search),
             Product.category.ilike(like_search),
             Product.category_id.in_(
                 db.session.query(Category.id).filter(Category.name.ilike(like_search))
@@ -6782,6 +6817,7 @@ def export_product_catalog():
         'branch_code': branch_names[product.branch_id][1],
         'barcode': product.barcode,
         'sku': product.sku,
+        'product_number': product.product_number,
         'product_name': product.name,
         'category': product.category_ref.name if product.category_ref else product.category,
         'price': product.price,
@@ -6975,6 +7011,11 @@ def api_single_product(product_id):
                 product.sku = validated_product_sku(data.get('sku'), branch_id, product_id)
             except ValueError as error:
                 return jsonify(success=False, message=str(error)), 400
+        if 'product_number' in data:
+            try:
+                product.product_number = validated_product_number(data.get('product_number'), branch_id, product_id)
+            except ValueError as error:
+                return jsonify(success=False, message=str(error)), 400
 
         # Check for duplicate barcode within same branch
         if 'barcode' in data and data['barcode']:
@@ -7105,7 +7146,7 @@ def api_single_product(product_id):
             db.session.rollback()
             if new_photo:
                 delete_product_image(new_photo)
-            return jsonify(success=False, message='Barcode or SKU already in use in this branch'), 409
+            return jsonify(success=False, message='Barcode, SKU, or Product Number already in use in this branch'), 409
         except OperationalError:
             db.session.rollback()
             if new_photo:
@@ -7278,12 +7319,14 @@ def api_search_products():
         (Product.name.ilike(f'%{query}%')) | 
         (Product.barcode.ilike(f'%{query}%')) |
         (Product.sku.ilike(f'%{query}%')) |
+        (Product.product_number.ilike(f'%{query}%')) |
         (Product.category.ilike(f'%{query}%'))
     ).filter(Product.branch_id == branch_id).limit(10).all()
     return jsonify([{
         'id': p.id,
         'barcode': p.barcode,
         'sku': p.sku,
+        'product_number': p.product_number,
         'name': p.name,
         'price': p.price,
         'stock': p.stock,
@@ -8330,6 +8373,7 @@ def api_single_sale(transaction_id):
             'product_id': item.product_id,
             'name': product.name if product else DELETED_PRODUCT_LABEL,
             'sku': product.sku if product else None,
+            'product_number': product.product_number if product else None,
             'price': item.price,
             'quantity': item.quantity,
             'tax': item.tax,
@@ -8512,6 +8556,7 @@ def api_single_return_exchange(workflow_id):
             'product_id': item.product_id,
             'product_name': item.product.name if item.product else DELETED_PRODUCT_LABEL,
             'sku': item.product.sku if item.product else None,
+            'product_number': item.product.product_number if item.product else None,
             'quantity': item.quantity,
             'unit_price': item.unit_price,
             'tax_rate': item.tax_rate,
@@ -9927,6 +9972,7 @@ def api_promotions():
             'product_id': p.product_id,
             'product_name': p.product.name,
             'sku': p.product.sku,
+            'product_number': p.product.product_number,
             'discount_type': p.discount_type,
             'discount_value': p.discount_value,
             'start_date': p.start_date.astimezone(myanmar_tz).isoformat() if p.start_date.tzinfo else myanmar_tz.localize(p.start_date).isoformat(),
@@ -9982,6 +10028,7 @@ def api_single_promotion(promo_id):
             'product_id': promo.product_id,
             'product_name': promo.product.name,
             'sku': promo.product.sku,
+            'product_number': promo.product.product_number,
             'discount_type': promo.discount_type,
             'discount_value': promo.discount_value,
             'start_date': promo.start_date.astimezone(myanmar_tz).isoformat() if promo.start_date.tzinfo else myanmar_tz.localize(promo.start_date).isoformat(),
@@ -10257,6 +10304,7 @@ def serialize_purchase_order(po, include_items=False):
             'product_name': item.product.name if item.product else 'Unknown product',
             'sku': item.product.sku if item.product else None,
             'product_sku': item.product.sku if item.product else None,
+            'product_number': item.product.product_number if item.product else None,
             'ordered_qty': item.ordered_qty,
             'received_qty': item.received_qty,
             'unit_cost': item.unit_cost,
@@ -10405,6 +10453,7 @@ def api_purchase_order_products():
         'cost': product.cost,
         'branch_name': branch_names.get(product.branch_id, 'Unassigned'),
         'sku': product.sku,
+        'product_number': product.product_number,
         'barcode': product.barcode,
     } for product in products])
 
@@ -10557,6 +10606,7 @@ def api_single_purchase_order(po_id):
                 'product_id': item.product_id,
                 'product_name': item.product.name if item.product else 'Unknown',
                 'product_sku': item.product.sku if item.product else None,
+                'product_number': item.product.product_number if item.product else None,
                 'product_barcode': item.product.barcode if item.product else None,
                 'ordered_qty': item.ordered_qty,
                 'received_qty': item.received_qty,
@@ -10662,8 +10712,9 @@ def api_print_goods_receipt(po_id, receipt_id):
          ('Supplier', snapshot.get('supplier_name') or '-'),
          ('Received at', receipt.created_at.strftime('%Y-%m-%d %H:%M UTC')),
          ('Ordering branch', branch.name)],
-        ('#', 'Product', 'SKU', 'Ordered', 'Received', 'Physical count'),
-        [(index, line.get('product_name') or '-', line.get('sku') or '-',
+        ('#', 'Product', 'SKU / Prod No.', 'Ordered', 'Received', 'Physical count'),
+        [(index, line.get('product_name') or '-',
+          ' / '.join(v for v in (line.get('sku'), line.get('product_number')) if v) or '-',
           line.get('ordered_qty') or 0, line.get('received_qty') or 0, '________')
          for index, line in enumerate(lines, 1)],
         'GOODS RECEIPT VERIFICATION  |  Compare received units against physical stock',
@@ -10727,6 +10778,7 @@ def api_print_purchase_order(po_id):
         product = item.product
         cost = safe_to_decimal(item.unit_cost)
         lines.append((product.name if product else 'Unknown product', product.sku if product else None,
+                      product.product_number if product else None,
                       item.ordered_qty, product.unit_ref.symbol if product and product.unit_ref else None,
                       f'{round_money(cost):,.2f}', f'{round_money(cost * item.ordered_qty):,.2f}'))
 
@@ -11162,6 +11214,7 @@ def api_supplier_products(supplier_id):
             'product_name': a.product.name if a.product else 'Unknown',
             'sku': a.product.sku if a.product else None,
             'product_sku': a.product.sku if a.product else None,
+            'product_number': a.product.product_number if a.product else None,
             'product_branch': branch_names.get(a.product.branch_id, '') if a.product else '',
             'agreed_price': a.agreed_price,
             'valid_from': a.valid_from.isoformat() if a.valid_from else None,
@@ -11218,13 +11271,15 @@ def warehouse_inventory_query(search_query='', low_stock=False, *, prefix=False,
                 pattern = prefix_pattern(search_query)
                 probes = [query.filter(Product.name.like(pattern, escape='\\')),
                           query.filter(Product.barcode.like(pattern, escape='\\')),
-                          query.filter(Product.sku.like(pattern, escape='\\'))]
+                          query.filter(Product.sku.like(pattern, escape='\\')),
+                          query.filter(Product.product_number.like(pattern, escape='\\'))]
                 query = query.filter(WarehouseInventory.id.in_(bounded_search_ids(probes, WarehouseInventory.id)))
             else:
                 query = query.filter(WarehouseInventory.product_id.in_(product_prefix_ids(search_query)))
         else:
             pattern = f'%{search_query}%'
-            query = query.filter(or_(Product.name.ilike(pattern), Product.barcode.ilike(pattern), Product.sku.ilike(pattern)))
+            query = query.filter(or_(Product.name.ilike(pattern), Product.barcode.ilike(pattern),
+                                     Product.sku.ilike(pattern), Product.product_number.ilike(pattern)))
     return query
 
 
@@ -11242,6 +11297,7 @@ def serialize_warehouse_rows(inventory):
         'barcode': item.product.barcode if item.product else None,
         'sku': item.product.sku if item.product else None,
         'product_sku': item.product.sku if item.product else None,
+        'product_number': item.product.product_number if item.product else None,
         'quantity': item.quantity, 'total_warehouse_qty': int(totals.get(item.product_id, 0) or 0),
         'main_stock': item.product.stock if item.product else 0,
         'location': item.location, 'batch_number': item.batch_number, 'unit_cost': item.unit_cost,
@@ -11420,6 +11476,13 @@ def api_warehouse_transfer():
         if target_product and product.sku and target_product.sku and product.sku.lower() != target_product.sku.lower():
             db.session.rollback()
             return jsonify(success=False, message='Destination catalog SKU differs. Reconcile SKU before transferring.'), 409
+        pn_match = Product.query.filter_by(branch_id=target_branch_id, product_number=product.product_number).first() if product.product_number else None
+        if pn_match and (not target_product or pn_match.id != target_product.id):
+            db.session.rollback()
+            return jsonify(success=False, message='Destination product number belongs to another catalog product. Reconcile product number before transferring.'), 409
+        if target_product and product.product_number and target_product.product_number and product.product_number.lower() != target_product.product_number.lower():
+            db.session.rollback()
+            return jsonify(success=False, message='Destination catalog product number differs. Reconcile product number before transferring.'), 409
         warehouse_query = WarehouseInventory.query.filter_by(product_id=product_id)
         if batch_number:
             warehouse_query = warehouse_query.filter_by(batch_number=batch_number)
@@ -11472,6 +11535,7 @@ def api_warehouse_transfer():
                 product.catalog_id = uuid.uuid4().hex
             target_product = Product(
                 catalog_id=product.catalog_id, barcode=product.barcode, sku=product.sku,
+                product_number=product.product_number,
                 name=product.name, price=product.price, cost=product.cost, stock=0,
                 category=category.name if category else None,
                 category_id=category.id if category else None, unit_id=product.unit_id,
@@ -11533,6 +11597,7 @@ def api_warehouse_transfers():
             'target_branch_name': branch_names.get(t.branch_id, 'Unknown'),
             'barcode': t.product.barcode if t.product else None,
             'sku': t.product.sku if t.product else None,
+            'product_number': t.product.product_number if t.product else None,
             'quantity': t.quantity,
             'from_warehouse': t.from_warehouse,
             'batch_number': t.batch_number,

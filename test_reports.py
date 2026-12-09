@@ -57,7 +57,7 @@ class WarehouseReportBuilderTests(unittest.TestCase):
         report = self._report()
         self.assertEqual(
             [entry["label"] for entry in report["columns"]],
-            ["Product Name", "Catalog Branch", "Barcode", "SKU", "Location", "Batch", "Qty", "Unit cost",
+            ["Product Name", "Catalog Branch", "Barcode", "SKU", "Product No.", "Location", "Batch", "Qty", "Unit cost",
              "Stock value", "Shop stock", "Received", "Expiry"],
         )
         first = report["rows"][0]
@@ -320,7 +320,7 @@ class ReportRendererTests(unittest.TestCase):
         sheet = parts["xl/worksheets/sheet1.xml"]
         # Header on row 4, two data rows, then the totals row: the filter must
         # cover the data rows only, and the totals must not overwrite them.
-        self.assertIn('autoFilter ref="A4:L6"', sheet)
+        self.assertIn('autoFilter ref="A4:M6"', sheet)
         self.assertIn('<row r="7"', sheet)
         self.assertIn("<v>7.5</v>", sheet)     # first line stock value
         self.assertIn("<v>40</v>", sheet)      # second line quantity (data row)
@@ -358,7 +358,7 @@ class ReportRendererTests(unittest.TestCase):
         self.assertIn("Purchase Order Report", shared)
         self.assertIn("Coffee Beans", shared)
         item_sheet = archive.read("xl/worksheets/sheet2.xml").decode("utf-8")
-        self.assertIn('autoFilter ref="A4:I5"', item_sheet)
+        self.assertIn('autoFilter ref="A4:J5"', item_sheet)
         # Progress and money are numeric cells so the columns can be summed.
         self.assertIn("<v>100</v>", item_sheet)   # 3 of 3 received
         self.assertIn("<v>90</v>", item_sheet)    # line total + line total total
@@ -391,7 +391,7 @@ class ProductCatalogReportTests(unittest.TestCase):
         ], branch_name='Downtown')
         self.assertEqual(report['totals']['stock'], 5)
         self.assertEqual([entry['key'] for entry in report['columns']],
-                          ['barcode', 'sku', 'product_name', 'category', 'price', 'stock', 'unit', 'tax_rate'])
+                          ['barcode', 'sku', 'product_number', 'product_name', 'category', 'price', 'stock', 'unit', 'tax_rate'])
         self.assertEqual(report['rows'][0]['barcode'], '1234567890123')
         self.assertEqual(report['rows'][0]['sku'], 'COFFEE-001')
         self.assertIsNone(report['rows'][1]['sku'])
@@ -444,6 +444,39 @@ class SkuReportTests(unittest.TestCase):
         ])
         self.assertEqual(report['rows'][0]['sku'], 'SKU-ALIAS')
         self.assertIsNone(report['rows'][1]['sku'])
+
+    def test_optional_product_number_exports_blank_and_preserves_leading_zeros(self):
+        import xml.etree.ElementTree as ET
+
+        report = reports.build_product_catalog_report([
+            {'product_name': 'Legacy', 'sku': 'SKU-1', 'product_number': None},
+            {'product_name': 'Numbered', 'sku': 'SKU-2', 'product_number': '000456'},
+        ])
+        archive = zipfile.ZipFile(io.BytesIO(reports.build_report_xlsx(report)))
+        ns = {'s': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        sheet = ET.fromstring(archive.read('xl/worksheets/sheet1.xml'))
+        blank = sheet.find(".//s:c[@r='C5']", ns)
+        self.assertIsNotNone(blank)
+        shared = ET.fromstring(archive.read('xl/sharedStrings.xml'))
+        blank_index = int(blank.find('s:v', ns).text)
+        self.assertEqual(''.join(shared[blank_index].itertext()), '')
+        strings = archive.read('xl/sharedStrings.xml').decode('utf-8')
+        self.assertIn('000456', strings)
+
+        for builder in (reports.build_warehouse_stock_report, reports.build_low_stock_report):
+            with self.subTest(builder=builder.__name__):
+                inv = builder([
+                    {'product_name': 'Bolt', 'barcode': 'BAR-9', 'sku': 'SKU-9', 'product_number': 'PN-009'},
+                    {'product_name': 'Legacy', 'barcode': 'BAR-8'},
+                ])
+                keys = [entry['key'] for entry in inv['columns']]
+                self.assertEqual(keys[keys.index('sku') + 1], 'product_number')
+                self.assertEqual(inv['rows'][0]['product_number'], 'PN-009')
+                self.assertIsNone(inv['rows'][1]['product_number'])
+                pdf = reports.build_report_pdf(inv, compress=False)
+                self.assertIn(b'PN-009', pdf)
+                inv_archive = zipfile.ZipFile(io.BytesIO(reports.build_report_xlsx(inv)))
+                self.assertIn('PN-009', inv_archive.read('xl/sharedStrings.xml').decode('utf-8'))
 
     def test_procurement_item_sheet_accepts_sku_and_product_sku(self):
         sheet = reports.build_purchase_order_item_sheet([{'po_number': 'PO-1', 'items': [

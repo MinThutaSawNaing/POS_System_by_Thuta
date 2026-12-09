@@ -89,6 +89,8 @@ def low_stock_records(Product, branch_id):
         items.append({
             'name': product.name,
             'barcode': product.barcode,
+            'sku': getattr(product, 'sku', None),
+            'product_number': getattr(product, 'product_number', None),
             'category': product.category,
             'current_stock': current,
             'reorder_point': point,
@@ -102,6 +104,8 @@ def low_stock_records(Product, branch_id):
 def inventory_records(Product, branch_id):
     return [{
         'barcode': product.barcode,
+        'sku': getattr(product, 'sku', None),
+        'product_number': getattr(product, 'product_number', None),
         'product_name': product.name,
         'category': product.category,
         'price': float(product.price or 0),

@@ -133,7 +133,7 @@ class ProductImportTests(unittest.TestCase):
         from product_import import _xlsx
         header = next(cells for number, cells in _xlsx(response.data)[0] if number == 1)
         self.assertEqual([cell[0] for cell in header],
-                         ['Name', 'Barcode', 'SKU', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
+                         ['Name', 'Barcode', 'SKU', 'Product Number', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
         content = workbook([['Name', 'Barcode', 'Price', 'Unit', 'Stock'], ['Tea', '0000123', 12.5, 'pc', 99]])
         response = self.post('preview', content)
         self.assertEqual(response.status_code, 200, response.get_json())
@@ -905,25 +905,25 @@ class ProductImportTests(unittest.TestCase):
         rows, _ = _xlsx(dl.data)
         header = [cell[0] for cell in rows[0][1]]
         self.assertEqual(header, [
-            'Product ID', 'Action', 'Name', 'Barcode', 'SKU',
+            'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Number',
             'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
         ])
         downloaded_by_id = {cells[0][0]: [c[0] for c in cells] for _, cells in rows[1:]}
         self.assertEqual(downloaded_by_id[str(tea.id)][3], '0001')
-        self.assertEqual(downloaded_by_id[str(tea.id)][7], 'Drinks / Tea')
-        self.assertEqual(float(downloaded_by_id[str(tea.id)][6]), 60.0)
+        self.assertEqual(downloaded_by_id[str(tea.id)][8], 'Drinks / Tea')
+        self.assertEqual(float(downloaded_by_id[str(tea.id)][7]), 60.0)
         self.assertEqual(downloaded_by_id[str(loose.id)][3], '')
 
         edited = workbook([
             header,
             # Unchanged row -> should be detected as skip (No catalog changes)
-            [str(tea.id), '', 'Green Tea', '0001', 'SKU-1', 100, 60, 'Drinks / Tea', 'pc', 0, ''],
+            [str(tea.id), '', 'Green Tea', '0001', 'SKU-1', '', 100, 60, 'Drinks / Tea', 'pc', 0, ''],
             # Barcode-less product matched via Product ID -> rename + raise price + lower cost
-            [str(loose.id), '', 'Brown Sugar', '', '', 75, 25, '', '', 0, ''],
+            [str(loose.id), '', 'Brown Sugar', '', '', '', 75, 25, '', '', 0, ''],
             # Explicit delete
-            [str(drop.id), 'delete', 'Discontinued', '0009', 'SKU-9', 20, 10, '', '', 0, ''],
+            [str(drop.id), 'delete', 'Discontinued', '0009', 'SKU-9', '', 20, 10, '', '', 0, ''],
             # Brand-new product (blank Product ID)
-            ['', '', 'New Coffee', '0010', 'SKU-10', 200, 110, 'Drinks / Tea', 'pc', 5, ''],
+            ['', '', 'New Coffee', '0010', 'SKU-10', 'PN-0010', 200, 110, 'Drinks / Tea', 'pc', 5, ''],
         ])
         preview_resp = self.post('preview', edited, duplicate_mode='update')
         self.assertEqual(preview_resp.status_code, 200, preview_resp.get_json())
@@ -1163,7 +1163,7 @@ class ProductImportTests(unittest.TestCase):
         exported = self.client.get(f"/api/products/import/commits/{c1['id']}/export?target=after")
         self.assertEqual(exported.status_code, 200)
         exp_rows, _ = _xlsx(exported.data)
-        exp_prices = {cells[2][0]: float(cells[5][0]) for _, cells in exp_rows[1:]}
+        exp_prices = {cells[2][0]: float(cells[6][0]) for _, cells in exp_rows[1:]}
         self.assertEqual(exp_prices, {'Tea': 120.0, 'Milk': 240.0, 'Juice': 150.0})
 
         # Rollback to Commit 1 (after): restores Tea=120, Juice=150, recreates Milk=240, removes Soda, keeps Tea stock=9!
@@ -1319,7 +1319,7 @@ class ProductImportTests(unittest.TestCase):
         for _, cells in rows[1:]:
             vals = [c[0] for c in cells]
             if vals[0] == str(archived.id):
-                vals[5] = 250  # raise price 200 -> 250
+                vals[6] = 250  # raise price 200 -> 250
             edited_rows.append(vals)
         content = workbook(edited_rows)
         prev = self.post('preview', content, duplicate_mode='update').get_json()
@@ -1340,3 +1340,70 @@ class ProductImportTests(unittest.TestCase):
         self.assertEqual(ur.status_code, 200, ur.get_json())
         db.session.expire_all()
         self.assertEqual((archived.price, archived.category_id), (200.0, inactive_cat.id))
+
+    def test_product_number_import_matching_leading_zeros_swap_and_rollback(self):
+        from product_import import _xlsx
+        first = self.product(name='Bolt A', barcode=None, sku='SKU-BA', product_number='00010',
+                             price=10, cost=5, catalog_id='cat-pn-a')
+        second = self.product(name='Bolt B', barcode=None, sku='SKU-BB', product_number='00020',
+                              price=20, cost=9, catalog_id='cat-pn-b')
+
+        # Pre-filled template exports Product Number as text preserving leading zeros.
+        dl = self.client.get('/api/products/import/template?include_products=1')
+        self.assertEqual(dl.status_code, 200)
+        rows, _ = _xlsx(dl.data)
+        by_id = {cells[0][0]: [c[0] for c in cells] for _, cells in rows[1:]}
+        self.assertEqual(by_id[str(first.id)][5], '00010')
+        self.assertEqual(by_id[str(second.id)][5], '00020')
+
+        # Update matched purely by Product Number (case-insensitive) + create new with Product Number.
+        sheet = workbook([
+            ['Name', 'Product Number', 'Price', 'Cost'],
+            ['Bolt A Updated', '00010', 14, 6],
+            ['Bolt C', '00030', 35, 15],
+        ])
+        prev = self.post('preview', sheet, duplicate_mode='update').get_json()
+        self.assertEqual(prev['preview']['summary'], {'create': 1, 'update': 1, 'skip': 0, 'error': 0}, prev)
+        res = self.post('commit', sheet, duplicate_mode='update', preview_token=prev['preview_token'])
+        self.assertEqual(res.status_code, 200, res.get_json())
+        db.session.expire_all()
+        self.assertEqual((first.name, first.price, first.product_number), ('Bolt A Updated', 14.0, '00010'))
+        bolt_c = Product.query.filter_by(product_number='00030').one()
+        self.assertEqual((bolt_c.name, bolt_c.price), ('Bolt C', 35.0))
+
+        # Duplicate product_number in the same uploaded file must be rejected.
+        dup_sheet = workbook([
+            ['Name', 'Product Number', 'Price'],
+            ['Dup 1', 'PN-DUP', 10],
+            ['Dup 2', 'pn-dup', 12],
+        ])
+        dup_prev = self.post('preview', dup_sheet, duplicate_mode='update').get_json()
+        self.assertEqual(dup_prev['preview']['summary']['error'], 2, dup_prev)
+
+        # Swap product numbers across two products via Product ID + rollback restores originals.
+        swap_sheet = workbook([
+            ['Product ID', 'Name', 'Product Number', 'Price'],
+            [str(first.id), 'Bolt A Updated', '00020', 14],
+            [str(second.id), 'Bolt B', '00010', 20],
+        ])
+        swap_prev = self.post('preview', swap_sheet, duplicate_mode='update').get_json()
+        self.assertEqual(swap_prev['preview']['summary'], {'create': 0, 'update': 2, 'skip': 0, 'error': 0}, swap_prev)
+        swap_commit = self.post('commit', swap_sheet, duplicate_mode='update',
+                                preview_token=swap_prev['preview_token']).get_json()
+        self.assertTrue(swap_commit['success'], swap_commit)
+        db.session.expire_all()
+        self.assertEqual((first.product_number, second.product_number), ('00020', '00010'))
+
+        # Rollback undo of swap restores 00010 and 00020 cleanly without collision!
+        undo_prev = self.client.post(
+            f"/api/products/import/commits/{swap_commit['commit']['id']}/restore/preview",
+            json={'target': 'before'},
+        ).get_json()
+        self.assertEqual(undo_prev['preview']['summary']['error'], 0, undo_prev)
+        undo_res = self.client.post(
+            f"/api/products/import/commits/{swap_commit['commit']['id']}/restore/commit",
+            json={'target': 'before', 'restore_token': undo_prev['restore_token']},
+        )
+        self.assertEqual(undo_res.status_code, 200, undo_res.get_json())
+        db.session.expire_all()
+        self.assertEqual((first.product_number, second.product_number), ('00010', '00020'))

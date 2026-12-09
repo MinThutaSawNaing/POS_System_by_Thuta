@@ -90,7 +90,7 @@ class BranchStabilizationTests(unittest.TestCase):
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         self.assertEqual(response.json['locations'], [{'id': self.b, 'name': 'Beta'}])
         self.assertEqual([item['id'] for item in response.json['items']], [self.unrelated])
-        self.assertEqual(set(response.json['items'][0]), {'id', 'name', 'sku', 'barcode', 'stock', 'unit_symbol'})
+        self.assertEqual(set(response.json['items'][0]), {'id', 'name', 'sku', 'product_number', 'barcode', 'stock', 'unit_symbol'})
         self.assertEqual(cashier.get(path, query_string={'location_id': self.a}).status_code, 403)
         self.assertEqual(cashier.post(path).status_code, 405)
         self.assertEqual(cashier.get(path, headers={'X-POS-Branch-ID': str(self.a)}).status_code, 409)

@@ -1070,6 +1070,10 @@ Get detailed information about a specific product including stock, pricing, and 
     "sku": {
       "type": "string",
       "description": "Alternative: exact case-insensitive SKU in the active branch, distinct from barcode."
+    },
+    "product_number": {
+      "type": "string",
+      "description": "Alternative: exact case-insensitive product number in the active branch, distinct from barcode and SKU."
     }
   }
 }
@@ -1102,7 +1106,7 @@ List active-branch promotions, optionally filtered to active, upcoming, or expir
 
 ## `get_purchase_order_products`
 
-Find shared purchase-order product choices across branches by exact case-insensitive SKU first, then name. Same SKU in multiple branches returns all choices with branch IDs; resolve ambiguity and use explicit product IDs for PO items. Normal product tools remain branch-local.
+Find shared purchase-order product choices across branches by exact case-insensitive SKU or product number first, then name. Same SKU or product number in multiple branches returns all choices with branch IDs; resolve ambiguity and use explicit product IDs for PO items. Normal product tools remain branch-local.
 
 - Category: `purchasing`
 - Mutates data: `False`
@@ -1115,7 +1119,7 @@ Find shared purchase-order product choices across branches by exact case-insensi
   "properties": {
     "query": {
       "type": "string",
-      "description": "Optional exact SKU or product name filter."
+      "description": "Optional exact SKU, product number, or product name filter."
     },
     "limit": {
       "type": "integer",
@@ -1877,7 +1881,7 @@ Schedule a report email to be sent every day or every week at a chosen local tim
 
 ## `search_products`
 
-Search products in the active branch by exact case-insensitive SKU first, then name, barcode or category. SKU is distinct from barcode. Returns SKU, stock level, price, cost and status for every matching product.
+Search products in the active branch by exact case-insensitive SKU or product number first, then name, barcode or category. SKU and product number are distinct from barcode. Returns SKU, product number, stock level, price, cost and status for every matching product.
 
 - Category: `inventory`
 - Mutates data: `False`
@@ -1890,7 +1894,7 @@ Search products in the active branch by exact case-insensitive SKU first, then n
   "properties": {
     "query": {
       "type": "string",
-      "description": "Exact SKU (case insensitive), product name, barcode or category. SKU fragments are not searched."
+      "description": "Exact SKU or product number (case insensitive), product name, barcode or category. SKU and product number fragments are not searched."
     },
     "limit": {
       "type": "integer",
@@ -2184,7 +2188,7 @@ Move a delivery to its next valid stage: to_deliver -> packaged -> delivering ->
 
 ## `update_product`
 
-Rename or partially edit one existing product: name, barcode, SKU, category, price, cost, tax rate or reorder settings. Only the fields you pass change; stock is untouched (use adjust_product_stock). Use get_product_details or search_products first to find product_id.
+Rename or partially edit one existing product: name, barcode, SKU, product number, category, price, cost, tax rate or reorder settings. Only the fields you pass change; stock is untouched (use adjust_product_stock). Use get_product_details or search_products first to find product_id.
 
 - Category: `inventory`
 - Mutates data: `True`
@@ -2210,6 +2214,10 @@ Rename or partially edit one existing product: name, barcode, SKU, category, pri
     "sku": {
       "type": "string",
       "description": "New branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."
+    },
+    "product_number": {
+      "type": "string",
+      "description": "New branch-unique product number (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."
     },
     "category": {
       "type": "string",
@@ -2577,6 +2585,10 @@ Create a product or update an existing product's price, cost, tax rate, stock, c
     "sku": {
       "type": "string",
       "description": "Optional branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."
+    },
+    "product_number": {
+      "type": "string",
+      "description": "Optional branch-unique product number (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."
     },
     "product_id": {
       "type": "integer",

@@ -239,6 +239,7 @@
     name: "Product name *",
     barcode: "Barcode",
     sku: "SKU (optional)",
+    product_number: "Product Number (optional)",
     price: "Selling price *",
     cost: "Cost",
     category: "Category",
@@ -247,7 +248,7 @@
     photo: "Photo (picture in the cell)",
   };
   const fieldLabels = {
-    name: "Name", barcode: "Barcode", sku: "SKU", price: "Price", cost: "Cost",
+    name: "Name", barcode: "Barcode", sku: "SKU", product_number: "Product No.", price: "Price", cost: "Cost",
     category: "Category", unit: "Unit", unit_id: "Unit", tax_rate: "Tax rate", photo: "Photo",
   };
   const allBranches = () => el("products-catalog-scope")?.value === "all" && hasCapability("admin");
@@ -376,7 +377,7 @@
     if (!visible.length && rows.length) {
       const tr = doc.createElement("tr");
       const td = doc.createElement("td");
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = "text-muted text-center py-3";
       td.textContent = "All rows are unchanged or skipped. Uncheck 'Show changes & errors only' to view them.";
       tr.appendChild(td);
@@ -386,7 +387,7 @@
     visible.forEach(row => {
       const tr = doc.createElement("tr");
       const detail = formatRowDetail(row);
-      [row.row ?? "—", row.branch || currentBranch.name, row.name, row.barcode, row.sku].forEach(value => {
+      [row.row ?? "—", row.branch || currentBranch.name, row.name, row.barcode, row.sku, row.product_number].forEach(value => {
         const td = doc.createElement("td"); td.textContent = String(value ?? ""); tr.appendChild(td);
       });
       const actionTd = doc.createElement("td");
@@ -593,11 +594,11 @@
         wrap.style.maxHeight = "18rem";
         const tbl = doc.createElement("table");
         tbl.className = "table table-sm table-striped align-middle mb-0";
-        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU</th><th>Action</th><th>Changes</th></tr></thead>";
+        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Prod No.</th><th>Action</th><th>Changes</th></tr></thead>";
         const tbody = doc.createElement("tbody");
         (state.detail.diff || []).forEach(entry => {
           const tr = doc.createElement("tr");
-          const code = [entry.barcode, entry.sku].filter(Boolean).join(" / ") || "—";
+          const code = [entry.barcode, entry.sku, entry.product_number].filter(Boolean).join(" / ") || "—";
           [entry.branch || "", entry.name || "", code].forEach(v => {
             const td = doc.createElement("td"); td.textContent = String(v); tr.appendChild(td);
           });
@@ -644,7 +645,7 @@
         wrap.style.maxHeight = "18rem";
         const tbl = doc.createElement("table");
         tbl.className = "table table-sm table-striped align-middle mb-0";
-        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU</th><th>Action</th><th>Details</th></tr></thead>";
+        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Prod No.</th><th>Action</th><th>Details</th></tr></thead>";
         const tbody = doc.createElement("tbody");
         const visibleRows = (state.restorePreview.rows || []).filter(r => r.action !== "skip");
         if (!visibleRows.length) {
@@ -658,7 +659,7 @@
         } else {
           visibleRows.forEach(row => {
             const tr = doc.createElement("tr");
-            const code = [row.barcode, row.sku].filter(Boolean).join(" / ") || "—";
+            const code = [row.barcode, row.sku, row.product_number].filter(Boolean).join(" / ") || "—";
             [row.branch || "", row.name || "", code].forEach(v => {
               const td = doc.createElement("td"); td.textContent = String(v); tr.appendChild(td);
             });

@@ -92,7 +92,8 @@ def create_purchase_invoice(db, models, po_id, data, *, actor_id, get_currency):
                 return fail('Purchase order unit costs must have at most two decimal places before invoicing', 409)
             total += cost * line.received_qty
             items.append({'product_id': line.product_id, 'product_name': line.product.name,
-                          'sku': line.product.sku, 'branch_id': line.product.branch_id,
+                          'sku': line.product.sku, 'product_number': getattr(line.product, 'product_number', None),
+                          'branch_id': line.product.branch_id,
                           'quantity': line.received_qty, 'unit_cost': str(cost)})
         matched = total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         ordered = Decimal(str(po.total_amount)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
