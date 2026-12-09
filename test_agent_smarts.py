@@ -8,7 +8,7 @@ Contracts under test:
     selection); pure chat keeps the default temperature.
   * The planner router sends multi-category and comparison requests through
     plan-then-execute while simple single-category questions stay single-shot.
-  * AIAgent defaults to DeepSeek V3.2 and honours the AI_MODEL override.
+  * AIAgent defaults to OpenRouter Free Models Router (`openrouter/free`) and honours the AI_MODEL override.
 
 No real API calls and no database access: chat is stubbed at the
 agent.chat boundary (style of test_ai_no_mock_data.py).
@@ -236,12 +236,12 @@ class AddProductEndToEndTests(SmartsTestBase):
 
 
 class ModelConfigTests(unittest.TestCase):
-    def test_default_model_and_provider_is_openrouter_deepseek_v3_2(self):
+    def test_default_model_and_provider_is_openrouter_free_router(self):
         self.assertEqual(ai_agent.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1")
-        self.assertEqual(ai_agent.DEFAULT_MODEL, "deepseek/deepseek-v3.2")
+        self.assertEqual(ai_agent.DEFAULT_MODEL, "openrouter/free")
         with mock.patch.dict("os.environ", {"AI_MODEL": "", "AI_BASE_URL": ""}):
             agent = AIAgent(api_key="test-key")
-        self.assertEqual(agent.model, "deepseek/deepseek-v3.2")
+        self.assertEqual(agent.model, "openrouter/free")
         self.assertEqual(agent.base_url, "https://openrouter.ai/api/v1")
 
     def test_ai_model_and_base_url_env_vars_override_defaults(self):

@@ -1,6 +1,6 @@
 """
 AI Agent Module for POS System
-Handles communication with OpenRouter (DeepSeek V3.2 by default;
+Handles communication with OpenRouter (Free Models Router `openrouter/free` by default;
 override with the AI_MODEL and AI_BASE_URL environment variables)
 """
 
@@ -14,7 +14,7 @@ from ai_tool_guard import guard_tool_call, schema_parameters
 
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_MODEL = "deepseek/deepseek-v3.2"
+DEFAULT_MODEL = "openrouter/free"
 
 
 @dataclass

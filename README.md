@@ -236,13 +236,13 @@ The AI assistant can help with:
 
 ### AI Agent Configuration
 
-The AI agent uses OpenRouter (DeepSeek V3.2 by default) for natural language processing. To configure:
+The AI agent uses OpenRouter (`openrouter/free` Free Models Router by default) for natural language processing. To configure:
 
 1. Go to **Settings** in the dashboard
 2. Enter your API key in the AI Agent section
 3. Save settings
 
-> **Model & provider override**: Set the `AI_MODEL` environment variable to any model id your OpenRouter account supports, in `vendor/model` format (for example `AI_MODEL=deepseek/deepseek-v4-pro` for the larger tier, or `AI_MODEL=google/gemini-2.5-flash-lite`). The full catalog lives at openrouter.ai/models; the default is `deepseek/deepseek-v3.2`. You can also set `AI_BASE_URL` to point Loli at any other OpenAI-compatible endpoint.
+> **Model & provider override**: Set the `AI_MODEL` environment variable to any model id your OpenRouter account supports, in `vendor/model` format (for example `AI_MODEL=deepseek/deepseek-v3.2` or `AI_MODEL=google/gemini-2.5-flash-lite`). The full catalog lives at openrouter.ai/models; the default is `openrouter/free` (OpenRouter Free Models Router). You can also set `AI_BASE_URL` to point Loli at any other OpenAI-compatible endpoint.
 
 > **Note**: The AI agent works with real database data and can perform actual operations like creating purchase orders. Always verify important actions.
 
