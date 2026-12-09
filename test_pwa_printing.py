@@ -490,7 +490,11 @@ def test_real_browser_hidden_frame_print_flows(backend, world, tmp_path):
                 subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'], capture_output=True)
             else:
                 process.terminate()
-        process.wait(timeout=10)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=10)
         log.close()
         server.shutdown()
         server.server_close()
