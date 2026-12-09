@@ -11,7 +11,8 @@ import re
 from typing import Dict, List, Any, Optional, Set
 from datetime import datetime
 
-from ai_agent import AIAgent, ChatResponse, ToolCall
+from ai_agent import (AIAgent, ChatResponse, ToolCall,
+                      extract_json_object, strip_thinking_tags)
 from ai_tool_guard import guard_tool_call, schema_parameters
 from ai_tools import (create_tools_instance, currency_label, get_all_tools,
                       money_dec, money_display, money_str)
@@ -936,6 +937,99 @@ class AgentOrchestrator:
                  for m in turns[-limit:]]
         return "\n".join(lines)
 
+    def _build_intent_catalog(self, registry: Dict[str, Dict[str, Any]]) -> str:
+        """Compact one-line-per-tool catalog for semantic intent preflight.
+
+        Keeps every tool's exact name, write flag, one-line capability,
+        required parameter names, and concise optional parameter names/enums
+        while cutting prompt size by ~75% so free/smaller OpenRouter models
+        stay focused and accurate.
+        """
+        lines = []
+        for name, meta in sorted(registry.items()):
+            flag = " [write]" if meta["mutates"] else ""
+            props = meta["params"].get("properties") or {}
+            req_set = set(meta["params"].get("required") or ())
+
+            def _fmt_arg(arg_name: str) -> str:
+                spec = props.get(arg_name) or {}
+                enum_vals = spec.get("enum")
+                if isinstance(enum_vals, list) and enum_vals:
+                    return f"{arg_name}({'|'.join(str(v) for v in enum_vals)})"
+                return arg_name
+
+            req_parts = [_fmt_arg(a) for a in sorted(req_set)]
+            opt_parts = [_fmt_arg(a) for a in sorted(props) if a not in req_set]
+            param_bits = []
+            if req_parts:
+                param_bits.append("req: " + ", ".join(req_parts))
+            if opt_parts:
+                param_bits.append("opt: " + ", ".join(opt_parts))
+            param_str = f" | {'; '.join(param_bits)}" if param_bits else ""
+            lines.append(f"- {name}{flag}: {meta['one_line']}{param_str}")
+        return "\n".join(lines)
+
+    @classmethod
+    def _parse_intent_decision(
+        cls, content: str, registry: Dict[str, Dict[str, Any]]
+    ) -> Optional[Dict[str, Any]]:
+        """Validate and normalize a preflight JSON decision, failing closed on any violation."""
+        decision = extract_json_object(content)
+        if not isinstance(decision, dict):
+            return None
+        raw_intent = decision.get("intent")
+        if not isinstance(raw_intent, str):
+            return None
+        intent = raw_intent.strip().lower()
+        intent = {"tool": "tools", "clarification": "clarify"}.get(intent, intent)
+        if intent not in ("chat", "clarify", "tools"):
+            return None
+
+        raw_tools = decision.get("tools")
+        if raw_tools is None and intent in ("chat", "clarify"):
+            names: Any = []
+        elif isinstance(raw_tools, str) and raw_tools.strip():
+            names = [raw_tools.strip()]
+        else:
+            names = raw_tools
+
+        raw_missing = decision.get("missing")
+        if raw_missing is None:
+            missing: Any = []
+        elif isinstance(raw_missing, str):
+            missing = [raw_missing.strip()] if raw_missing.strip() else []
+        else:
+            missing = raw_missing
+
+        raw_message = decision.get("message")
+        if raw_message is None and intent == "tools":
+            message: Any = ""
+        elif isinstance(raw_message, str):
+            message = strip_thinking_tags(raw_message)
+        else:
+            message = raw_message
+
+        if (not isinstance(names, list)
+                or not all(isinstance(n, str) and n in registry for n in names)
+                or not isinstance(missing, list)
+                or not all(isinstance(item, str) for item in missing)
+                or not isinstance(message, str)):
+            return None
+
+        normalized = {
+            "intent": intent,
+            "tools": list(names),
+            "missing": [item for item in missing if item.strip()],
+            "message": message,
+        }
+        if intent == "tools":
+            if not normalized["tools"] or normalized["missing"]:
+                return None
+            normalized["tools"] = sorted(cls._with_write_lookups(normalized["tools"], registry))
+        elif normalized["tools"] or not normalized["message"].strip():
+            return None
+        return normalized
+
     def _verify_tool_intent(self, command: str) -> Dict[str, Any]:
         """Tool-free semantic preflight. Unverified intent never enables tools.
 
@@ -964,56 +1058,50 @@ class AgentOrchestrator:
             "resolve supplied names, SKUs, product numbers, barcodes or order numbers into IDs, even when "
             "the user did not explicitly ask to search. An unknown database ID alone "
             "is NOT grounds for clarification. Include the intended write and its reads. "
-            "For example, 'change Cola price to 2500' selects search_products and "
-            "update_product_price; 'delete Cola' selects search_products and delete_product; "
-            "'register customer Alice' selects register_customer; 'create product Cola "
-            "at price 2500' selects upsert_product. Optional fields may be omitted. "
+            "Optional fields may be omitted. "
             "If intent or a required user-owned value (new price, quantity, recipient, "
             "etc.) is missing, return clarify with one focused question. Never guess "
             "which record to mutate if lookup results later contain multiple matches. "
             "Select tools by their documented capabilities, not topic overlap. "
-            "Return ONLY a JSON object with intent ('chat', 'clarify', or 'tools'), "
-            "tools (exact necessary tool names, empty for chat/clarify), missing (list of "
-            "unresolved facts, empty for tools), and message (direct answer for chat, "
-            "clarifying question for clarify, empty for tools). Include no reasoning.\n"
+            "Return ONLY a single JSON object with ALL 4 keys: "
+            '{"intent": "chat"|"clarify"|"tools", "tools": [...], "missing": [...], "message": ""}. '
+            "No markdown fences, no extra prose, no reasoning.\n"
+            "Examples:\n"
+            '- "Hi!" -> {"intent": "chat", "tools": [], "missing": [], "message": "Hello! How can I help with your store today?"}\n'
+            '- "hello, how many Cola today?" -> {"intent": "clarify", "tools": [], "missing": ["metric"], "message": "Do you mean units of Cola in stock or units sold today?"}\n'
+            '- "how much Cola stock do we have?" -> {"intent": "tools", "tools": ["search_products"], "missing": [], "message": ""}\n'
+            '- "change Cola price to 2500" -> {"intent": "tools", "tools": ["search_products", "update_product_price"], "missing": [], "message": ""}\n'
+            '- "create product Cola" -> {"intent": "clarify", "tools": [], "missing": ["price"], "message": "What selling price should I set for Cola?"}\n'
             f"Current date: {datetime.now().date().isoformat()}\n"
             f"Trusted branch: {self.request_context.get('branch_id')}\n"
-            f"Available tools and parameter contracts:\n{self._build_planning_catalog(registry)}\n"
+            f"Available tools and parameter contracts:\n{self._build_intent_catalog(registry)}\n"
             f"Recent transcript: {self._recent_transcript()}\n"
             f"Previous results: {json.dumps(self._compact_result(self.session_context.get('last_results')), default=str)}\n"
             f"Current request: {command}"
         )
-        try:
-            response = self._planner_chat(message=prompt, tools=None,
-                                          temperature=0.0, max_tokens=1024,
-                                          system_prompt=INTENT_SYSTEM_PROMPT,
-                                          response_format={'type': 'json_object'})
-            if response.error or response.tool_calls or response.finish_reason == 'length':
-                return fallback
-            content = response.content.strip()
-            # Some compatible providers wrap JSON despite JSON mode. Accept
-            # only a single complete JSON fence, never prose or partial JSON.
-            fence = re.fullmatch(r'```(?:json)?\s*\n?(.*?)\s*```', content, re.S | re.I)
-            decision = json.loads(fence.group(1) if fence else content)
-            if not isinstance(decision, dict):
-                return fallback
-            intent, names = decision.get('intent'), decision.get('tools')
-            missing, message = decision.get('missing'), decision.get('message')
-            if (intent not in ('chat', 'clarify', 'tools') or not isinstance(names, list)
-                    or not all(isinstance(n, str) and n in registry for n in names)
-                    or not isinstance(missing, list)
-                    or not all(isinstance(item, str) for item in missing)
-                    or not isinstance(message, str)):
-                return fallback
-            if intent == 'tools':
-                if not names or missing:
+        for attempt in range(2):
+            try:
+                response = self._planner_chat(message=prompt, tools=None,
+                                              temperature=0.0, max_tokens=2048,
+                                              system_prompt=INTENT_SYSTEM_PROMPT,
+                                              response_format={'type': 'json_object'},
+                                              reasoning_effort='low')
+                if response.error:
+                    print(f"[AI Agent] Preflight error (attempt {attempt + 1}): {response.error}")
                     return fallback
-                decision['tools'] = sorted(self._with_write_lookups(names, registry))
-            elif names or not message.strip():
+                if response.tool_calls or response.finish_reason == 'length':
+                    print(f"[AI Agent] Preflight unusable (attempt {attempt + 1}): "
+                          f"finish_reason={response.finish_reason!r}, tool_calls={len(response.tool_calls)}")
+                    continue
+                decision = self._parse_intent_decision(response.content or "", registry)
+                if decision is not None:
+                    return decision
+                print(f"[AI Agent] Preflight JSON validation failed (attempt {attempt + 1}): "
+                      f"{(response.content or '')[:200]!r}")
+            except Exception as exc:
+                print(f"[AI Agent] Preflight exception (attempt {attempt + 1}): {exc}")
                 return fallback
-            return decision
-        except Exception:
-            return fallback
+        return fallback
 
     @staticmethod
     def _with_write_lookups(names, registry):
@@ -1119,7 +1207,7 @@ class AgentOrchestrator:
             response = self.agent.chat(message=command, tools_override=filtered_tools,
                                        temperature=temperature)
             
-            print(f"[AI Agent] Response received. Content length: {len(response.content)}, Tool calls: {len(response.tool_calls)}")
+            print(f"[AI Agent] Response received. Content length: {len(response.content or '')}, Tool calls: {len(response.tool_calls)}")
             
             if response.error:
                 print(f"[AI Agent Error] {response.error}")
@@ -1171,6 +1259,16 @@ class AgentOrchestrator:
                                      for schema in filtered_tools}
                     tool_results = self._execute_tools_with_context(
                         response.tool_calls, allowed_names=offered_names)
+                    if any(item.get("rejected") for item in tool_results):
+                        print("[AI Agent] Rejected forced tool call; requesting one corrected attempt...")
+                        repair = self.agent.chat(message=None, tools_override=filtered_tools,
+                                                 temperature=temperature)
+                        if repair.error:
+                            print(f"[AI Agent Error] Forced tool repair retry failed: {repair.error}")
+                        elif repair.tool_calls:
+                            repaired = self._execute_tools_with_context(
+                                repair.tool_calls, allowed_names=offered_names)
+                            tool_results = [r for r in tool_results if not r.get("rejected")] + repaired
                 # else: forced retry still produced no tool call; fall through to the
                 # keyword fallback so real data can still be returned.
 
@@ -1378,12 +1476,20 @@ class AgentOrchestrator:
         for idx, raw in enumerate(steps):
             if not isinstance(raw, dict):
                 return None, f"step {idx + 1} must be an object", False
-            tool = raw.get("tool")
+            tool = raw.get("tool") or raw.get("tool_name") or raw.get("name")
             if not isinstance(tool, str) or not tool:
                 return None, f"step {idx + 1} is missing a 'tool' name", False
             if tool not in registry:
                 return None, f"unknown tool '{tool}'", True
-            args = raw.get("args") or {}
+            raw_args = raw.get("args") if "args" in raw else raw.get("arguments")
+            if isinstance(raw_args, str):
+                try:
+                    parsed_args = json.loads(raw_args)
+                    if isinstance(parsed_args, dict):
+                        raw_args = parsed_args
+                except (TypeError, ValueError):
+                    pass
+            args = {} if raw_args is None else raw_args
             if not isinstance(args, dict):
                 return None, f"step {idx + 1} ('{tool}') args must be an object", False
             declared = (registry.get(tool, {}).get("params") or {}).get("properties")
@@ -1514,74 +1620,100 @@ class AgentOrchestrator:
     def _planner_chat(self, message: str, tools: Optional[List[Dict]] = None,
                       temperature: float = 0.2, max_tokens: int = 900,
                       system_prompt: Optional[str] = None,
-                      response_format: Optional[Dict] = None):
+                      response_format: Optional[Dict] = None,
+                      force_tool_call: bool = False,
+                      reasoning_effort: Optional[str] = None):
         """Bounded, stateless completion call for planning/summary turns.
 
         These structured turns never enter (nor depend on) the shared chat
         conversation: only the system prompt plus this one message is sent.
-        Returns a ChatResponse; network/API failures become .error, never
-        exceptions that could break chat.
+        Delegates to AIAgent.complete_stateless so OpenRouter retries,
+        parameter fallbacks, response-healing, Gemma 4 reasoning effort, and
+        thinking-tag stripping apply consistently across preflight, planning,
+        repair, and summary turns.
         """
-        import requests as _requests
         try:
-            headers = {
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.agent.api_key}",
-            }
             system_messages = [m for m in self.agent.conversation_history
                                if m.role == "system"][:1]
-            messages = [{"role": m.role, "content": m.content}
+            messages = [{"role": m.role, "content": m.content if isinstance(m.content, str) else ""}
                         for m in system_messages]
             if system_prompt is not None:
                 messages = [{'role': 'system', 'content': system_prompt}]
             messages.append({"role": "user", "content": message})
-            payload = {
-                "model": self.agent.model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-                "stream": False,
-                "top_p": 1,
-            }
-            if response_format is not None:
-                payload['response_format'] = response_format
-            if tools:
-                payload["tools"] = tools
-                payload["tool_choice"] = "auto"
-            response = _requests.post(
-                f"{self.agent.base_url}/chat/completions",
-                headers=headers, json=payload, timeout=60,
+            return self.agent.complete_stateless(
+                messages=messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                tools=tools,
+                force_tool_call=force_tool_call,
+                response_format=response_format,
+                reasoning_effort=reasoning_effort,
             )
-            response.raise_for_status()
-            data = response.json()
         except Exception as exc:
             return ChatResponse(content="", error=str(exc))
 
-        if "error" in data:
-            return ChatResponse(
-                content="",
-                error=f"API Error: {data['error'].get('message', 'Unknown error')}",
-            )
-        choice = data.get("choices", [{}])[0]
-        message_data = choice.get("message", {})
-        content = message_data.get("content", "") or ""
-        tool_calls = []
-        for tc in message_data.get("tool_calls", []) or []:
-            if tc.get("type") != "function":
-                continue
-            func = tc.get("function", {})
-            parse_error = None
-            try:
-                args = json.loads(func.get("arguments", "{}"))
-            except (TypeError, ValueError) as exc:
-                args = {}
-                parse_error = str(exc)
-            tool_calls.append(ToolCall(id=tc.get("id", ""),
-                                       function_name=func.get("name", ""),
-                                       arguments=args, parse_error=parse_error))
-        return ChatResponse(content=content, tool_calls=tool_calls,
-                            finish_reason=choice.get("finish_reason", ""),
-                            usage=data.get("usage", {}))
+    @staticmethod
+    def _extract_plan_payload(
+        response: ChatResponse,
+        command: str,
+        registry: Dict[str, Dict[str, Any]],
+    ) -> tuple:
+        """Extract raw plan dict from a planner response.
+
+        Returns ``(raw_dict, error_message)``. Checks:
+        1. Native ``propose_plan`` tool call (preferred).
+        2. Direct native tool calls to verified tools in ``registry`` (when a
+           free model bypasses the ``propose_plan`` wrapper and invokes the
+           target tool(s) directly).
+        3. Valid JSON plan embedded in ``response.content`` (when a free model
+           outputs JSON instead of a tool call).
+
+        Every recovered plan still passes through full ``_validate_plan``,
+        write-intent, ``$from``, and safety validation.
+        """
+        plan_call = next(
+            (tc for tc in response.tool_calls if tc.function_name == "propose_plan"),
+            None,
+        )
+        if plan_call is not None:
+            if plan_call.parse_error:
+                return None, f"plan arguments were not valid JSON ({plan_call.parse_error})"
+            raw = plan_call.arguments
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw)
+                except json.JSONDecodeError:
+                    raw = None
+            if not isinstance(raw, dict):
+                return None, "plan arguments were not a JSON object"
+            return raw, None
+
+        # Fallback 1: model emitted direct tool call(s) for verified tools in registry.
+        if response.tool_calls and all(
+            not tc.parse_error and tc.function_name in registry
+            for tc in response.tool_calls
+        ):
+            steps = [
+                {
+                    "step": idx + 1,
+                    "tool": tc.function_name,
+                    "args": tc.arguments if isinstance(tc.arguments, dict) else {},
+                    "reason": "",
+                }
+                for idx, tc in enumerate(response.tool_calls)
+            ]
+            return {"description": command, "steps": steps}, None
+
+        # Fallback 2: model emitted the propose_plan JSON object in text content.
+        if response.content:
+            obj = extract_json_object(response.content)
+            if isinstance(obj, dict):
+                if obj.get("name") == "propose_plan" and isinstance(obj.get("arguments"), dict):
+                    return obj["arguments"], None
+                if "steps" in obj or obj.get("needs_clarification") is True:
+                    return obj, None
+
+        return None, "no propose_plan tool call was made"
 
     def _plan_command(self, command: str) -> Optional[Dict[str, Any]]:
         """PHASE A: one LLM planning call, with one validation retry.
@@ -1591,60 +1723,72 @@ class AgentOrchestrator:
         """
         registry = self._get_tool_registry()
         catalog = self._build_planning_catalog(registry)
+        transcript = self._recent_transcript()
         last_error: Optional[str] = None
+        base_prompt = (
+            "Plan how to fulfill this request using the available POS tools.\n\n"
+            + (f"Conversation so far (context only):\n{transcript}\n\n"
+               if transcript else "")
+            + f"Request: {command}\n\n"
+            f"Available tools:\n{catalog}\n\n"
+            "Rules:\n"
+            "- The CURRENT request authorizes actions. History is context only: "
+            "never resume stale edits during an email follow-up. Resolve pronouns "
+            "from the latest relevant verified result; ask if ambiguous.\n"
+            "- Search the intended product before editing; bind product_id to "
+            "that result. Do not choose an unrelated ID or a suggested spelling "
+            "without user confirmation.\n"
+            f"- Maximum {self._max_plan_steps()} steps.\n"
+            "- Respond ONLY by calling the propose_plan tool.\n"
+            "- Only the tools listed above exist. Never invent a tool name, "
+            "endpoint, or provider API; an unknown tool invalidates the plan.\n"
+            "- Use only the documented argument names shown for each tool.\n"
+            "- For all-time/lifetime sales or best sellers, set all_time=true; "
+            "never substitute the default rolling 30-day period. Best sellers "
+            "use get_sales_trends ranked by gross units sold.\n"
+            '- To use an earlier step\'s output as an argument value, use '
+            '{"$from": "stepN.<key>"} with dotted segments for nested keys '
+            'and list indexes, e.g. {"$from": "step1.inventory.0.product_id"}. '
+            'Copy key names exactly from the "returns:" list on that tool; '
+            'a key the tool does not return makes the step fail.\n'
+            '- Numeric arguments (price, quantity, days, ids) must be plain '
+            'JSON numbers, never text and never an expression: the earlier '
+            'results show prices as formatted text, so compute the new value '
+            'yourself (for example 5300000 + 50000 -> 5350000) and write the '
+            'number. "$from" can copy a value but cannot do arithmetic.\n'
+            "- Write tools are allowed and execute immediately once the plan "
+            "runs; the tool names flagged [write] change data, so include "
+            "them only when the user asked for a change.\n"
+            "- A change request (create, update, delete, email, schedule) MUST "
+            "end with the write tool that performs it; a read-only plan cannot "
+            "satisfy it. Read steps exist only to supply its arguments. "
+            "- If the request is ambiguous, set needs_clarification=true, "
+            "steps=[], and provide question.\n"
+            'Example: propose_plan(description="Find Cola and set price to 2500", '
+            'steps=[{"step": 1, "tool": "search_products", "args": {"query": "Cola"}, '
+            '"reason": "Find Cola product_id"}, {"step": 2, "tool": "update_product_price", '
+            '"args": {"product_id": {"$from": "step1.inventory.0.product_id"}, "price": 2500}, '
+            '"reason": "Update price"}])'
+        )
 
         for attempt in range(2):  # initial attempt + one retry
             if attempt == 0:
-                message = (
-                    "Plan how to fulfill this request using the available POS tools.\n\n"
-                    + (f"Conversation so far (context only):\n{self._recent_transcript()}\n\n"
-                       if self._recent_transcript() else "")
-                    + f"Request: {command}\n\n"
-                    f"Available tools:\n{catalog}\n\n"
-                    "Rules:\n"
-                    "- The CURRENT request authorizes actions. History is context only: "
-                    "never resume stale edits during an email follow-up. Resolve pronouns "
-                    "from the latest relevant verified result; ask if ambiguous.\n"
-                    "- Search the intended product before editing; bind product_id to "
-                    "that result. Do not choose an unrelated ID or a suggested spelling "
-                    "without user confirmation.\n"
-                    f"- Maximum {self._max_plan_steps()} steps.\n"
-                    "- Respond ONLY by calling the propose_plan tool.\n"
-                    "- Only the tools listed above exist. Never invent a tool name, "
-                    "endpoint, or provider API; an unknown tool invalidates the plan.\n"
-                    "- Use only the documented argument names shown for each tool.\n"
-                    "- For all-time/lifetime sales or best sellers, set all_time=true; "
-                    "never substitute the default rolling 30-day period. Best sellers "
-                    "use get_sales_trends ranked by gross units sold.\n"
-                    '- To use an earlier step\'s output as an argument value, use '
-                    '{"$from": "stepN.<key>"} with dotted segments for nested keys '
-                    'and list indexes, e.g. {"$from": "step1.inventory.0.product_id"}. '
-                    'Copy key names exactly from the "returns:" list on that tool; '
-                    'a key the tool does not return makes the step fail.\n'
-                    '- Numeric arguments (price, quantity, days, ids) must be plain '
-                    'JSON numbers, never text and never an expression: the earlier '
-                    'results show prices as formatted text, so compute the new value '
-                    'yourself (for example 5300000 + 50000 -> 5350000) and write the '
-                    'number. "$from" can copy a value but cannot do arithmetic.\n'
-                    "- Write tools are allowed and execute immediately once the plan "
-                    "runs; the tool names flagged [write] change data, so include "
-                    "them only when the user asked for a change.\n"
-                    "- A change request (create, update, delete, email, schedule) MUST "
-                    "end with the write tool that performs it; a read-only plan cannot "
-                    "satisfy it. Read steps exist only to supply its arguments. "
-                    "- If the request is ambiguous, set needs_clarification=true "
-                    "and provide question."
-                )
+                message = base_prompt
             else:
+                # Stateless retry: keep the full tool catalog and rules so the
+                # model can fix the exact error without guessing tool schemas.
                 message = (
-                    f"Request: {command}\n\nYour previous plan was invalid: "
-                    f"{last_error}. Call propose_plan again with a corrected plan."
+                    f"{base_prompt}\n\n"
+                    f"IMPORTANT — Your previous plan was invalid: {last_error}. "
+                    "Call propose_plan again with a corrected plan."
                 )
 
-            plan_tokens = min(4096, max(900, 512 + self._max_plan_steps() * 256))
+            plan_tokens = min(4096, max(2048, 1024 + self._max_plan_steps() * 256))
             response = self._planner_chat(
                 message=message, tools=[PLAN_TOOL_SCHEMA],
                 temperature=0.2, max_tokens=plan_tokens,
+                force_tool_call=True,
+                reasoning_effort='medium',
             )
             if response.error:
                 print(f"[AI Agent] Planning call error: {response.error}")
@@ -1653,27 +1797,13 @@ class AgentOrchestrator:
                 print("[AI Agent] Planning response was truncated; no tools were run.")
                 return None
 
-            plan_call = next(
-                (tc for tc in response.tool_calls if tc.function_name == "propose_plan"),
-                None,
-            )
-            if plan_call is None:
-                last_error = "no propose_plan tool call was made"
-                continue
-            if plan_call.parse_error:
-                last_error = f"plan arguments were not valid JSON ({plan_call.parse_error})"
-                continue
-
-            raw = plan_call.arguments
-            if isinstance(raw, str):
-                try:
-                    raw = json.loads(raw)
-                except json.JSONDecodeError:
-                    raw = None
-            if not isinstance(raw, dict):
-                last_error = "plan arguments were not a JSON object"
+            raw, extract_error = self._extract_plan_payload(response, command, registry)
+            if extract_error is not None or raw is None:
+                last_error = extract_error or "no propose_plan tool call was made"
                 continue
             needs_clarification = raw.get("needs_clarification", False)
+            if needs_clarification is None:
+                needs_clarification = False
             if not isinstance(needs_clarification, bool):
                 last_error = "needs_clarification must be true or false"
                 continue
@@ -1682,7 +1812,8 @@ class AgentOrchestrator:
                 if not isinstance(question, str) or not question.strip():
                     last_error = "a clarification plan needs a non-empty question"
                     continue
-                if raw.get("steps") != []:
+                raw_steps = raw.get("steps")
+                if raw_steps is not None and raw_steps != []:
                     last_error = "a clarification plan must have an empty steps list"
                     continue
                 return {
@@ -2167,7 +2298,9 @@ class AgentOrchestrator:
         try:
             response = self._planner_chat(
                 message=prompt, tools=[STEP_ARGS_TOOL_SCHEMA],
-                temperature=0.1, max_tokens=600,
+                temperature=0.1, max_tokens=1536,
+                force_tool_call=True,
+                reasoning_effort='low',
             )
         except Exception as exc:
             print(f"[AI Agent] Step argument repair failed: {exc}")
@@ -2177,9 +2310,20 @@ class AgentOrchestrator:
             return None
         call = next((tc for tc in response.tool_calls
                      if tc.function_name == "supply_step_arguments"), None)
-        if call is None or call.parse_error:
+        args: Any = None
+        if call is not None:
+            if call.parse_error:
+                return None
+            args = call.arguments
+        elif response.content:
+            obj = extract_json_object(response.content)
+            if isinstance(obj, dict):
+                if obj.get("name") == "supply_step_arguments" and isinstance(obj.get("arguments"), dict):
+                    args = obj["arguments"]
+                else:
+                    args = obj
+        if args is None:
             return None
-        args = call.arguments
         if isinstance(args, str):
             try:
                 args = json.loads(args)
@@ -2348,12 +2492,15 @@ class AgentOrchestrator:
         message = None
         try:
             response = self._planner_chat(
-                message=prompt, tools=None, temperature=0.3, max_tokens=1024,
+                message=prompt, tools=None, temperature=0.3, max_tokens=1600,
+                reasoning_effort='low',
             )
             if response.error:
                 print(f"[AI Agent] Summary call error: {response.error}")
-            elif response.content and response.content.strip():
-                message = response.content.strip()
+            else:
+                cleaned_summary = strip_thinking_tags(response.content)
+                if cleaned_summary:
+                    message = cleaned_summary
         except Exception as exc:
             print(f"[AI Agent] Summary call failed: {exc}")
 
@@ -2491,8 +2638,18 @@ class AgentOrchestrator:
                     "result": result,
                     "error": None
                 })
-                # Add to conversation history
-                self.agent.add_tool_result(tc.id, json.dumps(result) if result else "")
+                # Add a bounded representation to conversation history so huge
+                # inventory/sales payloads do not overflow small/free model contexts.
+                if result:
+                    serialized = json.dumps(result, default=str)
+                    if len(serialized) > 4000:
+                        serialized = json.dumps(
+                            self._compact_result(result, max_chars=2000),
+                            default=str,
+                        )
+                else:
+                    serialized = ""
+                self.agent.add_tool_result(tc.id, serialized)
                 
             except Exception as e:
                 import traceback
@@ -2688,9 +2845,11 @@ class AgentOrchestrator:
                              "insufficient. Do not claim any write.\n"
                              f"Recent conversation:\n{self._recent_transcript()}\n"
                              f"Question: {command}\nVerified results: {evidence}"),
-                    tools=None, temperature=0.2, max_tokens=1600)
-                if not response.error and response.content and response.content.strip():
-                    return response.content.strip()
+                    tools=None, temperature=0.2, max_tokens=2048,
+                    reasoning_effort='low')
+                cleaned_analysis = strip_thinking_tags(response.content)
+                if not response.error and cleaned_analysis:
+                    return cleaned_analysis
             return ("I retrieved data, but couldn't reliably complete the analysis for "
                     "your specific question. Please retry or narrow the scope.")
         return self._format_tool_results_for_user(tool_results, command)
@@ -3352,9 +3511,10 @@ class AgentOrchestrator:
         """Get the current conversation history"""
         history = []
         for msg in self.agent.conversation_history:
+            text = msg.content if isinstance(msg.content, str) else ""
             history.append({
                 "role": msg.role,
-                "content": msg.content[:200] + "..." if len(msg.content) > 200 else msg.content
+                "content": text[:200] + "..." if len(text) > 200 else text
             })
         return history
         
