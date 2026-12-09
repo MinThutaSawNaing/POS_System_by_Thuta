@@ -505,6 +505,11 @@
         margin-top: 2px;
       }
 
+      #receipt-preview-address,
+      #receipt-preview-footer {
+        white-space: pre-line;
+      }
+
       .receipt-live-preview .preview-rule {
         margin: 8px 0;
         border-top: 1px dashed #111;
@@ -9394,6 +9399,20 @@
             if (typeof applyPendingReceiptOverlayToActiveSettings === "function") {
               applyPendingReceiptOverlayToActiveSettings(data.branch_id);
             }
+            if (typeof receiptProfilesById !== "undefined" && receiptProfilesById[String(data.branch_id)]) {
+              const existingProfile = receiptProfilesById[String(data.branch_id)];
+              const refreshed = {
+                ...existingProfile,
+                paper_size: APP_SETTINGS.receiptPaperSize || existingProfile.paper_size,
+                receipt_customization: buildEffectiveReceiptCustomization(
+                  APP_SETTINGS.receiptCustomization,
+                  existingProfile.branch_defaults
+                ),
+              };
+              receiptProfilesById[String(data.branch_id)] = refreshed;
+              const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(data.branch_id));
+              if (idx >= 0) receiptProfilesList[idx] = refreshed;
+            }
             if (typeof setPoTemplateFromSettings === "function") {
               setPoTemplateFromSettings(data.po_template);
             }
@@ -9491,6 +9510,19 @@
             if (fresh) {
               automatedOfflineFetchBranchId = data.branch_id;
               automatedOfflineFetchEnabled = data.automated_offline_fetch;
+              if (data.receipt_paper_size) APP_SETTINGS.receiptPaperSize = data.receipt_paper_size;
+              if (data.receipt_customization && typeof APP_SETTINGS.receiptCustomization === "object") {
+                APP_SETTINGS.receiptCustomization = {
+                  ...APP_SETTINGS.receiptCustomization,
+                  ...data.receipt_customization,
+                };
+                if (typeof applyPendingReceiptOverlayToActiveSettings === "function") {
+                  applyPendingReceiptOverlayToActiveSettings(branchId);
+                }
+                if (typeof cacheReceiptLogoDataUrl === "function" && APP_SETTINGS.receiptCustomization.logo_filename && APP_SETTINGS.receiptCustomization.logo_url) {
+                  cacheReceiptLogoDataUrl(APP_SETTINGS.receiptCustomization.logo_filename, APP_SETTINGS.receiptCustomization.logo_url);
+                }
+              }
               offlineCacheSet(settingsCacheKey(branchId), data);
             }
             const indicator = document.getElementById("pos-offline-mode");
@@ -9744,8 +9776,13 @@
           baseCustomization.logo_url = null;
           baseCustomization.logo_data_url = null;
         } else if (pendingEntry.pending_logo_action === "upload" && pendingEntry.pending_logo_data_url) {
+          baseCustomization.logo_filename = "";
           baseCustomization.logo_data_url = pendingEntry.pending_logo_data_url;
           baseCustomization.logo_url = pendingEntry.pending_logo_data_url;
+        } else if (pendingEntry.pending_logo_action === "copy_filename" && pendingEntry.pending_logo_filename) {
+          baseCustomization.logo_filename = pendingEntry.pending_logo_filename;
+          baseCustomization.logo_data_url = pendingEntry.pending_logo_data_url || getCachedReceiptLogoDataUrl(pendingEntry.pending_logo_filename) || null;
+          baseCustomization.logo_url = baseCustomization.logo_data_url || `/uploads/receipts/${encodeURIComponent(pendingEntry.pending_logo_filename)}`;
         }
         merged.receipt_customization = buildEffectiveReceiptCustomization(baseCustomization, merged.branch_defaults);
         return merged;
@@ -10033,8 +10070,47 @@
         renderReceiptCustomizationPreview();
       }
 
-      function selectReceiptEditorBranch(branchId) {
+      function hasUnsavedReceiptEditorDraft() {
+        const profile = getReceiptEditorProfile();
+        const saved = profile?.receipt_customization || APP_SETTINGS.receiptCustomization;
+        const savedPaper = profile?.paper_size || APP_SETTINGS.receiptPaperSize || "THERMAL_80MM";
+        const differs = (id, expected) => {
+          const field = document.getElementById(id);
+          return Boolean(field && !field.disabled && String(field.value) !== String(expected ?? ""));
+        };
+        const showBranchField = document.getElementById("receipt-show-branch-name");
+        const showBranchDiffers = Boolean(
+          showBranchField && !showBranchField.disabled &&
+          showBranchField.checked !== (saved.show_branch_name !== false)
+        );
+        return Boolean(pendingReceiptLogoFile) ||
+          differs("receipt-brand-name", saved.brand_name) ||
+          differs("receipt-email", saved.email) ||
+          differs("receipt-phone", saved.phone) ||
+          differs("receipt-address", saved.address) ||
+          differs("receipt-tagline", saved.tagline) ||
+          differs("receipt-tax-id", saved.tax_id) ||
+          differs("receipt-website", saved.website) ||
+          differs("receipt-profile-paper-size", savedPaper) ||
+          showBranchDiffers ||
+          differs("receipt-footer-message", saved.footer_message);
+      }
+
+      function selectReceiptEditorBranch(branchId, discardConfirmed = false) {
         if (!branchId || !receiptProfilesById[String(branchId)]) return;
+        if (String(branchId) === String(getReceiptEditorBranchId())) return;
+        if (!discardConfirmed && typeof hasUnsavedReceiptEditorDraft === "function" && hasUnsavedReceiptEditorDraft()) {
+          const currentId = getReceiptEditorBranchId();
+          const selectEl = document.getElementById("receipt-editor-branch-select");
+          if (selectEl && currentId != null) selectEl.value = String(currentId);
+          showConfirmDialog(
+            "Discard unsaved receipt edits?",
+            "You have unsaved receipt changes for the current branch. Discard them and switch to the selected branch?",
+            () => selectReceiptEditorBranch(branchId, true),
+            true
+          );
+          return;
+        }
         receiptEditorBranchId = Number(branchId);
         pendingReceiptLogoFile = null;
         if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
@@ -10310,7 +10386,7 @@
         if (validationError) {
           showToast(validationError, "warning");
           if (!values.brand_name) document.getElementById("receipt-brand-name")?.focus();
-          return;
+          return false;
         }
 
         const button = document.getElementById("save-receipt-customization-btn");
@@ -10324,7 +10400,7 @@
               logoFile: pendingReceiptLogoFile,
             });
             showToast(`Offline — saved receipt settings locally for ${savedOffline.branch_name}. They will sync automatically when back online.`, "warning");
-            return;
+            return true;
           }
 
           let response;
@@ -10340,7 +10416,7 @@
               logoFile: pendingReceiptLogoFile,
             });
             showToast(`Connection lost — saved receipt settings locally for ${savedOffline.branch_name}. They will sync when reconnected.`, "warning");
-            return;
+            return true;
           }
 
           const data = await response.json().catch(() => ({}));
@@ -10350,10 +10426,22 @@
           if (pendingReceiptLogoFile) {
             const stagedFile = pendingReceiptLogoFile;
             const logoDataUrl = await fileToDataUrl(stagedFile).catch(() => null);
-            const logoData = await uploadPendingReceiptLogo(branchId);
-            if (logoData?.profile) updatedProfile = logoData.profile;
-            if (logoData?.logo_filename && logoDataUrl) {
-              saveCachedReceiptLogoDataUrl(logoData.logo_filename, logoDataUrl);
+            try {
+              const logoData = await uploadPendingReceiptLogo(branchId);
+              if (logoData?.profile) updatedProfile = logoData.profile;
+              if (logoData?.logo_filename && logoDataUrl) {
+                saveCachedReceiptLogoDataUrl(logoData.logo_filename, logoDataUrl);
+              }
+            } catch (logoError) {
+              if (isBrowserOffline() || logoError instanceof TypeError) {
+                const savedOffline = await saveReceiptProfileOffline(branchId, values, paperSize, {
+                  logoAction: "upload",
+                  logoFile: stagedFile,
+                });
+                showToast(`Receipt text saved; logo queued offline for ${savedOffline.branch_name} and will sync when reconnected.`, "warning");
+                return true;
+              }
+              throw logoError;
             }
           }
 
@@ -10384,9 +10472,11 @@
           }
           applySettingsUI();
           showToast(data.message || "Receipt customization saved", "success");
+          return true;
         } catch (error) {
           console.error("Error saving receipt customization:", error);
           showToast(error.message || "Failed to save receipt customization", "error");
+          return false;
         } finally {
           button.disabled = !hasManagerAccess();
           button.innerHTML = originalContent;
@@ -10396,7 +10486,18 @@
       function removeReceiptLogo() {
         const profile = getReceiptEditorProfile();
         const rc = profile?.receipt_customization || APP_SETTINGS.receiptCustomization;
-        if (!hasManagerAccess() || !(rc.logo_url || rc.logo_data_url || pendingReceiptLogoObjectUrl)) return;
+        if (!hasManagerAccess()) return;
+        if (pendingReceiptLogoFile) {
+          pendingReceiptLogoFile = null;
+          if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
+          pendingReceiptLogoObjectUrl = null;
+          const logoInput = document.getElementById("receipt-logo-file");
+          if (logoInput) logoInput.value = "";
+          applySettingsUI();
+          showToast("Unsaved receipt logo selection discarded", "info");
+          return;
+        }
+        if (!(rc.logo_url || rc.logo_data_url)) return;
         showConfirmDialog(
           "Remove receipt logo",
           `Remove the logo from future receipts for ${profile?.branch_name || "this branch"}? Historical receipts will keep their original logo.`,
@@ -10462,6 +10563,12 @@
           showToast("There are no other active branches to update", "info");
           return;
         }
+        // Persist unsaved edits on the source branch first so the copied fields
+        // match what the operator currently sees in the editor.
+        if (typeof hasUnsavedReceiptEditorDraft === "function" && hasUnsavedReceiptEditorDraft()) {
+          const savedSource = await saveReceiptCustomization();
+          if (!savedSource) return;
+        }
         const btn = document.getElementById("bulk-apply-receipt-btn");
         const originalHtml = btn ? btn.innerHTML : "";
         if (btn) {
@@ -10474,7 +10581,9 @@
           const srcRc = source.receipt_customization || {};
           const pendingMap = getPendingReceiptProfileMap();
           const nowIso = new Date().toISOString();
+          const copyingLogo = fields.includes("logo");
           targetProfiles.forEach((target) => {
+            const prevPending = pendingMap[String(target.branch_id)] || {};
             const nextRc = { ...(target.receipt_customization || {}) };
             let nextPaper = target.paper_size || "THERMAL_80MM";
             fields.forEach((field) => {
@@ -10487,6 +10596,28 @@
                 nextRc[field] = srcRc[field];
               }
             });
+            let pendingLogoAction = prevPending.pending_logo_action || null;
+            let pendingLogoFilename = prevPending.pending_logo_filename || null;
+            let pendingLogoDataUrl = prevPending.pending_logo_data_url || null;
+            let pendingLogoName = prevPending.pending_logo_name || null;
+            if (copyingLogo) {
+              if (srcRc.logo_filename) {
+                pendingLogoAction = "copy_filename";
+                pendingLogoFilename = srcRc.logo_filename;
+                pendingLogoDataUrl = srcRc.logo_data_url || getCachedReceiptLogoDataUrl(srcRc.logo_filename) || null;
+                pendingLogoName = null;
+              } else if (srcRc.logo_data_url) {
+                pendingLogoAction = "upload";
+                pendingLogoFilename = null;
+                pendingLogoDataUrl = srcRc.logo_data_url;
+                pendingLogoName = "logo.png";
+              } else {
+                pendingLogoAction = "delete";
+                pendingLogoFilename = null;
+                pendingLogoDataUrl = null;
+                pendingLogoName = null;
+              }
+            }
             const entry = {
               branch_id: target.branch_id,
               paper_size: nextPaper,
@@ -10501,6 +10632,10 @@
                 show_branch_name: nextRc.show_branch_name !== false,
                 footer_message: nextRc.footer_message ?? "",
               },
+              pending_logo_action: pendingLogoAction,
+              pending_logo_filename: pendingLogoFilename,
+              pending_logo_data_url: pendingLogoDataUrl,
+              pending_logo_name: pendingLogoName,
               updated_at: nowIso,
             };
             pendingMap[String(target.branch_id)] = entry;
@@ -10590,18 +10725,30 @@
         try {
           for (const entry of entries) {
             const bid = entry.branch_id;
+            const putPayload = {
+              receipt_customization: entry.receipt_customization,
+              paper_size: entry.paper_size,
+            };
+            if (entry.pending_logo_action === "copy_filename" && entry.pending_logo_filename) {
+              putPayload.copy_logo_from_filename = entry.pending_logo_filename;
+            }
             const resp = await fetch(`/api/settings/receipt-profiles/${encodeURIComponent(bid)}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                receipt_customization: entry.receipt_customization,
-                paper_size: entry.paper_size,
-              }),
+              body: JSON.stringify(putPayload),
             });
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok || !data.success) {
+              if (resp.status === 404) {
+                delete pendingMap[String(bid)];
+                savePendingReceiptProfileMap(pendingMap);
+                continue;
+              }
               if (resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429) {
                 console.warn("Skipping rejected receipt profile sync for branch", bid, data.message);
+                entry.last_error = data.message || "Validation error";
+                pendingMap[String(bid)] = entry;
+                savePendingReceiptProfileMap(pendingMap);
                 continue;
               }
               throw new Error(data.message || "Network sync failed");
@@ -11931,7 +12078,20 @@
           "save-receipt-printer-btn",
           "Receipt printer settings saved",
           (data) => {
-            APP_SETTINGS.receiptPaperSize = data.receipt_paper_size || receiptPaperSize;
+            const nextPaper = data.receipt_paper_size || receiptPaperSize;
+            APP_SETTINGS.receiptPaperSize = nextPaper;
+            if (currentBranch?.id && typeof receiptProfilesById !== "undefined" && receiptProfilesById[String(currentBranch.id)]) {
+              const updated = {
+                ...receiptProfilesById[String(currentBranch.id)],
+                paper_size: nextPaper,
+                has_custom_override: true,
+              };
+              receiptProfilesById[String(currentBranch.id)] = updated;
+              const idx = receiptProfilesList.findIndex((p) => String(p.branch_id) === String(currentBranch.id));
+              if (idx >= 0) receiptProfilesList[idx] = updated;
+              if (typeof persistReceiptProfilesOfflineCache === "function") persistReceiptProfilesOfflineCache();
+            }
+            if (typeof applySettingsUI === "function") applySettingsUI();
           }
         );
       }
@@ -12847,6 +13007,7 @@
         toggleReportScopeControls();
         updateBranchSaveButton();
         refreshAutomatedOfflineFetchOnStartup();
+        if (typeof loadReceiptProfiles === "function") loadReceiptProfiles();
         if (hasCapability("catalog.write")) loadCategoryDropdowns();
         if (currentSection === "pos") checkOfflineProductCatalog();
         if (currentSection === "accounting" && typeof window.loadAccounting === "function") window.loadAccounting();
@@ -12863,6 +13024,10 @@
           }
           currentBranch = cached.data;
           refreshAutomatedOfflineFetchOnStartup();
+          if (typeof hydrateReceiptProfilesFromOfflineCache === "function") hydrateReceiptProfilesFromOfflineCache();
+          if (typeof applyPendingReceiptOverlayToActiveSettings === "function" && currentBranch?.id) {
+            applyPendingReceiptOverlayToActiveSettings(currentBranch.id);
+          }
           const selector = document.getElementById("branch-selector");
           if (selector) selector.value = currentBranch.id;
           updateBranchIndicators(currentBranch);
@@ -13179,6 +13344,7 @@
             showToast(`Branch ${id ? "updated" : "created"} successfully`, "success");
             loadBranches();
             loadBranchSelector();
+            if (typeof loadReceiptProfiles === "function") loadReceiptProfiles({ force: true });
           })
           .catch((error) => {
             console.error("Error saving branch:", error);
@@ -13197,6 +13363,7 @@
             showToast("Default branch updated", "success");
             loadBranches();
             loadBranchSelector();
+            if (typeof loadReceiptProfiles === "function") loadReceiptProfiles({ force: true });
           })
           .catch((error) => {
             console.error("Error setting default branch:", error);
@@ -13227,6 +13394,7 @@
               showToast(data.message || "Branch deleted", "success");
               loadBranches();
               loadBranchSelector();
+              if (typeof loadReceiptProfiles === "function") loadReceiptProfiles({ force: true });
             })
             .catch((error) => {
               console.error("Error deleting branch:", error);
@@ -14988,6 +15156,8 @@
           pendingReceiptLogoFile = file;
           if (pendingReceiptLogoObjectUrl) URL.revokeObjectURL(pendingReceiptLogoObjectUrl);
           pendingReceiptLogoObjectUrl = URL.createObjectURL(file);
+          const removeLogoBtn = document.getElementById("remove-receipt-logo-btn");
+          if (removeLogoBtn) removeLogoBtn.disabled = !hasManagerAccess();
           renderReceiptCustomizationPreview();
         });
 

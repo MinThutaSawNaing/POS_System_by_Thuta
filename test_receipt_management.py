@@ -252,6 +252,24 @@ def test_twenty_branches_unique_receipt_profiles_bulk_apply_logo_and_permissions
     # Branch 5 had show_branch_name=False
     assert '<div class="branch-name">Branch 05</div>' not in receipt_html
 
+    # copy_logo_from_filename supports offline bulk-apply logo sync and blocks path traversal
+    bad_logo = mgr.put(
+        f'/api/settings/receipt-profiles/{branches[1].id}',
+        json={'copy_logo_from_filename': '../secret.png'},
+    )
+    assert bad_logo.status_code == 400
+    missing_logo = mgr.put(
+        f'/api/settings/receipt-profiles/{branches[1].id}',
+        json={'copy_logo_from_filename': 'deadbeef1234.png'},
+    )
+    assert missing_logo.status_code == 400
+    good_logo = mgr.put(
+        f'/api/settings/receipt-profiles/{branches[1].id}',
+        json={'copy_logo_from_filename': b1_logo},
+    )
+    assert good_logo.status_code == 200
+    assert good_logo.get_json()['profile']['receipt_customization']['logo_filename'] == b1_logo
+
 
 @pytest.mark.skipif(NODE is None, reason='Node required')
 def test_offline_receipt_persistence_sync_and_end_shift_change_js():
@@ -277,6 +295,7 @@ def test_offline_receipt_persistence_sync_and_end_shift_change_js():
         'getReceiptEditorProfile',
         'resolveEffectiveBranchReceiptConfig',
         'saveReceiptProfileOffline',
+        'removeReceiptLogo',
         'syncPendingReceiptProfiles',
         'buildOfflineReceiptSnapshot',
         'openOfflineReceiptWindow',
@@ -400,6 +419,9 @@ async function fetch(url, opts = {}) {
   if (url.startsWith("/api/settings/receipt-profiles/") && opts.method === "PUT") {
     const body = JSON.parse(opts.body);
     putRequests.push({ url, body });
+    if (url.endsWith("/999")) {
+      return { ok: false, status: 404, json: async () => ({ success: false, message: "Branch not found" }) };
+    }
     return {
       ok: true,
       status: 200,
@@ -413,7 +435,7 @@ async function fetch(url, opts = {}) {
           is_default: false,
           branch_defaults: { address: "Default MDY", phone: "09-000", email: "mdy@default.test" },
           paper_size: body.paper_size,
-          receipt_customization: { ...body.receipt_customization, effective_address: body.receipt_customization.address, effective_phone: body.receipt_customization.phone, effective_email: body.receipt_customization.email },
+          receipt_customization: { ...body.receipt_customization, logo_filename: body.copy_logo_from_filename || "", effective_address: body.receipt_customization.address, effective_phone: body.receipt_customization.phone, effective_email: body.receipt_customization.email },
           has_custom_override: true,
         },
       }),
@@ -449,6 +471,22 @@ async function fetch(url, opts = {}) {
 
   const pendingBefore = Object.keys(getPendingReceiptProfileMap());
 
+  // 2b) Queue a stale deleted branch (999) + a copy_filename logo sync on branch 12
+  const pm = getPendingReceiptProfileMap();
+  pm["12"].pending_logo_action = "copy_filename";
+  pm["12"].pending_logo_filename = "abcdef1234.png";
+  pm["999"] = { branch_id: 999, paper_size: "THERMAL_80MM", receipt_customization: { brand_name: "Deleted" } };
+  savePendingReceiptProfileMap(pm);
+
+  // 2c) Test discarding a staged unsaved logo without calling fetch/confirm
+  let confirmCalls = 0;
+  globalThis.showConfirmDialog = () => { confirmCalls++; };
+  globalThis.URL = { revokeObjectURL() {} };
+  pendingReceiptLogoFile = { name: "temp.png" };
+  pendingReceiptLogoObjectUrl = "blob:temp";
+  removeReceiptLogo();
+  const stagedDiscarded = pendingReceiptLogoFile === null && confirmCalls === 0;
+
   // 3) Reconnect and sync pending offline receipt edits to server
   onlineState = true;
   const synced = await syncPendingReceiptProfiles(false);
@@ -462,6 +500,7 @@ async function fetch(url, opts = {}) {
     snap,
     writtenHtml,
     pendingBefore,
+    stagedDiscarded,
     synced,
     pendingAfter,
     putRequests,
@@ -487,11 +526,13 @@ async function fetch(url, opts = {}) {
     assert 'width: 58mm' in out['writtenHtml']
 
     assert out['pendingBefore'] == ['12']
+    assert out['stagedDiscarded'] is True
     assert out['synced'] == 1
     assert out['pendingAfter'] == []
-    assert len(out['putRequests']) == 1
-    assert out['putRequests'][0]['url'] == '/api/settings/receipt-profiles/12'
-    assert out['putRequests'][0]['body']['paper_size'] == 'THERMAL_58MM'
+    req12 = [r for r in out['putRequests'] if r['url'] == '/api/settings/receipt-profiles/12']
+    assert len(req12) == 1
+    assert req12[0]['body']['paper_size'] == 'THERMAL_58MM'
+    assert req12[0]['body']['copy_logo_from_filename'] == 'abcdef1234.png'
 
     assert 'id="close-shift-change-given"' in out['endShiftHtml']
     assert '3,500.00 MMK' in out['endShiftHtml']

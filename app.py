@@ -5332,6 +5332,20 @@ def api_branch_receipt_profile(branch_id):
     except ValueError as error:
         return jsonify({'success': False, 'message': str(error)}), 400
 
+    copy_logo_filename = data.get('copy_logo_from_filename')
+    if copy_logo_filename is not None:
+        cleaned_logo = str(copy_logo_filename or '').strip()
+        if cleaned_logo == '':
+            updates[branch_setting_key(branch_id, 'receipt_logo_filename')] = ''
+            updates[branch_setting_key(branch_id, 'receipt_updated_at')] = datetime.utcnow().isoformat() + 'Z'
+        elif re.fullmatch(r'[a-f0-9]+\.(png|jpg|webp)', cleaned_logo) and os.path.isfile(
+            os.path.join(app.config['RECEIPT_LOGO_FOLDER'], cleaned_logo)
+        ):
+            updates[branch_setting_key(branch_id, 'receipt_logo_filename')] = cleaned_logo
+            updates[branch_setting_key(branch_id, 'receipt_updated_at')] = datetime.utcnow().isoformat() + 'Z'
+        else:
+            return jsonify({'success': False, 'message': 'Invalid receipt logo reference'}), 400
+
     if not updates:
         return jsonify({'success': False, 'message': 'No receipt settings provided'}), 400
 
