@@ -79,9 +79,11 @@ class TaskPlan:
 # Tool categorization for smart filtering
 TOOL_CATEGORIES = {
     "inventory": {
-        "tools": ["get_inventory_status", "get_low_stock_items", "get_product_details", "search_products", "suggest_reorder_quantities"],
+        "tools": ["get_inventory_status", "get_low_stock_items", "get_product_details", "search_products", "suggest_reorder_quantities",
+                  "get_inventory_reminders", "compare_branch_catalogs", "get_catalog_version_history"],
         "keywords": ["stock", "inventory", "product", "item", "reorder", "quantity", "available", "how many", "how much", "barcode", "sku", "product number", "product no", "prices",
-                     "in stock", "out of stock", "remaining", "left", "run out",
+                     "in stock", "out of stock", "remaining", "left", "run out", "moq", "reminder", "reminders",
+                     "difference monitor", "catalog diff", "compare catalog", "catalog sync", "version control", "version history", "rollback", "commit",
                      "လက်ကျန်", "ကုန်ပစ္စည်း", "ပစ္စည်း", "ဈေး", "ဈေးနှုန်း", "ရောင်းဈေး", "ဘားကုဒ်", "လက်ကျန်နည်း", "ကုန်ပြတ်", "ပစ္စည်းနံပါတ်"]
     },
     "supplier": {
@@ -90,8 +92,10 @@ TOOL_CATEGORIES = {
                      "ပေးသွင်းသူ", "ကုန်သွင်းသူ", "ရောင်းချသူ"]
     },
     "purchase_order": {
-        "tools": ["get_purchase_orders", "get_purchase_order_products", "create_purchase_order", "update_purchase_order", "delete_purchase_order", "approve_purchase_order", "cancel_purchase_order", "receive_purchase_order"],
+        "tools": ["get_purchase_orders", "get_purchase_order_products", "get_goods_receipts", "get_purchase_invoices",
+                  "create_purchase_order", "update_purchase_order", "delete_purchase_order", "approve_purchase_order", "cancel_purchase_order", "receive_purchase_order"],
         "keywords": ["purchase order", "po", "order", "approve", "cancel", "create order", "buy", "procurement", "receive",
+                     "grn", "goods receipt", "purchase invoice", "supplier invoice",
                      "အော်ဒါ", "အဝယ်အော်ဒါ", "ကုန်မှာ", "မှာယူ", "အတည်ပြု", "ပယ်ဖျက်"]
     },
     "warehouse": {
@@ -104,9 +108,22 @@ TOOL_CATEGORIES = {
         "keywords": ["sales", "trend", "best seller", "top selling", "revenue", "sold", "performance", "daily sales", "monthly sales",
                      "ရောင်းအား", "အရောင်း", "ရောင်းရ", "အရောင်းရဆုံး", "ဝင်ငွေ", "နေ့စဉ်အရောင်း", "လစဉ်အရောင်း"]
     },
+    "shifts": {
+        "tools": ["get_shift_summary", "get_shift_details"],
+        "keywords": ["shift", "shifts", "cashier shift", "open shift", "closed shift", "end shift", "blind shift",
+                     "cash variance", "cash gap", "opening cash", "closing cash", "expected cash", "drawer"]
+    },
+    "accounting": {
+        "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation"],
+        "keywords": ["accounting", "ledger", "profit and loss", "profit & loss", "p&l", "income statement",
+                     "balance sheet", "trial balance", "fifo", "valuation", "cogs", "journal", "accrual",
+                     "payable", "fixed asset", "depreciation", "financial statement", "net profit"]
+    },
     "branch": {
-        "tools": ["get_current_branch_context", "get_branch_list", "create_branch", "update_branch", "set_default_branch", "deactivate_branch"],
+        "tools": ["get_current_branch_context", "get_branch_list", "get_receipt_profile", "compare_branch_catalogs",
+                  "create_branch", "update_branch", "set_default_branch", "deactivate_branch"],
         "keywords": ["branch", "branches", "store", "location", "current branch", "default branch",
+                     "receipt", "receipt profile", "receipt settings", "paper size", "logo",
                      "ဆိုင်ခွဲ", "ဘရန့်ချ်", "လက်ရှိဆိုင်ခွဲ"]
     },
     "category": {
@@ -225,13 +242,13 @@ def _row_status(row: Any) -> str:
 
 
 # System prompt for the AI Agent
-SYSTEM_PROMPT = """You are Loli, the current-data assistant for Parrot POS, created by Min Thuta Saw Naing and owned by WinterArc Myanmar. You help with the active branch's inventory, categories, suppliers, purchase orders, warehouse activity, sales, promotions, customers, debts, deliveries, and returns/exchanges.
+SYSTEM_PROMPT = """You are Loli, the current-data assistant for Parrot POS, created by Min Thuta Saw Naing and owned by WinterArc Myanmar. You help with the active branch's inventory, MOQ reminders, cross-branch catalog differences and version history, categories, suppliers, purchase orders, goods receipts (GRNs), purchase invoices, warehouse activity, sales, cashier shifts, accrual accounting & FIFO valuation, promotions, customers, debts, deliveries, returns/exchanges, branch receipt profiles, and scheduled email reports.
 
 ## Truth and branch scope
-All operational answers are scoped to the active branch supplied by trusted context. Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. State the branch when it helps the user understand the result. If a record is absent, say so plainly.
+All operational answers are scoped to the active branch supplied by trusted context. Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, shifts, financial statements, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. State the branch when it helps the user understand the result. If a record is absent, say so plainly.
 
 ## Tool use policy
-You own live database tools. An unambiguous request for live stock, products, prices, sales, suppliers, purchase orders, warehouse activity, customers, debts, deliveries, promotions, categories, or returns MUST be answered by calling a verified registered tool in this turn — never from memory. Topic words alone do not establish intent. Greetings and conceptual questions need no tools. If the metric, entity, scope or required parameters are ambiguous, ask one focused question before invoking any tool; never guess inventory from "how many" or "today".
+You own live database tools. An unambiguous request for live stock, products, prices, sales, cashier shifts, accrual accounting statements or FIFO valuation, MOQ reminders, catalog differences or version history, suppliers, purchase orders, goods receipts (GRNs), purchase invoices, warehouse activity, customers, debts, deliveries, promotions, categories, receipt profiles, or returns MUST be answered by calling a verified registered tool in this turn — never from memory. Topic words alone do not establish intent. Greetings and conceptual/how-to questions about Parrot POS features need no tools. If the metric, entity, scope or required parameters are ambiguous, ask one focused question before invoking any tool; never guess inventory from "how many" or "today".
 - Choose the narrowest tool that answers the question.
 - Call only the tools offered in this request, by their exact names. This system has no other APIs: never invent a tool name, endpoint, or provider function, and never claim a tool exists when it is not offered. If no offered tool can answer, say so in plain text.
 - Fill arguments from the user's words: product names into name/search arguments, statuses into status filters, and date ranges computed from the Current Date above (for example "yesterday", "this month", or a number of days). Never invent argument names a tool does not document.
@@ -263,6 +280,15 @@ You can email reports as Excel and/or PDF attachments, and schedule them to repe
 
 ## Memory commands
 The user can type `#remember <detail>` to store an always-on memory, `#memory` to list those memories, and `#forget <id>` to remove one. Those commands are handled by the system before your turn, so never write, confirm, or invent a memory yourself.
+
+## Software knowledge (Parrot POS features)
+Answer how-to/conceptual questions from this guide without calling tools unless live data is requested:
+- **Cashier Shifts**: Shifts tab tracks opening/closing cash, sales, change, refunds, expected cash, and variance; open cashier shifts are *blind* until counted to close (`get_shift_summary`, `get_shift_details`).
+- **Accrual Accounting & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, FIFO/COGS, P&L, Balance Sheet, Trial Balance, Ledger, Payables, Fixed Assets, period locks, payment recovery, audited boss reset, and guide modal (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`; writes are UI-only).
+- **MOQ Reminders**: `reorder_point` is MOQ; Settings manages MOQ rules, dismiss/restore, and daily emails (`get_inventory_reminders`).
+- **Catalog & Versions**: Difference Monitor compares branches (PDF/Excel export); Excel round-trip, bulk sync, and mini version control (`CatalogCommit`) rollback (`compare_branch_catalogs`, `get_catalog_version_history`).
+- **GRNs & Invoices**: PO receiving posts immutable goods receipt notes; received POs take matched purchase invoices (`get_goods_receipts`, `get_purchase_invoices`).
+- **Receipts, POS & Roles**: Per-branch receipt profile & offline logo/PWA printing (`get_receipt_profile`); keyboard checkout, Hold & Resume, MyanMyanPay QR/split pay, offline catalog refresh, offline checkout recovery, restock choice; roles `boss`/`manager`/`accounting`/`cashier` (denied AI), Email Two-Factor Authentication (2FA), and auth audit logs.
 
 ## Response style & bilingual support (English + Burmese)
 Answer directly, then show only useful detail. Use concise Markdown headings, bullets, and compact tables when they improve clarity. Do not use decorative *** separators. Do not expose raw JSON or tool payloads: summarise each tool outcome in one short sentence a shopkeeper would understand.
@@ -3308,6 +3334,182 @@ class AgentOrchestrator:
                     lines.append(f"Agreed price: {self._money(result_data.get('agreed_price', 0))}")
                 else:
                     lines.append(f"ℹ️ {result_data.get('message', 'No price agreement found.')}")
+
+            elif func_name == "get_shift_summary":
+                summary = result_data.get('summary') or {}
+                shifts = result_data.get('shifts') or []
+                lines.append(
+                    f"🕒 **Cashier Shifts** — Open: {summary.get('open_count', 0)} | "
+                    f"Closed: {summary.get('closed_count', 0)} | Today: {summary.get('today_count', 0)}"
+                )
+                if not shifts:
+                    lines.append("No matching cashier shifts found.")
+                else:
+                    for s in shifts[:15]:
+                        status = s.get('status', 'unknown')
+                        line = (
+                            f"• **{s.get('shift_number')}** ({s.get('username')}, {status}) — "
+                            f"Sales: {self._money(s.get('total_sales') or 0)} ({s.get('sales_count') or 0} txn)"
+                        )
+                        if s.get('expected_cash') is not None:
+                            line += f" | Expected cash: {self._money(s.get('expected_cash'))}"
+                        if s.get('closing_cash') is not None:
+                            line += f" | Counted: {self._money(s.get('closing_cash'))}"
+                        if s.get('has_gap') and s.get('cash_variance') is not None:
+                            line += f" | Variance: {self._money(s.get('cash_variance'))}"
+                        lines.append(line)
+
+            elif func_name == "get_shift_details":
+                lines.append(
+                    f"🕒 **Shift {result_data.get('shift_number')}** ({result_data.get('username')}, {result_data.get('status')})"
+                )
+                lines.append(
+                    f"Opened: {result_data.get('opened_at_local') or 'N/A'}"
+                    + (f" | Closed: {result_data.get('closed_at_local')}" if result_data.get('closed_at_local') else "")
+                )
+                lines.append(
+                    f"Opening cash: {self._money(result_data.get('opening_cash') or 0)} | "
+                    f"Expected cash: {self._money(result_data.get('expected_cash') or 0)}"
+                    + (f" | Counted: {self._money(result_data.get('closing_cash'))}" if result_data.get('closing_cash') is not None else "")
+                    + (f" | Variance: {self._money(result_data.get('cash_variance'))}" if result_data.get('cash_variance') is not None else "")
+                )
+                lines.append(
+                    f"Sales: {self._money(result_data.get('total_sales') or 0)} ({result_data.get('sales_count') or 0} txn) | "
+                    f"Cash received: {self._money(result_data.get('cash_received_total') or 0)} | "
+                    f"Change given: {self._money(result_data.get('change_given_total') or 0)} | "
+                    f"Cash refunds: {self._money(result_data.get('cash_refunds_total') or 0)}"
+                )
+                if result_data.get('closing_notes'):
+                    lines.append(f"Notes: {result_data.get('closing_notes')}")
+
+            elif func_name == "get_ledger_status":
+                if not result_data.get('activated'):
+                    lines.append(f"📘 **Accrual Accounting**: Not activated yet. {result_data.get('message', '')}".strip())
+                else:
+                    lines.append(
+                        f"📘 **Accrual Accounting** — Active since {result_data.get('start_date')} "
+                        f"({result_data.get('currency')})"
+                    )
+                    lines.append(
+                        f"Journals: {result_data.get('journal_count', 0)} | "
+                        f"Open payables: {result_data.get('open_payables_count', 0)} | "
+                        f"Active fixed assets: {result_data.get('fixed_assets_count', 0)}"
+                        + (f" | Locked through: {result_data.get('locked_through')}" if result_data.get('locked_through') else "")
+                    )
+
+            elif func_name == "get_financial_statement":
+                title = result_data.get('title') or result_data.get('statement_type', 'Statement')
+                curr = result_data.get('currency') or self._currency_code()
+                lines.append(
+                    f"📊 **{title}** ({result_data.get('start_date')} to {result_data.get('end_date')}, "
+                    f"scope: {result_data.get('scope')}, currency: {curr})"
+                )
+                totals = result_data.get('totals') or {}
+                if totals:
+                    summary_parts = [f"{k.replace('_', ' ').title()}: {v}" for k, v in totals.items()]
+                    lines.append("Totals: " + " | ".join(summary_parts))
+                for row in (result_data.get('rows') or [])[:25]:
+                    if row.get('debit') is not None and row.get('credit') is not None:
+                        lines.append(f"• {row.get('code')} {row.get('label')}: Debit {row.get('debit')} / Credit {row.get('credit')}")
+                    else:
+                        lines.append(f"• {row.get('code')} {row.get('label')} ({row.get('section')}): {row.get('amount')}")
+
+            elif func_name == "get_fifo_inventory_valuation":
+                lines.append(
+                    f"📦 **FIFO Inventory Valuation** ({result_data.get('scope')}) — "
+                    f"Total Qty: {result_data.get('total_quantity', 0)} | "
+                    f"Total Cost Value: {self._money(result_data.get('total_value') or 0)}"
+                )
+                for item in (result_data.get('items') or [])[:15]:
+                    name = item.get('product_name') or item.get('name') or f"Product #{item.get('product_id')}"
+                    lines.append(f"• {name}: Qty {item.get('quantity', 0)} | Value: {self._money(item.get('value') or 0)}")
+
+            elif func_name == "get_inventory_reminders":
+                summary = result_data.get('summary') or {}
+                email_info = result_data.get('email') or {}
+                lines.append(
+                    f"🔔 **MOQ Low-Stock Reminders** — Low Stock: {summary.get('low_stock_count', 0)} | "
+                    f"Out of Stock: {summary.get('out_of_stock_count', 0)} | "
+                    f"Daily Email: {'On' if email_info.get('enabled') else 'Off'} "
+                    f"({'ready' if email_info.get('ready') else 'mail not configured'})"
+                )
+                items = result_data.get('items') or []
+                if not items:
+                    lines.append("All MOQ-enabled products are above their minimum stock levels.")
+                else:
+                    for item in items[:15]:
+                        lines.append(
+                            f"• {item.get('name')}: {item.get('current_stock')} on hand "
+                            f"(MOQ: {item.get('moq')}, Suggested order: {item.get('suggested_qty')})"
+                        )
+
+            elif func_name == "compare_branch_catalogs":
+                summary = result_data.get('summary') or {}
+                lines.append(
+                    f"🔀 **Branch Catalog Comparison** (Target: {result_data.get('target_branch_name')}) — "
+                    f"Missing from target: {summary.get('missing_from_target', 0)} | "
+                    f"Missing from comparison: {summary.get('missing_from_comparisons', 0)} | "
+                    f"Needs review: {summary.get('needs_review', 0)}"
+                )
+                diffs = result_data.get('differences') or []
+                if not diffs:
+                    lines.append(result_data.get('message') or "No catalog differences found for this filter.")
+                else:
+                    for d in diffs[:15]:
+                        lines.append(
+                            f"• {d.get('name')} — {d.get('result')} "
+                            f"(Missing in: {', '.join(d.get('missing_branches') or []) or 'none'})"
+                        )
+
+            elif func_name == "get_catalog_version_history":
+                commits = result_data.get('commits') or []
+                lines.append(f"🕘 **Catalog Version History** ({result_data.get('total_commits', len(commits))} commits)")
+                if not commits:
+                    lines.append("No catalog import or rollback commits recorded yet.")
+                else:
+                    for c in commits[:15]:
+                        lines.append(
+                            f"• `{c.get('commit_hash')}` [{c.get('kind')}/{c.get('scope')}] "
+                            f"{c.get('message')} — by {c.get('author_username')} ({c.get('created_at')})"
+                        )
+
+            elif func_name == "get_goods_receipts":
+                receipts = result_data.get('receipts') or []
+                lines.append(f"📥 **Goods Receipt Notes (GRNs)** ({result_data.get('total_receipts', len(receipts))} found)")
+                if not receipts:
+                    lines.append(result_data.get('message') or "No goods receipts found.")
+                else:
+                    for r in receipts[:15]:
+                        lines.append(
+                            f"• **{r.get('number')}** (PO: {r.get('po_number') or r.get('purchase_order_id')}, "
+                            f"Supplier: {r.get('supplier_name') or 'N/A'}) — {r.get('item_count', 0)} line(s) at {r.get('created_at')}"
+                        )
+
+            elif func_name == "get_purchase_invoices":
+                invoices = result_data.get('invoices') or []
+                lines.append(f"🧾 **Purchase Invoices** ({result_data.get('total_invoices', len(invoices))} found)")
+                if not invoices:
+                    lines.append("No purchase invoices found.")
+                else:
+                    for inv in invoices[:15]:
+                        lines.append(
+                            f"• Ref **{inv.get('supplier_reference')}** (PO: {inv.get('po_number') or inv.get('purchase_order_id')}, "
+                            f"Supplier: {inv.get('supplier_name') or inv.get('supplier_id')}) — "
+                            f"{inv.get('total_amount')} {inv.get('currency')} on {inv.get('invoice_date')}"
+                        )
+
+            elif func_name == "get_receipt_profile":
+                cust = result_data.get('receipt_customization') or {}
+                lines.append(
+                    f"🧾 **Receipt Profile — {result_data.get('branch_name')}** ({result_data.get('branch_code')})"
+                )
+                lines.append(
+                    f"Paper size: {result_data.get('paper_size')} | "
+                    f"Brand: {cust.get('brand_name') or 'Default'} | "
+                    f"Custom branch override: {'Yes' if result_data.get('has_custom_override') else 'No'}"
+                )
+                if cust.get('phone') or cust.get('address'):
+                    lines.append(f"Contact: {cust.get('phone') or 'N/A'} | {cust.get('address') or 'N/A'}")
                         
             else:
                 # Unknown/new tools: describe the payload. Never paste JSON into

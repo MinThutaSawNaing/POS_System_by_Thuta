@@ -12308,8 +12308,14 @@ AI_MODELS = {
     'ReturnExchangeItem': ReturnExchangeItem,
     'ScheduledReport': report_scheduler.models['ScheduledReport'],
     'ScheduledReportRun': report_scheduler.models['ScheduledReportRun'],
-    # Service object (not a model): report delivery for the AI tools.
+    # Service objects and newer feature models for read-only AI tools.
     'report_scheduler': report_scheduler,
+    'CashierShift': CashierShift,
+    'shift_operations': shift_operations,
+    'accounting': accounting,
+    'inventory_reminders': inventory_reminders,
+    'CatalogCommit': CatalogCommit,
+    'get_branch_receipt_profile': get_branch_receipt_profile,
 }
 
 

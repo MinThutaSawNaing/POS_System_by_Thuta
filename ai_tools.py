@@ -1103,6 +1103,251 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
             },
             "required": ["branch_id"]
         }
+    },
+    "get_shift_summary": {
+        "name": "get_shift_summary",
+        "description": "List cashier shifts in the active branch with open/closed counts, expected vs counted cash, cash variance/gap, sales, and refunds.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string",
+                    "enum": ["all", "open", "closed"],
+                    "description": "Filter by shift status (default: all)"
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Optional start date filter in YYYY-MM-DD format"
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Optional end date filter in YYYY-MM-DD format"
+                },
+                "search": {
+                    "type": "string",
+                    "description": "Optional filter by shift number, cashier username, or shift notes"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum shifts to return (default: 20)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_shift_details": {
+        "name": "get_shift_details",
+        "description": "Get detailed financials, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "shift_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Numeric shift ID"
+                },
+                "shift_number": {
+                    "type": "string",
+                    "description": "Shift number (e.g. SHF-20261209-001)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_ledger_status": {
+        "name": "get_ledger_status",
+        "description": "Check whether accrual accounting is activated, its start date, locked-through date, currency, and counts of journals, payables, and fixed assets.",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+        }
+    },
+    "get_financial_statement": {
+        "name": "get_financial_statement",
+        "description": "Read a live accrual accounting statement: profit-loss (Income Statement/P&L), balance-sheet, or trial-balance. Scoped to the active branch by default or company-wide when branch_only=false.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "statement_type": {
+                    "type": "string",
+                    "enum": ["profit-loss", "balance-sheet", "trial-balance"],
+                    "description": "Statement to generate: profit-loss, balance-sheet, or trial-balance"
+                },
+                "start_date": {
+                    "type": "string",
+                    "description": "Optional start date in YYYY-MM-DD format (used for profit-loss)"
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Optional as-of/end date in YYYY-MM-DD format (default: today)"
+                },
+                "branch_only": {
+                    "type": "boolean",
+                    "description": "If true (default), filter to the active branch; if false, show company-wide totals"
+                }
+            },
+            "required": ["statement_type"]
+        }
+    },
+    "get_fifo_inventory_valuation": {
+        "name": "get_fifo_inventory_valuation",
+        "description": "Read live FIFO accounting inventory valuation (total quantity, total cost value, and per-product remaining FIFO layer values) when accrual accounting is active.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "search": {
+                    "type": "string",
+                    "description": "Optional product name, barcode, SKU, product_number, or #product_id filter"
+                },
+                "branch_only": {
+                    "type": "boolean",
+                    "description": "If true (default), filter to the active branch; if false, include all locations"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum product rows to return (default: 25)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_inventory_reminders": {
+        "name": "get_inventory_reminders",
+        "description": "Get active-branch per-item MOQ low-stock reminders, out-of-stock summary, and daily reminder email status.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum reminder items to return (default: 50)"
+                }
+            },
+            "required": []
+        }
+    },
+    "compare_branch_catalogs": {
+        "name": "compare_branch_catalogs",
+        "description": "Compare the active branch's product catalog against other active branches (Difference Monitor) to find missing products, duplicates, or barcode conflicts.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "comparison_branch_ids": {
+                    "type": "array",
+                    "items": {"type": "integer", "minimum": 1},
+                    "description": "Optional branch IDs to compare against; defaults to all other active branches"
+                },
+                "filter_mode": {
+                    "type": "string",
+                    "enum": ["all", "missing_from_target", "missing_from_branch", "needs_review"],
+                    "description": "Filter difference rows (default: all)"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum difference rows to return (default: 30)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_catalog_version_history": {
+        "name": "get_catalog_version_history",
+        "description": "List recent bulk catalog import and rollback version-control commits (mini version control) for the active branch or all branches.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "scope": {
+                    "type": "string",
+                    "enum": ["current", "all"],
+                    "description": "Optional commit scope filter: current (active branch) or all (all-branch bulk sync)"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum commits to return (default: 20)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_goods_receipts": {
+        "name": "get_goods_receipts",
+        "description": "List immutable Goods Receipt Notes (GRNs) recorded when receiving purchase orders into warehouse stock.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "po_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional purchase order ID filter"
+                },
+                "po_number": {
+                    "type": "string",
+                    "description": "Optional purchase order number filter"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum GRNs to return (default: 20)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_purchase_invoices": {
+        "name": "get_purchase_invoices",
+        "description": "List recorded supplier purchase invoices matched to fully received purchase orders.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "po_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional purchase order ID filter"
+                },
+                "supplier_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional supplier ID filter"
+                },
+                "search": {
+                    "type": "string",
+                    "description": "Optional filter on supplier invoice reference"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "description": "Maximum purchase invoices to return (default: 20)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_receipt_profile": {
+        "name": "get_receipt_profile",
+        "description": "Read the active branch's (or a specified branch's) receipt customization profile: paper size, brand name, contact details, footer, tagline, tax ID, logo status, and override status.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "branch_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Optional branch ID (defaults to active branch)"
+                }
+            },
+            "required": []
+        }
     }
 }
 
@@ -1184,6 +1429,18 @@ _TOOL_META = {
     "list_scheduled_reports":          ("reports",     False,      "List scheduled report emails, their schedule and last delivery status.", "medium"),
     "update_scheduled_report":         ("reports",     True,      "Change a scheduled report's time, frequency, format, recipient or pauses it.", "small"),
     "cancel_scheduled_report":         ("reports",     True,      "Stop a scheduled report email permanently.", "small"),
+    # --- shifts, accounting, MOQ reminders, catalog diff/versioning, GRNs/invoices, receipts ---
+    "get_shift_summary":               ("shifts",      False,     "List active-branch cashier shifts with open/closed counts, expected/counted cash, and variances.", "medium"),
+    "get_shift_details":               ("shifts",      False,     "Detailed shift financials, cash received/change/refunds, payment breakdown, and transactions.", "medium"),
+    "get_ledger_status":               ("accounting",  False,     "Check accrual accounting activation status, start date, lock date, currency, and ledger counts.", "small"),
+    "get_financial_statement":         ("accounting",  False,     "Live accrual accounting Profit & Loss, Balance Sheet, or Trial Balance statement.", "medium"),
+    "get_fifo_inventory_valuation":    ("accounting",  False,     "Live FIFO inventory valuation (quantity and cost value) from accrual accounting layers.", "medium"),
+    "get_inventory_reminders":         ("inventory",   False,     "Active-branch per-item MOQ low-stock reminders and daily email reminder status.", "medium"),
+    "compare_branch_catalogs":         ("inventory",   False,     "Compare active branch catalog against other branches to spot missing items or conflicts.", "medium"),
+    "get_catalog_version_history":     ("inventory",   False,     "List recent bulk catalog import and rollback version-control commits.", "small"),
+    "get_goods_receipts":              ("purchasing",  False,     "List immutable Goods Receipt Notes (GRNs) posted against purchase orders.", "medium"),
+    "get_purchase_invoices":           ("purchasing",  False,     "List recorded supplier purchase invoices matched to received purchase orders.", "medium"),
+    "get_receipt_profile":             ("system",      False,     "Read a branch's receipt customization profile, paper size, branding, and override status.", "small"),
 }
 
 def trusted_tool_context(context=None):
@@ -1307,6 +1564,28 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "branch_id, name, code, is_default",
     "list_scheduled_reports":
         "count, tasks[] {task_id, report, format, send_time, frequency}",
+    "get_shift_summary":
+        "summary {open_count, closed_count, today_count, total_count}, shifts[] {shift_id, shift_number, username, status, expected_cash, closing_cash, cash_variance, total_sales}",
+    "get_shift_details":
+        "shift_id, shift_number, username, status, opening_cash, expected_cash, closing_cash, cash_variance, total_sales, cash_received_total, change_given_total, cash_refunds_total",
+    "get_ledger_status":
+        "activated, start_date, currency, locked_through, journal_count, open_payables_count, fixed_assets_count",
+    "get_financial_statement":
+        "statement_type, title, currency, start_date, end_date, totals, rows[] {section, code, label, amount}",
+    "get_fifo_inventory_valuation":
+        "total_quantity, total_value, items[] {product_id, product_name, sku, product_number, quantity, value}",
+    "get_inventory_reminders":
+        "summary {total_products, low_stock_count, out_of_stock_count}, email {enabled, ready}, items[] {product_id, name, current_stock, moq, suggested_qty}",
+    "compare_branch_catalogs":
+        "target_branch_id, counts, summary {missing_from_target, missing_from_comparisons, needs_review}, differences[] {name, barcode, sku, missing, conflict}",
+    "get_catalog_version_history":
+        "total_commits, commits[] {commit_id, commit_hash, kind, scope, message, author_username, created_at}",
+    "get_goods_receipts":
+        "total_receipts, receipts[] {grn_id, number, purchase_order_id, po_number, created_at, item_count}",
+    "get_purchase_invoices":
+        "total_invoices, invoices[] {purchase_order_id, po_number, supplier_id, supplier_name, supplier_reference, invoice_date, total_amount}",
+    "get_receipt_profile":
+        "branch_id, branch_name, paper_size, has_custom_override, receipt_customization",
 }
 
 
@@ -4181,6 +4460,458 @@ class AITools:
             return {"error": f"Could not delete empty branch '{name}': {exc}"}
         return {"success": True, "deleted_branch": name,
                 "message": f"Empty branch '{name}' deleted."}
+
+    # =========================================================================
+    # Shifts, Accrual Accounting & FIFO, MOQ Reminders, Catalog Diff/History,
+    # Goods Receipts (GRNs), Purchase Invoices, and Branch Receipt Profile
+    # =========================================================================
+
+    def get_shift_summary(self, status: Optional[str] = None,
+                          start_date: Optional[str] = None,
+                          end_date: Optional[str] = None,
+                          search: Optional[str] = None,
+                          limit: int = 20) -> Dict[str, Any]:
+        """List active-branch cashier shifts with open/closed counts and cash totals."""
+        shift_ops = self._get_model('shift_operations')
+        CashierShift = self._get_model('CashierShift')
+        if not shift_ops or not CashierShift:
+            return {"error": "Cashier shift tracking is unavailable in this environment."}
+
+        scope = trusted_tool_context(self.context)
+        actor_role = (scope.get('role') or self.context.get('role') or 'manager').strip().lower()
+        actor_user_id = scope.get('user_id') or self.context.get('user_id')
+        branch_id = self._branch_id()
+
+        class _ShiftArgs(dict):
+            def get(self, key, default=None, type=None):
+                val = super().get(key, default)
+                if val is None or type is None:
+                    return val
+                try:
+                    return type(val)
+                except (TypeError, ValueError):
+                    return default
+
+        status_clean = (status or '').strip().lower()
+        if status_clean == 'all':
+            status_clean = ''
+        raw_args = _ShiftArgs({
+            'page': 1,
+            'per_page': self._limit(limit, default=20),
+            'status': status_clean,
+            'start': (start_date or '').strip(),
+            'end': (end_date or '').strip(),
+            'q': (search or '').strip(),
+            'scope': 'current',
+        })
+        try:
+            data = shift_ops.list_shifts(
+                self.db, self.models,
+                actor_user_id=actor_user_id,
+                actor_role=actor_role,
+                branch_id=branch_id,
+                args=raw_args,
+            )
+        except Exception as exc:
+            return {"error": str(exc)}
+
+        shifts = []
+        for item in data.get('items', []):
+            shifts.append({
+                "shift_id": item.get("id"),
+                "shift_number": item.get("shift_number"),
+                "username": item.get("username"),
+                "status": item.get("status"),
+                "opened_at_local": item.get("opened_at_local"),
+                "closed_at_local": item.get("closed_at_local"),
+                "opening_cash": money_str(item.get("opening_cash")),
+                "expected_cash": money_str(item.get("expected_cash")) if item.get("expected_cash") is not None else None,
+                "closing_cash": money_str(item.get("closing_cash")) if item.get("closing_cash") is not None else None,
+                "cash_variance": money_str(item.get("cash_variance")) if item.get("cash_variance") is not None else None,
+                "has_gap": bool(item.get("has_gap")),
+                "sales_count": item.get("sales_count"),
+                "returns_count": item.get("returns_count"),
+                "total_sales": money_str(item.get("total_sales")) if item.get("total_sales") is not None else None,
+                "cash_sales_total": money_str(item.get("cash_sales_total")) if item.get("cash_sales_total") is not None else None,
+                "non_cash_sales_total": money_str(item.get("non_cash_sales_total")) if item.get("non_cash_sales_total") is not None else None,
+                "cash_received_total": money_str(item.get("cash_received_total")) if item.get("cash_received_total") is not None else None,
+                "change_given_total": money_str(item.get("change_given_total")) if item.get("change_given_total") is not None else None,
+                "cash_refunds_total": money_str(item.get("cash_refunds_total")) if item.get("cash_refunds_total") is not None else None,
+                "refunds_total": money_str(item.get("refunds_total")) if item.get("refunds_total") is not None else None,
+                "closing_notes": item.get("closing_notes"),
+            })
+        return self._scope({
+            "summary": data.get("summary", {}),
+            "total_shifts": data.get("total", len(shifts)),
+            "shifts": shifts,
+        })
+
+    def get_shift_details(self, shift_id: Optional[int] = None,
+                          shift_number: Optional[str] = None) -> Dict[str, Any]:
+        """Get detailed financials and recent transactions for a specific cashier shift."""
+        shift_ops = self._get_model('shift_operations')
+        CashierShift = self._get_model('CashierShift')
+        if not shift_ops or not CashierShift:
+            return {"error": "Cashier shift tracking is unavailable in this environment."}
+        if shift_id is None and not (shift_number or '').strip():
+            return {"error": "Provide shift_id or shift_number."}
+
+        query = self._branch_filter(CashierShift.query, CashierShift)
+        if shift_id is not None:
+            shift = query.filter(CashierShift.id == int(shift_id)).first()
+        else:
+            shift = query.filter(CashierShift.shift_number.ilike(shift_number.strip())).first()
+        if not shift:
+            return {"error": "Shift not found in the active branch."}
+
+        data = shift_ops.serialize_shift(
+            self.db, self.models, shift,
+            include_transactions=True,
+            blind=False,
+        )
+        return self._scope({
+            "shift_id": data.get("id"),
+            "shift_number": data.get("shift_number"),
+            "username": data.get("username"),
+            "branch_name": data.get("branch_name"),
+            "status": data.get("status"),
+            "opened_at_local": data.get("opened_at_local"),
+            "closed_at_local": data.get("closed_at_local"),
+            "closed_by_username": data.get("closed_by_username"),
+            "opening_cash": money_str(data.get("opening_cash")),
+            "expected_cash": money_str(data.get("expected_cash")) if data.get("expected_cash") is not None else None,
+            "closing_cash": money_str(data.get("closing_cash")) if data.get("closing_cash") is not None else None,
+            "cash_variance": money_str(data.get("cash_variance")) if data.get("cash_variance") is not None else None,
+            "has_gap": bool(data.get("has_gap")),
+            "sales_count": data.get("sales_count"),
+            "returns_count": data.get("returns_count"),
+            "total_sales": money_str(data.get("total_sales")) if data.get("total_sales") is not None else None,
+            "cash_sales_total": money_str(data.get("cash_sales_total")) if data.get("cash_sales_total") is not None else None,
+            "non_cash_sales_total": money_str(data.get("non_cash_sales_total")) if data.get("non_cash_sales_total") is not None else None,
+            "cash_received_total": money_str(data.get("cash_received_total")) if data.get("cash_received_total") is not None else None,
+            "change_given_total": money_str(data.get("change_given_total")) if data.get("change_given_total") is not None else None,
+            "cash_refunds_total": money_str(data.get("cash_refunds_total")) if data.get("cash_refunds_total") is not None else None,
+            "non_cash_refunds_total": money_str(data.get("non_cash_refunds_total")) if data.get("non_cash_refunds_total") is not None else None,
+            "refunds_total": money_str(data.get("refunds_total")) if data.get("refunds_total") is not None else None,
+            "payment_breakdown": {k: money_str(v) for k, v in (data.get("payment_breakdown") or {}).items()},
+            "opening_notes": data.get("opening_notes"),
+            "closing_notes": data.get("closing_notes"),
+            "recent_sales_count": len(data.get("sales") or []),
+            "recent_returns_count": len(data.get("returns") or []),
+        })
+
+    def get_ledger_status(self) -> Dict[str, Any]:
+        """Check accrual accounting activation status, dates, currency, and ledger counts."""
+        acct = self._get_model('accounting')
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable in this environment."}
+        config = acct.config()
+        if config is None:
+            return self._scope({
+                "activated": False,
+                "message": "Accrual accounting is not activated yet. Activate it in the Accounting tab with opening balances first.",
+            })
+        journal_count = acct.Journal.query.count()
+        open_payables_count = acct.Payable.query.filter(acct.Payable.balance_minor > 0).count()
+        fixed_assets_count = acct.Asset.query.filter(acct.Asset.status != 'disposed').count()
+        return self._scope({
+            "activated": True,
+            "start_date": config.start_date.isoformat() if config.start_date else None,
+            "currency": config.currency,
+            "locked_through": config.locked_through.isoformat() if config.locked_through else None,
+            "journal_count": journal_count,
+            "open_payables_count": open_payables_count,
+            "fixed_assets_count": fixed_assets_count,
+        })
+
+    def get_financial_statement(self, statement_type: str,
+                                start_date: Optional[str] = None,
+                                end_date: Optional[str] = None,
+                                branch_only: bool = True) -> Dict[str, Any]:
+        """Generate Profit & Loss, Balance Sheet, or Trial Balance from accrual accounting."""
+        acct = self._get_model('accounting')
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable in this environment."}
+        kind = (statement_type or '').strip().lower()
+        if kind not in ('profit-loss', 'balance-sheet', 'trial-balance'):
+            return {"error": "statement_type must be 'profit-loss', 'balance-sheet', or 'trial-balance'."}
+        if acct.config() is None:
+            return {"error": "Accrual accounting is not activated yet. Activate it in the Accounting tab first."}
+        try:
+            location_id = None
+            if branch_only and self._branch_id() is not None:
+                loc = acct.location(self._branch_id())
+                if loc is not None:
+                    location_id = loc.id
+            stmt = acct.statement(kind, location_id=location_id, start=start_date, end=end_date)
+        except Exception as exc:
+            return {"error": str(exc)}
+        return self._scope({
+            "statement_type": stmt.get("kind"),
+            "title": stmt.get("title"),
+            "scope": "active_branch" if location_id is not None else "company_wide",
+            "currency": stmt.get("currency"),
+            "start_date": stmt.get("start"),
+            "end_date": stmt.get("end"),
+            "totals": stmt.get("totals", {}),
+            "rows": stmt.get("rows", []),
+        })
+
+    def get_fifo_inventory_valuation(self, search: Optional[str] = None,
+                                     branch_only: bool = True,
+                                     limit: int = 25) -> Dict[str, Any]:
+        """Read FIFO inventory valuation totals and product layers from accrual accounting."""
+        acct = self._get_model('accounting')
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable in this environment."}
+        if acct.config() is None:
+            return {"error": "Accrual accounting is not activated yet. Activate it in the Accounting tab first."}
+        try:
+            location_id = None
+            if branch_only and self._branch_id() is not None:
+                loc = acct.location(self._branch_id())
+                if loc is not None:
+                    location_id = loc.id
+            report = acct.inventory_report(
+                location_id=location_id,
+                per_page=self._limit(limit, default=25),
+                search=(search or '').strip(),
+            )
+        except Exception as exc:
+            return {"error": str(exc)}
+        return self._scope({
+            "scope": "active_branch" if location_id is not None else "company_wide",
+            "total_quantity": report.get("total_quantity", 0),
+            "total_value": report.get("total_value", "0.00"),
+            "returned_items": len(report.get("items", [])),
+            "has_more": bool(report.get("has_more")),
+            "items": report.get("items", []),
+        })
+
+    def get_inventory_reminders(self, limit: int = 50) -> Dict[str, Any]:
+        """Get active-branch per-item MOQ low-stock reminders and daily email status."""
+        reminders = self._get_model('inventory_reminders')
+        if not reminders:
+            return {"error": "Inventory MOQ reminder service is unavailable in this environment."}
+        data = reminders.payload(self._branch_id())
+        items = data.get('items', [])[:self._limit(limit, default=50)]
+        return self._scope({
+            "summary": data.get("summary", {}),
+            "email": data.get("email", {}),
+            "returned_items": len(items),
+            "items": items,
+        })
+
+    def compare_branch_catalogs(self, comparison_branch_ids: Optional[List[int]] = None,
+                                filter_mode: str = "all",
+                                limit: int = 30) -> Dict[str, Any]:
+        """Compare active branch catalog against other active branches (Difference Monitor)."""
+        import catalog_differences
+        Branch = self._get_model('Branch')
+        Product = self._get_model('Product')
+        if not Branch or not Product:
+            return {"error": "Branch or Product models are unavailable."}
+        target_id = self._branch_id()
+        if target_id is None:
+            return {"error": "No active branch selected for catalog comparison."}
+        target_branch = self.db.session.get(Branch, target_id)
+        if not target_branch:
+            return {"error": "Active branch not found."}
+
+        if comparison_branch_ids:
+            comp_ids = [int(bid) for bid in comparison_branch_ids if int(bid) != target_id]
+            comp_branches = Branch.query.filter(
+                Branch.id.in_(comp_ids), Branch.is_active.is_(True)
+            ).order_by(Branch.id.asc()).all() if comp_ids else []
+        else:
+            comp_branches = Branch.query.filter(
+                Branch.id != target_id, Branch.is_active.is_(True)
+            ).order_by(Branch.id.asc()).all()
+
+        if not comp_branches:
+            return self._scope({
+                "target_branch_id": target_id,
+                "target_branch_name": target_branch.name,
+                "compared_branches": [],
+                "message": "No other active branches found to compare against.",
+                "counts": {},
+                "summary": {"missing_from_target": 0, "missing_from_comparisons": 0, "needs_review": 0},
+                "differences": [],
+            })
+
+        branch_ids = [target_id] + [b.id for b in comp_branches]
+        branch_names = {target_id: target_branch.name, **{b.id: b.name for b in comp_branches}}
+        rows = Product.query.filter(Product.branch_id.in_(branch_ids)).all()
+        comparison = catalog_differences.compare_catalogs(rows, branch_ids)
+
+        mode = (filter_mode or 'all').strip().lower()
+        if mode not in catalog_differences.DIFFERENCE_FILTERS:
+            mode = 'all'
+        filtered = catalog_differences.filter_differences(comparison['differences'], target_id, mode=mode)
+        capped = filtered[:self._limit(limit, default=30)]
+        formatted_diffs = []
+        for item in capped:
+            formatted_diffs.append({
+                "name": item.get("name"),
+                "barcode": item.get("barcode"),
+                "sku": item.get("sku"),
+                "product_number": item.get("product_number"),
+                "result": catalog_differences.difference_result_label(item, target_id),
+                "present_branches": [branch_names.get(bid, str(bid)) for bid in item.get("present", [])],
+                "missing_branches": [branch_names.get(bid, str(bid)) for bid in item.get("missing", [])],
+                "conflict": bool(item.get("conflict")),
+                "duplicates": [branch_names.get(bid, str(bid)) for bid in item.get("duplicates", [])],
+                "unverified": bool(item.get("unverified")),
+            })
+        return self._scope({
+            "target_branch_id": target_id,
+            "target_branch_name": target_branch.name,
+            "compared_branches": [{"branch_id": b.id, "name": b.name, "code": b.code} for b in comp_branches],
+            "counts": {branch_names.get(bid, str(bid)): count for bid, count in comparison.get("counts", {}).items()},
+            "summary": comparison.get("summary", {}),
+            "filter_mode": mode,
+            "total_matching_differences": len(filtered),
+            "differences": formatted_diffs,
+        })
+
+    def get_catalog_version_history(self, scope: Optional[str] = None,
+                                    limit: int = 20) -> Dict[str, Any]:
+        """List recent bulk catalog import and rollback version-control commits."""
+        CatalogCommit = self._get_model('CatalogCommit')
+        if not CatalogCommit:
+            return {"error": "Catalog version history is unavailable in this environment."}
+        branch_id = self._branch_id()
+        query = CatalogCommit.query
+        scope_clean = (scope or '').strip().lower()
+        if scope_clean in ('current', 'all'):
+            query = query.filter(CatalogCommit.scope == scope_clean)
+            if scope_clean == 'current' and branch_id is not None:
+                query = query.filter(CatalogCommit.branch_id == branch_id)
+        elif branch_id is not None:
+            query = query.filter(
+                or_(CatalogCommit.branch_id == branch_id, CatalogCommit.scope == 'all')
+            )
+        rows = query.order_by(CatalogCommit.id.desc()).limit(self._limit(limit, default=20)).all()
+        commits = []
+        for row in rows:
+            try:
+                summary = json.loads(row.summary_json) if row.summary_json else {}
+            except (TypeError, ValueError):
+                summary = {}
+            commits.append({
+                "commit_id": row.id,
+                "commit_hash": row.commit_hash,
+                "kind": row.kind,
+                "scope": row.scope,
+                "branch_id": row.branch_id,
+                "message": row.message,
+                "author_username": row.author_username,
+                "source_filename": row.source_filename,
+                "summary": summary,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            })
+        return self._scope({
+            "total_commits": len(commits),
+            "commits": commits,
+        })
+
+    def get_goods_receipts(self, po_id: Optional[int] = None,
+                           po_number: Optional[str] = None,
+                           limit: int = 20) -> Dict[str, Any]:
+        """List immutable Goods Receipt Notes (GRNs) recorded for purchase orders."""
+        GoodsReceipt = self._get_model('GoodsReceipt')
+        PurchaseOrder = self._get_model('PurchaseOrder')
+        if not GoodsReceipt:
+            return {"error": "GoodsReceipt model is unavailable."}
+        query = GoodsReceipt.query
+        if po_id is not None:
+            query = query.filter(GoodsReceipt.purchase_order_id == int(po_id))
+        elif (po_number or '').strip() and PurchaseOrder:
+            po = PurchaseOrder.query.filter(PurchaseOrder.po_number.ilike(po_number.strip())).first()
+            if not po:
+                return {"total_receipts": 0, "receipts": [], "message": f"No purchase order found matching '{po_number}'."}
+            query = query.filter(GoodsReceipt.purchase_order_id == po.id)
+        rows = query.order_by(GoodsReceipt.created_at.desc(), GoodsReceipt.id.desc()).limit(
+            self._limit(limit, default=20)
+        ).all()
+        receipts = []
+        for row in rows:
+            snap = row.snapshot if isinstance(row.snapshot, dict) else {}
+            items = snap.get('items') if isinstance(snap.get('items'), list) else []
+            receipts.append({
+                "grn_id": row.id,
+                "number": row.number,
+                "purchase_order_id": row.purchase_order_id,
+                "po_number": snap.get("po_number"),
+                "supplier_name": snap.get("supplier_name"),
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "item_count": len(items),
+                "items": items[:20],
+            })
+        return {
+            "total_receipts": len(receipts),
+            "receipts": receipts,
+        }
+
+    def get_purchase_invoices(self, po_id: Optional[int] = None,
+                              supplier_id: Optional[int] = None,
+                              search: Optional[str] = None,
+                              limit: int = 20) -> Dict[str, Any]:
+        """List recorded supplier purchase invoices matched to received purchase orders."""
+        PurchaseInvoice = self._get_model('PurchaseInvoice')
+        if not PurchaseInvoice:
+            return {"error": "PurchaseInvoice model is unavailable."}
+        query = PurchaseInvoice.query
+        if po_id is not None:
+            query = query.filter(PurchaseInvoice.purchase_order_id == int(po_id))
+        if supplier_id is not None:
+            query = query.filter(PurchaseInvoice.supplier_id == int(supplier_id))
+        if (search or '').strip():
+            query = query.filter(PurchaseInvoice.supplier_reference.ilike(f"%{search.strip()}%"))
+        rows = query.order_by(PurchaseInvoice.invoice_date.desc(), PurchaseInvoice.created_at.desc()).limit(
+            self._limit(limit, default=20)
+        ).all()
+        invoices = []
+        for row in rows:
+            snap = row.snapshot if isinstance(row.snapshot, dict) else {}
+            invoices.append({
+                "purchase_order_id": row.purchase_order_id,
+                "po_number": snap.get("po_number"),
+                "supplier_id": row.supplier_id,
+                "supplier_name": snap.get("supplier_name"),
+                "supplier_reference": row.supplier_reference,
+                "invoice_date": row.invoice_date.isoformat() if row.invoice_date else None,
+                "total_amount": money_str(Decimal(row.total_minor) / Decimal(100)),
+                "currency": row.currency,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            })
+        return {
+            "total_invoices": len(invoices),
+            "invoices": invoices,
+        }
+
+    def get_receipt_profile(self, branch_id: Optional[int] = None) -> Dict[str, Any]:
+        """Read a branch's receipt customization profile and paper size."""
+        Branch = self._get_model('Branch')
+        profile_fn = self._get_model('get_branch_receipt_profile')
+        if not Branch or not callable(profile_fn):
+            return {"error": "Receipt profile lookup is unavailable in this environment."}
+        target_id = int(branch_id) if branch_id is not None else self._branch_id()
+        if target_id is None:
+            return {"error": "No branch specified or active."}
+        branch = self.db.session.get(Branch, target_id)
+        if not branch:
+            return {"error": f"Branch {target_id} not found."}
+        profile = profile_fn(branch)
+        return {
+            "branch_id": profile.get("branch_id"),
+            "branch_name": profile.get("branch_name"),
+            "branch_code": profile.get("branch_code"),
+            "paper_size": profile.get("paper_size"),
+            "has_custom_override": bool(profile.get("has_custom_override")),
+            "updated_at": profile.get("updated_at"),
+            "receipt_customization": profile.get("receipt_customization", {}),
+        }
 
 
 

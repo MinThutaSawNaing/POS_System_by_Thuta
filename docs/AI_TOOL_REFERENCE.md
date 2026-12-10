@@ -177,6 +177,48 @@ Stop a scheduled report email so it never sends again.
 }
 ```
 
+## `compare_branch_catalogs`
+
+Compare the active branch's product catalog against other active branches (Difference Monitor) to find missing products, duplicates, or barcode conflicts.
+
+- Category: `inventory`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "comparison_branch_ids": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Optional branch IDs to compare against; defaults to all other active branches"
+    },
+    "filter_mode": {
+      "type": "string",
+      "enum": [
+        "all",
+        "missing_from_target",
+        "missing_from_branch",
+        "needs_review"
+      ],
+      "description": "Filter difference rows (default: all)"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum difference rows to return (default: 30)"
+    }
+  },
+  "required": []
+}
+```
+
 ## `create_branch`
 
 Create a new branch with a unique code.
@@ -837,6 +879,38 @@ List all branches with active/default status.
 }
 ```
 
+## `get_catalog_version_history`
+
+List recent bulk catalog import and rollback version-control commits (mini version control) for the active branch or all branches.
+
+- Category: `inventory`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "current",
+        "all"
+      ],
+      "description": "Optional commit scope filter: current (active branch) or all (all-branch bulk sync)"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum commits to return (default: 20)"
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_category_summary`
 
 List categories and their active-branch product and supplier counts.
@@ -1001,6 +1075,136 @@ Check whether report email delivery is configured (Resend SMTP), which reports c
 }
 ```
 
+## `get_fifo_inventory_valuation`
+
+Read live FIFO accounting inventory valuation (total quantity, total cost value, and per-product remaining FIFO layer values) when accrual accounting is active.
+
+- Category: `accounting`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "search": {
+      "type": "string",
+      "description": "Optional product name, barcode, SKU, product_number, or #product_id filter"
+    },
+    "branch_only": {
+      "type": "boolean",
+      "description": "If true (default), filter to the active branch; if false, include all locations"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum product rows to return (default: 25)"
+    }
+  },
+  "required": []
+}
+```
+
+## `get_financial_statement`
+
+Read a live accrual accounting statement: profit-loss (Income Statement/P&L), balance-sheet, or trial-balance. Scoped to the active branch by default or company-wide when branch_only=false.
+
+- Category: `accounting`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "statement_type": {
+      "type": "string",
+      "enum": [
+        "profit-loss",
+        "balance-sheet",
+        "trial-balance"
+      ],
+      "description": "Statement to generate: profit-loss, balance-sheet, or trial-balance"
+    },
+    "start_date": {
+      "type": "string",
+      "description": "Optional start date in YYYY-MM-DD format (used for profit-loss)"
+    },
+    "end_date": {
+      "type": "string",
+      "description": "Optional as-of/end date in YYYY-MM-DD format (default: today)"
+    },
+    "branch_only": {
+      "type": "boolean",
+      "description": "If true (default), filter to the active branch; if false, show company-wide totals"
+    }
+  },
+  "required": [
+    "statement_type"
+  ]
+}
+```
+
+## `get_goods_receipts`
+
+List immutable Goods Receipt Notes (GRNs) recorded when receiving purchase orders into warehouse stock.
+
+- Category: `purchasing`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "po_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional purchase order ID filter"
+    },
+    "po_number": {
+      "type": "string",
+      "description": "Optional purchase order number filter"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum GRNs to return (default: 20)"
+    }
+  },
+  "required": []
+}
+```
+
+## `get_inventory_reminders`
+
+Get active-branch per-item MOQ low-stock reminders, out-of-stock summary, and daily reminder email status.
+
+- Category: `inventory`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum reminder items to return (default: 50)"
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_inventory_status`
 
 Get the current inventory status for all products or a specific product. Returns stock levels, reorder points, and stock status.
@@ -1027,6 +1231,23 @@ Get the current inventory status for all products or a specific product. Returns
       "description": "If true, only returns products with stock at or below reorder point."
     }
   }
+}
+```
+
+## `get_ledger_status`
+
+Check whether accrual accounting is activated, its start date, locked-through date, currency, and counts of journals, payables, and fixed assets.
+
+- Category: `accounting`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": []
 }
 ```
 
@@ -1104,6 +1325,44 @@ List active-branch promotions, optionally filtered to active, upcoming, or expir
 }
 ```
 
+## `get_purchase_invoices`
+
+List recorded supplier purchase invoices matched to fully received purchase orders.
+
+- Category: `purchasing`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "po_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional purchase order ID filter"
+    },
+    "supplier_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional supplier ID filter"
+    },
+    "search": {
+      "type": "string",
+      "description": "Optional filter on supplier invoice reference"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum purchase invoices to return (default: 20)"
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_purchase_order_products`
 
 Find shared purchase-order product choices across branches by exact case-insensitive SKU or product number first, then name. Same SKU or product number in multiple branches returns all choices with branch IDs; resolve ambiguity and use explicit product IDs for PO items. Normal product tools remain branch-local.
@@ -1155,6 +1414,29 @@ Get a list of purchase orders with optional filtering by status, supplier, or da
       "description": "Maximum number of orders to return. Default is 50."
     }
   }
+}
+```
+
+## `get_receipt_profile`
+
+Read the active branch's (or a specified branch's) receipt customization profile: paper size, brand name, contact details, footer, tagline, tax ID, logo status, and override status.
+
+- Category: `system`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional branch ID (defaults to active branch)"
+    }
+  },
+  "required": []
 }
 ```
 
@@ -1255,6 +1537,78 @@ Rank identifiable active-branch best-selling products by gross units sold. Missi
       "description": "Set true for all recorded sales in the active branch; overrides days."
     }
   }
+}
+```
+
+## `get_shift_details`
+
+Get detailed financials, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.
+
+- Category: `shifts`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "shift_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Numeric shift ID"
+    },
+    "shift_number": {
+      "type": "string",
+      "description": "Shift number (e.g. SHF-20261209-001)"
+    }
+  },
+  "required": []
+}
+```
+
+## `get_shift_summary`
+
+List cashier shifts in the active branch with open/closed counts, expected vs counted cash, cash variance/gap, sales, and refunds.
+
+- Category: `shifts`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "all",
+        "open",
+        "closed"
+      ],
+      "description": "Filter by shift status (default: all)"
+    },
+    "start_date": {
+      "type": "string",
+      "description": "Optional start date filter in YYYY-MM-DD format"
+    },
+    "end_date": {
+      "type": "string",
+      "description": "Optional end date filter in YYYY-MM-DD format"
+    },
+    "search": {
+      "type": "string",
+      "description": "Optional filter by shift number, cashier username, or shift notes"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum shifts to return (default: 20)"
+    }
+  },
+  "required": []
 }
 ```
 
