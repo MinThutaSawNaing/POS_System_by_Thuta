@@ -3936,7 +3936,35 @@
           </div>
         </div>
 
-        <p class="text-muted small mb-3">Purchase Order → Goods Received (GRN) → Purchase Invoice</p>
+        <div class="row g-2 mb-3" aria-label="Purchase order workflow">
+          <div class="col-12 col-md-4">
+            <div class="border rounded-3 bg-body-tertiary px-3 py-2 h-100 d-flex align-items-start gap-2">
+              <span class="badge rounded-pill text-bg-primary mt-1">1</span>
+              <div class="small">
+                <div class="fw-semibold"><i class="bi bi-file-earmark-text me-1"></i>Purchase Order (PO)</div>
+                <div class="text-muted">Create &amp; print PO document, then wait for delivery.</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-md-4">
+            <div class="border rounded-3 bg-body-tertiary px-3 py-2 h-100 d-flex align-items-start gap-2">
+              <span class="badge rounded-pill text-bg-success mt-1">2</span>
+              <div class="small">
+                <div class="fw-semibold"><i class="bi bi-box-arrow-in-down me-1"></i>Goods Received (GRN)</div>
+                <div class="text-muted">Count physical goods, record GRN &amp; print receipt.</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-12 col-md-4">
+            <div class="border rounded-3 bg-body-tertiary px-3 py-2 h-100 d-flex align-items-start gap-2">
+              <span class="badge rounded-pill text-bg-dark mt-1">3</span>
+              <div class="small">
+                <div class="fw-semibold"><i class="bi bi-receipt me-1"></i>Purchase Invoice</div>
+                <div class="text-muted">Create final invoice after receipt &amp; print Invoice.</div>
+              </div>
+            </div>
+          </div>
+        </div>
         <!-- Summary Cards -->
         <div class="row mb-3 summary-cards-row">
           <div class="col-4 col-md-2 mb-2">
@@ -8270,6 +8298,9 @@
             >
               Cancel
             </button>
+            <button type="button" class="btn btn-outline-primary" id="po-create-print-btn" onclick="savePurchaseOrder(true)">
+              <i class="bi bi-printer me-1"></i>Create &amp; Print PO
+            </button>
             <button type="button" class="btn btn-primary" onclick="savePurchaseOrder()">
               <i class="bi bi-check-lg me-1"></i>Create PO
             </button>
@@ -8347,10 +8378,13 @@
             <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
           </div>
           <div class="modal-footer">
-            <small class="text-body-secondary me-auto" id="po-print-note" hidden>Printing is available after the purchase invoice is recorded.</small>
+            <small class="text-body-secondary me-auto" id="po-print-note" hidden></small>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
             <button type="button" class="btn btn-outline-primary" id="po-print-btn" hidden>
               <i class="bi bi-printer"></i> Print PO
+            </button>
+            <button type="button" class="btn btn-primary" id="po-print-invoice-btn" hidden>
+              <i class="bi bi-receipt"></i> Print Invoice
             </button>
           </div>
         </div>
@@ -27403,6 +27437,9 @@
                     <button class="btn btn-outline-info" onclick="viewPurchaseOrderDetails(${po.id})" title="View Details">
                       <i class="bi bi-eye"></i>
                     </button>
+                    <button class="btn btn-outline-primary" onclick="printPurchaseOrderDirect(${po.id})" title="Print Purchase Order (PO)" aria-label="Print purchase order">
+                      <i class="bi bi-printer"></i>
+                    </button>
                     ${hasManagerOrBossAccess() ? `<button class="btn btn-outline-warning" data-record-action="edit" title="Edit purchase order" aria-label="Edit purchase order"><i class="bi bi-pencil"></i></button>${!po.has_goods_receipt && !po.invoice ? `<button class="btn btn-outline-danger" data-record-action="delete" title="Delete purchase order history" aria-label="Delete purchase order history"><i class="bi bi-trash"></i></button>` : ''}` : ''}
                     ${po.status === 'draft' ? `
                       <button class="btn btn-outline-warning" onclick="submitPurchaseOrderForApproval(${po.id})" title="Submit for Approval">
@@ -27419,17 +27456,17 @@
                         <i class="bi bi-box-arrow-in-down"></i>
                       </button>
                     ` : ''}
-                    ${po.has_goods_receipt ? `<button class="btn btn-outline-success" data-record-action="grn" title="View goods receipt notes" aria-label="View goods receipt notes"><i class="bi bi-box-seam"></i></button>` : ''}
-                    ${po.status === 'received' ? `<button class="btn btn-outline-primary" data-record-action="invoice" title="${po.invoice ? 'View Purchase Invoice' : 'Create Purchase Invoice'}" aria-label="${po.invoice ? 'View Purchase Invoice' : 'Create Purchase Invoice'}"><i class="bi bi-receipt"></i></button>` : ''}
+                    ${po.has_goods_receipt ? `<button class="btn btn-outline-success" data-record-action="grn" title="View / Print Goods Receipt Notes (GRN)" aria-label="View goods receipt notes"><i class="bi bi-box-seam"></i></button>` : ''}
+                    ${po.status === 'received' ? `<button class="btn ${po.invoice ? 'btn-outline-dark' : 'btn-primary'}" data-record-action="invoice" title="${po.invoice ? 'View Purchase Invoice' : 'Create Purchase Invoice'}" aria-label="${po.invoice ? 'View Purchase Invoice' : 'Create Purchase Invoice'}"><i class="bi bi-receipt"></i></button>` : ''}
+                    ${po.invoice ? `<button class="btn btn-primary" onclick="printPurchaseInvoiceDirect(${po.id})" title="Print Purchase Invoice" aria-label="Print purchase invoice">
+                      <i class="bi bi-file-earmark-pdf"></i>
+                    </button>` : ''}
                     ${po.invoice && hasManagerOrBossAccess() ? `<button class="btn btn-outline-danger" data-record-action="delete-invoice" title="Delete purchase invoice" aria-label="Delete purchase invoice"><i class="bi bi-receipt-cutoff"></i></button>` : ''}
                     ${['draft', 'pending', 'approved'].includes(po.status) ? `
                       <button class="btn btn-outline-danger" data-record-action="cancel" title="Cancel">
                         <i class="bi bi-x-lg"></i>
                       </button>
                     ` : ''}
-                    ${po.invoice ? `<button class="btn btn-outline-primary" onclick="printPurchaseOrderDirect(${po.id})" title="Print purchase order" aria-label="Print purchase order">
-                      <i class="bi bi-printer"></i>
-                    </button>` : ''}
                   </div>
                 </td>
               `;
@@ -27517,9 +27554,17 @@
             <dt>Invoice date</dt><dd>${escapeHtml(invoice.invoice_date)}</dd>
             <dt>Matched total</dt><dd>${escapeHtml(invoice.total_amount)} ${escapeHtml(invoice.currency)}</dd></dl>
             ${lineTable(invoice.items, 'quantity')}
-            <button type="button" class="btn btn-outline-primary" data-print-po>
-              <i class="bi bi-printer"></i> Print PO
-            </button>`;
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-primary" data-print-invoice>
+                <i class="bi bi-printer"></i> Print Invoice
+              </button>
+              <button type="button" class="btn btn-outline-primary" data-print-po>
+                <i class="bi bi-file-earmark-text"></i> Print PO
+              </button>
+            </div>`;
+          content.querySelector('[data-print-invoice]').onclick = () => {
+            if (current()) return printPurchaseInvoiceDirect(po.id);
+          };
           content.querySelector('[data-print-po]').onclick = () => {
             if (current()) return printPurchaseOrderDirect(po.id);
           };
@@ -27562,14 +27607,17 @@
             return;
           }
           title.textContent = 'Create Purchase Invoice';
+          const invoiceNow = new Date();
+          const defaultInvoiceDate = `${invoiceNow.getFullYear()}-${String(invoiceNow.getMonth() + 1).padStart(2, '0')}-${String(invoiceNow.getDate()).padStart(2, '0')}`;
+          const defaultInvoiceTotal = Number.isFinite(Number(po.total_amount)) ? Number(po.total_amount).toFixed(2) : '';
           content.innerHTML = `<form>
             <p>PO <strong>${escapeHtml(po.po_number)}</strong> · ${escapeHtml(po.supplier_name)}<br>
               Expected total: <strong>${escapeHtml(formatCurrency(po.total_amount))}</strong></p>
-            <p class="small text-muted">Recording the supplier invoice unlocks PO printing. This does not post stock or record a payment.
+            <p class="small text-muted">Create the final supplier invoice for this received purchase order to generate a printable Purchase Invoice. This does not post stock or record a payment.
               ${po.has_goods_receipt ? '' : 'This order was received before GRN tracking; no historical GRN will be created.'}</p>
             <label class="form-label d-block">Supplier invoice reference<input class="form-control" name="supplier_reference" maxlength="120" required></label>
-            <label class="form-label d-block">Supplier invoice date<input class="form-control" type="date" name="invoice_date" required></label>
-            <label class="form-label d-block">Supplier invoice total<input class="form-control" type="text" inputmode="decimal" name="total_amount" maxlength="15" placeholder="0.00" required></label>
+            <label class="form-label d-block">Supplier invoice date<input class="form-control" type="date" name="invoice_date" value="${escapeHtml(defaultInvoiceDate)}" required></label>
+            <label class="form-label d-block">Supplier invoice total<input class="form-control" type="text" inputmode="decimal" name="total_amount" maxlength="15" value="${escapeHtml(defaultInvoiceTotal)}" placeholder="0.00" required></label>
             <p class="text-danger small" role="alert"></p>
             <button class="btn btn-primary" type="submit">Create Purchase Invoice</button></form>`;
           const form = content.querySelector('form');
@@ -27608,12 +27656,17 @@
         const modal = bootstrap.Modal.getOrCreateInstance(panel);
         const content = document.getElementById("po-details-content");
         const print = document.getElementById("po-print-btn");
+        const printInvoice = document.getElementById("po-print-invoice-btn");
         const printNote = document.getElementById("po-print-note");
         const requestId = ++purchaseOrderDetailsRequest;
         const identity = inventoryIdentity();
         const current = () => requestId === purchaseOrderDetailsRequest && inventoryIdentity() === identity;
         print.hidden = true;
         print.onclick = null;
+        if (printInvoice) {
+          printInvoice.hidden = true;
+          printInvoice.onclick = null;
+        }
         printNote.hidden = true;
         content.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary"></div></div>';
         modal.show();
@@ -27690,6 +27743,12 @@
                   <strong>Cancelled:</strong> ${escapeHtml(po.cancelled_reason)}
                 </div>
               ` : ''}
+              ${po.invoice ? `
+                <div class="alert alert-light border mb-3">
+                  <div class="fw-semibold mb-1"><i class="bi bi-receipt me-1"></i>Purchase Invoice</div>
+                  <div class="small">Reference: <strong>${escapeHtml(po.invoice.supplier_reference)}</strong> · Date: ${escapeHtml(po.invoice.invoice_date)} · Total: <strong>${escapeHtml(po.invoice.total_amount)} ${escapeHtml(po.invoice.currency)}</strong></div>
+                </div>
+              ` : ''}
               ${po.notes ? `
                 <div class="mb-3">
                   <h6 class="text-muted">Notes</h6>
@@ -27723,11 +27782,17 @@
               </table>
               </div>
             `;
-            printNote.hidden = Boolean(po.invoice);
-            print.hidden = !po.invoice;
-            if (po.invoice) print.onclick = () => {
+            printNote.hidden = true;
+            print.hidden = false;
+            print.onclick = () => {
               if (current()) return printPurchaseOrderDirect(poId);
             };
+            if (printInvoice) {
+              printInvoice.hidden = !po.invoice;
+              if (po.invoice) printInvoice.onclick = () => {
+                if (current()) return printPurchaseInvoiceDirect(poId);
+              };
+            }
           })
           .catch((error) => {
             if (!current()) return;
@@ -27876,6 +27941,10 @@
         return loadUrlInPrintFrame(`/api/purchase_orders/${poId}/print`);
       }
 
+      function printPurchaseInvoiceDirect(poId) {
+        return loadUrlInPrintFrame(`/api/purchase_orders/${poId}/invoice/print`);
+      }
+
       // The Create PO modal is static markup, so its submit button has to be
       // reset explicitly. Leaving it in the "Creating..." state used to stick
       // across tab switches and only a full page reload cleared it.
@@ -27964,6 +28033,8 @@
       function setPurchaseOrderSaving(saving) {
         purchaseOrderSaving = Boolean(saving);
         const saveBtn = document.querySelector("#addPurchaseOrderModal .btn-primary");
+        const printBtn = document.getElementById("po-create-print-btn");
+        if (printBtn) printBtn.disabled = purchaseOrderSaving;
         if (!saveBtn) return;
         if (!purchaseOrderSaveButtonHtml) purchaseOrderSaveButtonHtml = saveBtn.innerHTML;
         saveBtn.disabled = purchaseOrderSaving;
@@ -28045,7 +28116,7 @@
         button.closest(".po-item-row").remove();
       }
 
-      function savePurchaseOrder() {
+      function savePurchaseOrder(printAfter = false) {
         if (purchaseOrderSaving) return;
         const supplierId = parseInt(document.getElementById("po-supplier-id").value || "0", 10);
         const notes = document.getElementById("po-notes").value.trim();
@@ -28101,6 +28172,9 @@
               window.bootstrap.Modal.getOrCreateInstance(modalElement).hide();
             }
             loadPurchaseOrders();
+            if (printAfter && data.purchase_order_id && typeof printPurchaseOrderDirect === "function") {
+              printPurchaseOrderDirect(data.purchase_order_id);
+            }
           })
           .catch((err) => {
             console.error("Error creating PO:", err);

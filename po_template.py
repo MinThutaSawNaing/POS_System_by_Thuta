@@ -343,7 +343,7 @@ def draw_po_template_footer(
         canvas.restoreState()
 
 
-def purchase_order_body(width, *, details, buyer, supplier, invoice, lines, currency, total, notes):
+def purchase_order_body(width, *, details, buyer, supplier, invoice=None, summary=None, lines, currency, total, notes):
     """Build the fixed PO body; labels are trusted and all stored values are plain text."""
     ink = colors.HexColor('#111827')
     muted = colors.HexColor('#475569')
@@ -411,11 +411,91 @@ def purchase_order_body(width, *, details, buyer, supplier, invoice, lines, curr
         ('LINEABOVE', (0, -1), (-1, -1), 1, band),
         ('NOSPLIT', (0, -2), (-1, -1)),
     ])
-    elements = [panels(block('ORDER DETAILS', details), block('INVOICE REFERENCE', invoice)), Spacer(1, 8),
+    right_top = (block('INVOICE REFERENCE', invoice) if invoice
+                 else block('ORDER SUMMARY', summary or [('Currency', currency), ('Order total', f'{total} {currency}')]))
+    elements = [panels(block('ORDER DETAILS', details), right_top), Spacer(1, 8),
                 panels(block('BUYER / ORDERING BRANCH', buyer), block('SUPPLIER', supplier)), Spacer(1, 12),
                 text(f'ORDER LINE ITEMS  |  {currency}', heading), table]
     if notes and notes.strip():
         elements.extend((Spacer(1, 12), text('ORDER NOTES', heading), text(notes)))
+    return elements
+
+
+def purchase_invoice_body(width, *, invoice_details, receipt_details, buyer, supplier, lines, currency, total, notes=None):
+    """Build the printable Purchase Invoice body from frozen invoice evidence."""
+    ink = colors.HexColor('#111827')
+    muted = colors.HexColor('#475569')
+    rule = colors.HexColor('#cbd5e1')
+    shade = colors.HexColor('#f1f5f9')
+    band = colors.HexColor('#1e293b')
+    body = ParagraphStyle('INV body', fontName='Helvetica', fontSize=9, leading=12, textColor=ink)
+    field = ParagraphStyle('INV field', parent=body, spaceBefore=3)
+    heading = ParagraphStyle('INV heading', parent=body, fontName='Helvetica-Bold', keepWithNext=True,
+                             spaceAfter=5)
+    numeric = ParagraphStyle('INV number', parent=body, alignment=TA_RIGHT)
+    column = ParagraphStyle('INV column', parent=body, fontName='Helvetica-Bold', fontSize=8,
+                            textColor=colors.white)
+    column_right = ParagraphStyle('INV right column', parent=column, alignment=TA_RIGHT)
+    total_style = ParagraphStyle('INV total', parent=numeric, fontName='Helvetica-Bold', fontSize=10)
+
+    def plain_text(value):
+        plain = str(value).replace('\r\n', '\n').replace('\r', '\n')
+        return escape(plain).replace('\n', '<br/>')
+
+    def text(value, style=body):
+        return Paragraph(plain_text(value), style)
+
+    def block(title, fields):
+        cells = [text(title, heading)]
+        for name, value in fields:
+            if value is not None and str(value).strip():
+                cells.append(Paragraph(f'<font color="{muted.hexval()}"><b>{escape(name)}:</b></font> '
+                                       f'{plain_text(value)}', field))
+        return cells
+
+    def panels(left, right):
+        return Table([[left, '', right]], colWidths=[(width - 10) / 2, 10, (width - 10) / 2], style=[
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('BACKGROUND', (0, 0), (0, 0), shade),
+            ('BACKGROUND', (2, 0), (2, 0), shade),
+            ('TOPPADDING', (0, 0), (-1, -1), 8),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
+            ('LEFTPADDING', (0, 0), (-1, -1), 10),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+        ])
+
+    headers = ('Line', 'Item description', 'SKU', 'Prod No.', 'Qty', 'Unit', 'Unit price', 'Line total')
+    rows = [[text(name, column if index < 4 or index == 5 else column_right)
+             for index, name in enumerate(headers)]]
+    for number, line_entry in enumerate(lines, 1):
+        if len(line_entry) == 7:
+            name, sku, product_number, quantity, unit, unit_price, line_total = line_entry
+        else:
+            name, sku, quantity, unit, unit_price, line_total = line_entry
+            product_number = None
+        rows.append([text(number), text(name), text(sku or '-'), text(product_number or '-'),
+                     text(quantity, numeric), text(unit or '-'), text(unit_price, numeric), text(line_total, numeric)])
+    rows.append([text(f'Invoice total ({currency})', total_style), '', '', '', '', '', '', text(total, total_style)])
+    table = LongTable(rows, colWidths=[width * fraction for fraction in (.055, .255, .13, .13, .085, .075, .135, .135)],
+                      repeatRows=1, style=[
+        ('BACKGROUND', (0, 0), (-1, 0), band),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('TOPPADDING', (0, 0), (-1, -1), 6),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, shade]),
+        ('LINEBELOW', (0, 1), (-1, -2), .35, rule),
+        ('SPAN', (0, -1), (-2, -1)),
+        ('BACKGROUND', (0, -1), (-1, -1), shade),
+        ('LINEABOVE', (0, -1), (-1, -1), 1, band),
+        ('NOSPLIT', (0, -2), (-1, -1)),
+    ])
+    elements = [panels(block('INVOICE DETAILS', invoice_details), block('GOODS RECEIPT (GRN)', receipt_details)), Spacer(1, 8),
+                panels(block('BILL TO / BUYER', buyer), block('SUPPLIER', supplier)), Spacer(1, 12),
+                text(f'INVOICED LINE ITEMS  |  {currency}', heading), table]
+    if notes and notes.strip():
+        elements.extend((Spacer(1, 12), text('NOTES', heading), text(notes)))
+    elements.extend((Spacer(1, 22),
+                     text('Prepared by: ____________________    Approved by: ____________________    Date: __________')))
     return elements
 
 

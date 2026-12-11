@@ -68,6 +68,7 @@ from po_template import (
     draw_po_template_logo,
     normalize_po_template,
     po_template_page_size,
+    purchase_invoice_body,
     purchase_order_body,
     stock_verification_body,
 )
@@ -10745,26 +10746,29 @@ def api_receive_purchase_order(po_id):
 @app.route('/api/purchase_orders/<int:po_id>/print', methods=['GET'])
 @manager_or_boss_required
 def api_print_purchase_order(po_id):
-    """Generate the purchase order PDF only after a matching invoice is recorded."""
-    po = PurchaseOrder.query.options(joinedload(PurchaseOrder.supplier)).filter_by(id=po_id).first()
+    """Generate the printable Purchase Order PDF at any stage after creation."""
+    po = PurchaseOrder.query.options(
+        joinedload(PurchaseOrder.supplier),
+        joinedload(PurchaseOrder.creator),
+        joinedload(PurchaseOrder.approver),
+    ).filter_by(id=po_id).first()
     if not po:
         return jsonify({'success': False, 'message': 'Purchase order not found'}), 404
     invoice = db.session.get(PurchaseInvoice, po_id, options=[defer(PurchaseInvoice.snapshot)])
-    if not invoice:
-        return jsonify(success=False, message='Record the purchase invoice before printing this purchase order.'), 409
     items = PurchaseOrderItem.query.filter_by(purchase_order_id=po_id).options(
         joinedload(PurchaseOrderItem.product).joinedload(Product.unit_ref)
     ).order_by(PurchaseOrderItem.id).limit(ORDER_LINE_LIMIT + 1).all()
     if len(items) > ORDER_LINE_LIMIT:
         raise InventoryQueryError('This legacy order exceeds the 500-line print limit.', 413)
 
+    currency = invoice.currency if invoice else get_currency_code()
     buffer = io.BytesIO()
     branch = db.session.get(Branch, po.branch_id) if po.branch_id else None
     template = get_po_template(branch)
     logo_filename = get_branch_setting(PO_TEMPLATE_LOGO_SETTING, '', po.branch_id)
     page_width, page_height = (dimension * mm for dimension in po_template_page_size(template))
     logo_path = os.path.join(app.config['PO_LOGO_FOLDER'], logo_filename) if logo_filename else None
-    letterhead = purchase_order_letterhead_context(po, invoice.currency)
+    letterhead = purchase_order_letterhead_context(po, currency)
     margin = template['page_inset_mm'] * mm
 
     doc = SimpleDocTemplate(buffer, pagesize=(page_width, page_height), title=f'Purchase Order {po.po_number}',
@@ -10784,6 +10788,19 @@ def api_print_purchase_order(po_id):
                       item.ordered_qty, product.unit_ref.symbol if product and product.unit_ref else None,
                       f'{round_money(cost):,.2f}', f'{round_money(cost * item.ordered_qty):,.2f}'))
 
+    invoice_fields = (
+        [('Supplier invoice no.', invoice.supplier_reference),
+         ('Invoice date', invoice.invoice_date.isoformat()),
+         ('Matched total', f'{Decimal(invoice.total_minor) / 100:,.2f} {invoice.currency}')]
+        if invoice else None
+    )
+    summary_fields = [
+        ('Prepared by', po.creator.username if po.creator else '-'),
+        ('Approved by', po.approver.username if po.approver else 'Pending approval'),
+        ('Total items', f'{len(items)} line(s) / {sum(i.ordered_qty for i in items)} unit(s)'),
+        ('Order total', f'{round_money(po.total_amount):,.2f} {currency}'),
+    ]
+
     elements.extend(purchase_order_body(
         doc.width - 12,  # SimpleDocTemplate frames have 6pt padding on each side.
         details=[('PO number', po.po_number), ('Order date', letterhead['po_date']),
@@ -10799,9 +10816,9 @@ def api_print_purchase_order(po_id):
                   ('Phone', supplier.phone if supplier else None), ('Email', supplier.email if supplier else None),
                   ('Tax ID', supplier.tax_id if supplier else None),
                   ('Payment terms on file', supplier.payment_terms if supplier else None)],
-        invoice=[('Supplier invoice no.', invoice.supplier_reference), ('Invoice date', invoice.invoice_date.isoformat()),
-                 ('Matched total', f'{Decimal(invoice.total_minor) / 100:,.2f} {invoice.currency}')],
-        lines=lines, currency=invoice.currency, total=f'{round_money(po.total_amount):,.2f}', notes=po.notes,
+        invoice=invoice_fields,
+        summary=summary_fields,
+        lines=lines, currency=currency, total=f'{round_money(po.total_amount):,.2f}', notes=po.notes,
     ))
 
     def stamp_footer(canvas, document):
@@ -10819,6 +10836,125 @@ def api_print_purchase_order(po_id):
     response = make_response(buffer.getvalue())
     response.headers['Content-Type'] = 'application/pdf'
     response.headers['Content-Disposition'] = f'inline; filename=PO_{po.po_number}.pdf'
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@app.route('/api/purchase_orders/<int:po_id>/invoice/print', methods=['GET'])
+@manager_or_boss_required
+def api_print_purchase_invoice(po_id):
+    """Generate a printable Purchase Invoice PDF after the invoice is recorded."""
+    po = PurchaseOrder.query.options(
+        joinedload(PurchaseOrder.supplier),
+        joinedload(PurchaseOrder.creator),
+    ).filter_by(id=po_id).first()
+    if not po:
+        return jsonify({'success': False, 'message': 'Purchase order not found'}), 404
+    invoice = db.session.get(PurchaseInvoice, po_id)
+    if not invoice:
+        return jsonify(success=False, message='Purchase invoice not found. Create the purchase invoice before printing.'), 404
+
+    snapshot = invoice.snapshot or {}
+    snapshot_items = snapshot.get('items') or []
+    product_ids = {item.get('product_id') for item in snapshot_items if item.get('product_id')}
+    unit_map = {}
+    if product_ids:
+        products = Product.query.options(joinedload(Product.unit_ref)).filter(Product.id.in_(product_ids)).all()
+        unit_map = {p.id: (p.unit_ref.symbol if p.unit_ref else None) for p in products}
+
+    receipts = GoodsReceipt.query.filter_by(purchase_order_id=po_id).order_by(GoodsReceipt.id.asc()).all()
+    actor = db.session.get(User, invoice.actor_id) if invoice.actor_id else None
+
+    buffer = io.BytesIO()
+    branch = db.session.get(Branch, po.branch_id) if po.branch_id else None
+    template = copy.deepcopy(get_po_template(branch))
+    for element in template['elements']:
+        if element.get('id') == 'title':
+            element['text'] = 'PURCHASE INVOICE'
+        elif element.get('id') == 'reference':
+            element['text'] = f'Invoice {invoice.supplier_reference}  \u00b7  {invoice.invoice_date.isoformat()}'
+    logo_filename = get_branch_setting(PO_TEMPLATE_LOGO_SETTING, '', po.branch_id)
+    page_width, page_height = (dimension * mm for dimension in po_template_page_size(template))
+    logo_path = os.path.join(app.config['PO_LOGO_FOLDER'], logo_filename) if logo_filename else None
+    letterhead = purchase_order_letterhead_context(po, invoice.currency)
+    margin = template['page_inset_mm'] * mm
+
+    doc = SimpleDocTemplate(buffer, pagesize=(page_width, page_height),
+                            title=f'Purchase Invoice {invoice.supplier_reference}',
+                            rightMargin=margin, leftMargin=margin,
+                            topMargin=margin, bottomMargin=20 * mm)
+    elements = [
+        PurchaseOrderTemplateHeader(template, letterhead),
+        Spacer(1, 8),
+    ]
+    supplier = po.supplier
+    lines = []
+    total_qty = 0
+    for item in snapshot_items:
+        qty = int(item.get('quantity') or 0)
+        total_qty += qty
+        cost = safe_to_decimal(item.get('unit_cost') or 0)
+        lines.append((
+            item.get('product_name') or 'Unknown product',
+            item.get('sku'),
+            item.get('product_number'),
+            qty,
+            unit_map.get(item.get('product_id')),
+            f'{round_money(cost):,.2f}',
+            f'{round_money(cost * qty):,.2f}',
+        ))
+
+    total_display = f'{Decimal(invoice.total_minor) / 100:,.2f}'
+    grn_numbers = ', '.join(r.number for r in receipts) if receipts else 'Legacy receipt (pre-GRN)'
+    receipt_details = [
+        ('GRN number(s)', grn_numbers),
+        ('Receipts count', f'{len(receipts)} receipt(s)' if receipts else 'Legacy'),
+        ('Total received', f'{len(snapshot_items)} line(s) / {total_qty} unit(s)'),
+        ('Matched total', f'{total_display} {invoice.currency}'),
+    ]
+    invoice_details = [
+        ('Supplier invoice no.', invoice.supplier_reference),
+        ('Invoice date', invoice.invoice_date.isoformat()),
+        ('Purchase order', snapshot.get('po_number') or po.po_number),
+        ('Order date', letterhead['po_date']),
+        ('Recorded by', actor.username if actor else '-'),
+        ('Recorded at', invoice.created_at.strftime('%Y-%m-%d %H:%M UTC') if invoice.created_at else '-'),
+    ]
+
+    elements.extend(purchase_invoice_body(
+        doc.width - 12,
+        invoice_details=invoice_details,
+        receipt_details=receipt_details,
+        buyer=[('Company', letterhead['brand_name']), ('Ordering branch', letterhead['branch_name']),
+               ('Address', letterhead['branch_address']), ('Phone', letterhead['branch_phone']),
+               ('Email', letterhead['branch_email'])],
+        supplier=[('Company', snapshot.get('supplier_name') or (supplier.name if supplier else 'Unknown supplier')),
+                  ('Contact', supplier.contact_person if supplier else None),
+                  ('Address', supplier.address if supplier else None),
+                  ('Phone', supplier.phone if supplier else None), ('Email', supplier.email if supplier else None),
+                  ('Tax ID', supplier.tax_id if supplier else None),
+                  ('Payment terms on file', supplier.payment_terms if supplier else None)],
+        lines=lines,
+        currency=invoice.currency,
+        total=total_display,
+        notes=po.notes,
+    ))
+
+    def stamp_footer(canvas, document):
+        draw_po_template_footer(canvas, document, template, letterhead)
+
+    def stamp_later_page(canvas, document):
+        draw_po_continuation(canvas, document, invoice.supplier_reference, label='PURCHASE INVOICE')
+        stamp_footer(canvas, document)
+
+    doc.afterPage = lambda: draw_po_template_logo(doc.canv, doc, template, logo_path)
+    doc.build(elements, onFirstPage=stamp_footer, onLaterPages=stamp_later_page)
+    buffer.seek(0)
+
+    safe_ref = re.sub(r'[^A-Za-z0-9._-]+', '_', invoice.supplier_reference).strip('_') or po.po_number
+    response = make_response(buffer.getvalue())
+    response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = f'inline; filename=Invoice_{safe_ref}.pdf'
     response.headers['Cache-Control'] = 'private, no-store'
     return response
 

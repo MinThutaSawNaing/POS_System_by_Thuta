@@ -24,13 +24,17 @@ const assert = require('node:assert/strict');
 let purchaseDocumentRequest = 0;
 const button = {disabled: false};
 const printButton = {};
+const printInvoiceButton = {};
 const error = {textContent: ''};
 let submit, postCount = 0, refreshes = 0;
 const form = {
   addEventListener(_, callback) { submit = callback; },
   querySelector(selector) { return selector === 'button' ? button : error; },
 };
-const content = {querySelector: selector => selector === '[data-print-po]' ? printButton : form};
+const content = {
+  querySelector: selector => selector === '[data-print-po]' ? printButton
+    : selector === '[data-print-invoice]' ? printInvoiceButton : form,
+};
 const title = {};
 const document = {getElementById(id) { return id.endsWith('content') ? content : title; }};
 const bootstrap = {Modal: {getOrCreateInstance: () => ({show() {}})}};
@@ -39,8 +43,9 @@ const escapeHtml = (value) => String(value).replaceAll('<', '&lt;');
 const formatCurrency = String;
 const loadPurchaseOrders = () => { refreshes++; };
 const showToast = () => {};
-let printed;
-const printPurchaseOrderDirect = id => { printed = id; };
+let printedPo, printedInvoice;
+const printPurchaseOrderDirect = id => { printedPo = id; };
+const printPurchaseInvoiceDirect = id => { printedInvoice = id; };
 const FormData = class { [Symbol.iterator]() { return Object.entries({supplier_reference: '<REF>', invoice_date: '2026-11-18', total_amount: '30.00'})[Symbol.iterator](); } };
 const invoice = {supplier_reference: '<REF>', invoice_date: '2026-11-18', total_amount: '30.00',
   currency: 'USD', po_number: 'PO-1', supplier_name: 'Supplier', items: []};
@@ -54,29 +59,33 @@ const fetch = async (url, options) => {
 (async () => {
   await openPurchaseDocument({id: 1, po_number: 'PO-1', supplier_name: 'Supplier', total_amount: 30}, 'invoice');
   assert.equal(title.textContent, 'Create Purchase Invoice');
+  assert.match(content.innerHTML, /value="30\\.00"/);
   await submit({preventDefault() {}});
   assert.equal(error.textContent, 'Total does not match');
   assert.equal(button.disabled, false);
-  assert.doesNotMatch(content.innerHTML, /data-print-po/);
+  assert.doesNotMatch(content.innerHTML, /data-print-invoice/);
   await submit({preventDefault() {}});
   await new Promise(setImmediate);
   assert.equal(title.textContent, 'Purchase Invoice');
   assert.match(content.innerHTML, /&lt;REF>/);
   assert.equal(refreshes, 1);
+  printInvoiceButton.onclick();
+  assert.equal(printedInvoice, 1);
   printButton.onclick();
-  assert.equal(printed, 1);
+  assert.equal(printedPo, 1);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run([NODE, "-"], input=script, text=True, encoding="utf-8", capture_output=True, check=False)
     assert result.returncode == 0, result.stderr
 
 
-def test_po_details_print_waits_for_the_current_invoiced_order():
+def test_po_details_print_waits_for_the_current_order_and_gates_invoice_print():
     script = _function(SOURCE, 'viewPurchaseOrderDetails') + """
 const assert = require('node:assert/strict');
 let purchaseOrderDetailsRequest = 0;
-let printed;
-const printPurchaseOrderDirect = id => { printed = id; };
+let printedPo, printedInvoice;
+const printPurchaseOrderDirect = id => { printedPo = id; };
+const printPurchaseInvoiceDirect = id => { printedInvoice = id; };
 const elements = {};
 const document = {getElementById: id => elements[id] ||= {}};
 const bootstrap = {Modal: {getOrCreateInstance: () => ({show() {}})}};
@@ -85,31 +94,42 @@ const escapeHtml = String, formatCurrency = String;
 const pending = {};
 const fetch = url => new Promise(resolve => { pending[url.split('/').pop()] = resolve; });
 const finish = (id, invoice) => pending[id]({ok: true, json: async () => ({
-  id, status: 'received', created_at: '2026-11-18', items: [], invoice,
+  id, status: invoice ? 'received' : 'draft', created_at: '2026-11-18', items: [], invoice,
 })});
 (async () => {
   const print = document.getElementById('po-print-btn');
+  const printInvoice = document.getElementById('po-print-invoice-btn');
   const note = document.getElementById('po-print-note');
   const old = viewPurchaseOrderDetails(1);
   assert.equal(print.hidden, true);
+  assert.equal(printInvoice.hidden, true);
   const fresh = viewPurchaseOrderDetails(2);
   finish(2, null);
   await fresh;
-  assert.equal(print.hidden, true);
-  assert.equal(note.hidden, false);
-  finish(1, {supplier_reference: 'INV-1'});
-  await old;
-  assert.equal(print.hidden, true);
-  const invoiced = viewPurchaseOrderDetails(3);
-  finish(3, {supplier_reference: 'INV-3'});
-  await invoiced;
   assert.equal(print.hidden, false);
+  assert.equal(printInvoice.hidden, true);
   assert.equal(note.hidden, true);
   print.onclick();
-  assert.equal(printed, 3);
+  assert.equal(printedPo, 2);
+  // Stale response for order 1 (which has an invoice) must not overwrite order 2.
+  finish(1, {supplier_reference: 'INV-1', invoice_date: '2026-11-18', total_amount: '10.00', currency: 'USD'});
+  await old;
+  assert.equal(printInvoice.hidden, true);
+  const invoiced = viewPurchaseOrderDetails(3);
+  finish(3, {supplier_reference: 'INV-3', invoice_date: '2026-11-18', total_amount: '30.00', currency: 'USD'});
+  await invoiced;
+  assert.equal(print.hidden, false);
+  assert.equal(printInvoice.hidden, false);
+  assert.equal(note.hidden, true);
+  print.onclick();
+  assert.equal(printedPo, 3);
+  printInvoice.onclick();
+  assert.equal(printedInvoice, 3);
   viewPurchaseOrderDetails(4);
   assert.equal(print.hidden, true);
   assert.equal(print.onclick, null);
+  assert.equal(printInvoice.hidden, true);
+  assert.equal(printInvoice.onclick, null);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run([NODE, '-'], input=script, text=True, encoding='utf-8', capture_output=True, check=False)
@@ -201,6 +221,22 @@ console.log(JSON.stringify({
     assert out["hidden"] is True
     assert out["reloads"] == 1
     assert out["toasts"][0]["type"] == "success"
+
+
+def test_create_and_print_triggers_po_print_after_creation():
+    out = run_po_js("""
+let printedPo = null;
+globalThis.printPurchaseOrderDirect = (id) => { printedPo = id; };
+respond = async () => ({ ok: true, status: 201, json: async () => ({ success: true, purchase_order_id: 42 }) });
+savePurchaseOrder(true);
+await new Promise(resolve => setTimeout(resolve, 0));
+console.log(JSON.stringify({ printedPo, reloads, disabled: saveButton.disabled, hidden: cancelled.hidden }));
+""", CREATE_FUNCTIONS)
+
+    assert out["printedPo"] == 42
+    assert out["reloads"] == 1
+    assert out["disabled"] is False
+    assert out["hidden"] is True
 
 
 def test_rejected_create_restores_the_button_and_keeps_the_modal_open():
@@ -295,3 +331,19 @@ console.log(JSON.stringify({
     assert out["hidden"] is True
     assert out["reloads"] == 1
     assert out["toasts"][0]["type"] == "success"
+
+
+def test_create_and_print_triggers_po_print_after_creation():
+    out = run_po_js("""
+let printedPo = null;
+globalThis.printPurchaseOrderDirect = (id) => { printedPo = id; };
+respond = async () => ({ ok: true, status: 201, json: async () => ({ success: true, purchase_order_id: 42 }) });
+savePurchaseOrder(true);
+await new Promise(resolve => setTimeout(resolve, 0));
+console.log(JSON.stringify({ printedPo, reloads, disabled: saveButton.disabled, hidden: cancelled.hidden }));
+""", CREATE_FUNCTIONS)
+
+    assert out["printedPo"] == 42
+    assert out["reloads"] == 1
+    assert out["disabled"] is False
+    assert out["hidden"] is True

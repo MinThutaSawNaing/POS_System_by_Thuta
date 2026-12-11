@@ -193,13 +193,19 @@ class PurchaseReceivingTests(unittest.TestCase):
         m, client = self.m, self.client()
         uri = f'/api/purchase_orders/{self.po}'
         self.assertEqual(self.invoice().status_code, 409)
-        blocked = client.get(uri + '/print')
-        self.assertEqual(blocked.status_code, 409)
-        self.assertIn('Record the purchase invoice', blocked.json['message'])
+        # PO is printable immediately after creation, before receiving or invoicing.
+        early_po_pdf = client.get(uri + '/print')
+        self.assertEqual(early_po_pdf.status_code, 200)
+        self.assertEqual(early_po_pdf.mimetype, 'application/pdf')
+        self.assertTrue(early_po_pdf.data.startswith(b'%PDF-'))
+        self.assertIn('no-store', early_po_pdf.headers['Cache-Control'])
+        # Purchase invoice PDF is only available after the invoice is created.
+        self.assertEqual(client.get(uri + '/invoice/print').status_code, 404)
         part = self.receive(4, idempotency_key='part').json
         self.assertEqual(part['status'], 'partially_received')
         self.assertEqual(self.invoice().status_code, 409)
-        self.assertEqual(client.get(uri + '/print').status_code, 409)
+        self.assertEqual(client.get(uri + '/print').status_code, 200)
+        self.assertEqual(client.get(uri + '/invoice/print').status_code, 404)
         self.assertEqual(client.post(uri + '/cancel', json={}).status_code, 409)
         self.assertEqual(self.receive(4, idempotency_key='part').json['grn_number'], part['grn_number'])
         full = self.receive(6, idempotency_key='full').json
@@ -211,9 +217,11 @@ class PurchaseReceivingTests(unittest.TestCase):
         self.assertEqual(older['items'][0]['actor_id'], self.user)
         self.assertEqual(self.invoice(total_amount='29.99').status_code, 409)
         self.assertEqual(self.invoice(total_amount='NaN').status_code, 400)
-        self.assertEqual(client.get(uri + '/print').status_code, 409)
+        self.assertEqual(client.get(uri + '/print').status_code, 200)
+        self.assertEqual(client.get(uri + '/invoice/print').status_code, 404)
         self.assertEqual(self.client('cashier').get(uri + '/receipts').status_code, 403)
         self.assertEqual(self.client('cashier').post(uri + '/invoice', json={}).status_code, 403)
+        self.assertEqual(self.client('cashier').get(uri + '/invoice/print').status_code, 403)
 
         with ThreadPoolExecutor(max_workers=2) as pool:
             responses = list(pool.map(lambda _: self.invoice(), range(2)))
@@ -226,6 +234,13 @@ class PurchaseReceivingTests(unittest.TestCase):
         self.assertEqual(pdf.status_code, 200)
         self.assertEqual(pdf.mimetype, 'application/pdf')
         self.assertIn('no-store', pdf.headers['Cache-Control'])
+        inv_pdf = client.get(uri + '/invoice/print')
+        self.assertEqual(inv_pdf.status_code, 200)
+        self.assertEqual(inv_pdf.mimetype, 'application/pdf')
+        self.assertTrue(inv_pdf.data.startswith(b'%PDF-'))
+        self.assertIn('no-store', inv_pdf.headers['Cache-Control'])
+        self.assertIn('Invoice_BILL-100.pdf', inv_pdf.headers['Content-Disposition'])
+        self.assertEqual(self.client('cashier').get(uri + '/invoice/print').status_code, 403)
         order = client.get('/api/purchase_orders', query_string={'status': 'invoiced', 'view': 'register'}).json['items'][0]
         self.assertEqual(order['status'], 'received')
         self.assertEqual(order['invoice']['supplier_reference'], 'BILL-100')
@@ -242,6 +257,54 @@ class PurchaseReceivingTests(unittest.TestCase):
             m.db.session.commit()
         self.assertEqual(self.client(branch=self.foreign).delete(
             f'/api/products/{self.product}?force=1&cascade=1').status_code, 409)
+
+    def test_draft_po_and_purchase_invoice_print_pdf_contents(self):
+        from reportlab import rl_config
+
+        client = self.client()
+        created = client.post('/api/purchase_orders', json={
+            'supplier_id': self.supplier,
+            'notes': 'Deliver to side dock',
+            'items': [{'product_id': self.product, 'ordered_qty': 5, 'unit_cost': 4.50}],
+        })
+        self.assertEqual(created.status_code, 201, created.get_json())
+        po_id = created.get_json()['purchase_order_id']
+        po_number = created.get_json()['po_number']
+
+        with patch.object(rl_config, 'pageCompression', 0):
+            draft_pdf = client.get(f'/api/purchase_orders/{po_id}/print')
+        self.assertEqual(draft_pdf.status_code, 200)
+        self.assertEqual(draft_pdf.mimetype, 'application/pdf')
+        raw_po = draft_pdf.data.replace(b') Tj (', b'')
+        for expected in (po_number.encode(), b'ORDER SUMMARY', b'Other branch product', b'22.50', b'Deliver to side dock'):
+            self.assertIn(expected, raw_po, f'Missing text in draft PO PDF: {expected!r}')
+
+        self.assertEqual(client.post(f'/api/purchase_orders/{po_id}/approve').status_code, 200)
+        detail = client.get(f'/api/purchase_orders/{po_id}').get_json()
+        line_id = detail['items'][0]['id']
+        grn = client.post(f'/api/purchase_orders/{po_id}/receive', json={
+            'items': [{'purchase_order_item_id': line_id, 'received_qty': 5}],
+        })
+        self.assertEqual(grn.status_code, 200, grn.get_json())
+        grn_number = grn.get_json()['grn_number']
+
+        inv = client.post(f'/api/purchase_orders/{po_id}/invoice', json={
+            'supplier_reference': 'SUP-INV-2026-01',
+            'invoice_date': '2026-12-11',
+            'total_amount': '22.50',
+        })
+        self.assertEqual(inv.status_code, 201, inv.get_json())
+
+        with patch.object(rl_config, 'pageCompression', 0):
+            inv_pdf = client.get(f'/api/purchase_orders/{po_id}/invoice/print')
+        self.assertEqual(inv_pdf.status_code, 200)
+        self.assertEqual(inv_pdf.mimetype, 'application/pdf')
+        raw_inv = inv_pdf.data.replace(b') Tj (', b'')
+        for expected in (
+            b'PURCHASE INVOICE', b'SUP-INV-2026-01', b'2026-12-11', po_number.encode(),
+            grn_number.encode(), b'Other branch product', b'22.50', b'Invoice total',
+        ):
+            self.assertIn(expected, raw_inv, f'Missing text in invoice PDF: {expected!r}')
 
     def test_additive_schema_preserves_legacy_received_order(self):
         m = self.m
