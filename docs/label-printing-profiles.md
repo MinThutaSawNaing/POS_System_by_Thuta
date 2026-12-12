@@ -43,13 +43,48 @@ are saved, the current branch's existing label dimensions appear as a virtual
 in the existing branch settings storage without deleting legacy values.
 
 `GET /api/settings` includes `label_profiles`, containing `profiles` and
-`default_profile_id`. Managers save that document with `PUT /api/settings`,
-including the existing active-branch identity guard. Both label print routes
+`default_profile_id`, plus a top-level opaque `label_profiles_revision` string.
+Managers save that document with `PUT /api/settings`, including the existing
+active-branch identity guard and the revision received when their edits began:
+
+```json
+{"branch_id": 1, "label_profiles_revision": "<opaque revision from GET>", "label_profiles": {"profiles": [], "default_profile_id": "..."}}
+```
+
+The example only illustrates the envelope; send the complete valid profile list.
+Successful PUT responses include the new revision. A missing or stale revision
+returns HTTP **409** with `code: "label_profiles_conflict"` and a reload message.
+No part of that request is saved, including unrelated settings in the same body.
+Reload settings, review the other device's changes, and explicitly reapply edits;
+do not automatically retry an old document using a new revision. Existing profile
+rows use a conditional database update of the exact stored value. First creation
+uses the unique settings key to arbitrate concurrent inserts. Both are in the
+same transaction as other settings. Even the virtual legacy default has a
+revision, so changes before the first profile save invalidate an older draft.
+
+Both label print routes
 accept optional `profile_id`; omitting it uses the enabled branch default.
 Unknown, disabled, and foreign-branch IDs are rejected instead of silently
-printing another layout. Legacy `label_geometry` saves update only the default
-profile once profiles have been saved.
+printing another layout. Optional `label_profiles_revision` on either print route
+rejects a changed saved layout with the same 409 response; legacy callers may omit
+it. An already generated document remains a snapshot.
+
+Legacy `label_geometry` saves retain their pre-profile behavior, but once profiles
+exist they return 409 asking the client to reload and use profiles. This prevents
+older devices from bypassing concurrency protection.
+
+Devices share profiles only when connected to the **same server/database and
+same branch**. Independent installations do not synchronize. Refresh/reload
+settings (or refresh the profile picker) to fetch another device's saved changes;
+there is no instant push synchronization. Unsaved local edits should not be
+silently replaced during refresh.
 
 Profiles validate dimensions, integer column counts, finite values, unique IDs
 and names, offsets, and an enabled default. There is a limit of 50 profiles per
 branch. Printer references and names are rendered as text, not trusted HTML.
+Both HTML and PDF jobs accept at most 100 submitted product IDs and 5,000 total
+label instances. Duplicate IDs are printed once in first-selection order (but
+still count toward the 100 submitted-ID bound). Quantities retain the existing
+1–500 per-product clamp, and the total bound is checked after that clamp and
+deduplication, before querying products or rendering barcodes. Excessive runs
+return 400; split them into smaller print jobs.

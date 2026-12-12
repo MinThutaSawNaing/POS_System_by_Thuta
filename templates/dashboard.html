@@ -5605,6 +5605,7 @@
               <select class="form-select" id="label-profile-select" onchange="selectLabelProfile(this.value)"></select>
               <button type="button" class="btn btn-outline-primary" onclick="addLabelProfile(false)">Add</button>
               <button type="button" class="btn btn-outline-secondary" onclick="addLabelProfile(true)">Duplicate</button>
+              <button type="button" class="btn btn-outline-secondary" onclick="reloadLabelProfiles()">Reload saved</button>
             </div>
             <div class="row g-3 mb-3">
               <div class="col-md-6"><label class="form-label" for="label-profile-name">Name</label><input class="form-control" id="label-profile-name" maxlength="80" /></div>
@@ -5636,7 +5637,7 @@
               <div class="col-md-4"><label class="form-label" for="label-offset-y-mm">Y offset (mm)</label><input type="number" class="form-control" id="label-offset-y-mm" min="0" max="10" step="0.1" /></div>
             </div>
             </div>
-            <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>Print the label sheet at 100% / Actual size with no margins. Changes apply only after saving all profiles.</div>
+            <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>Print at 100% / Actual size with no margins. Save shares these profiles with devices on this POS server in this branch. Other devices refresh when opening label printing or reloading settings. Reload saved discards local edits after confirmation.</div>
             <button type="button" class="btn btn-primary mt-3" id="save-label-printing-btn" onclick="saveLabelPrintingSettings()">
               <i class="bi bi-save me-1"></i>Save all label profiles
             </button>
@@ -9486,6 +9487,7 @@
       function loadSettings() {
         const settingsBranchId = currentBranch?.id;
         if (typeof ensureLabelProfileBranch === "function") ensureLabelProfileBranch();
+        const profilesSequence = typeof labelProfilesRefreshSequence === "undefined" ? null : ++labelProfilesRefreshSequence;
         return fetch("/api/settings", {cache: "no-store"})
           .then((response) => {
             if (!response.ok) throw new Error("Unable to load settings");
@@ -9504,7 +9506,7 @@
               ...APP_SETTINGS.labelGeometry,
               ...(data.label_geometry || {}),
             };
-            if (typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
+            if (typeof acceptLabelProfiles === "function" && profilesSequence === labelProfilesRefreshSequence) acceptLabelProfiles(data);
             APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
             APP_SETTINGS.receiptCustomization = {
               ...APP_SETTINGS.receiptCustomization,
@@ -9566,7 +9568,7 @@
                 ...APP_SETTINGS.labelGeometry,
                 ...(data.label_geometry || {}),
               };
-              if (typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
+              if (typeof acceptLabelProfiles === "function" && profilesSequence === labelProfilesRefreshSequence) acceptLabelProfiles(data);
               APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
               APP_SETTINGS.receiptCustomization = {
                 ...APP_SETTINGS.receiptCustomization,
@@ -9591,6 +9593,7 @@
       // can finish before currentBranch is known and discard its response.
       function refreshAutomatedOfflineFetchOnStartup() {
         const branchId = currentBranch?.id;
+        let profilesSequence = null;
         if (branchId == null || dashboardBranchStale || dashboardSessionStale) return;
         let modeBeforeRequest;
         let fresh = false;
@@ -9599,6 +9602,7 @@
             if (String(currentBranch?.id) !== String(branchId) ||
                 dashboardBranchStale || dashboardSessionStale) return null;
             modeBeforeRequest = APP_SETTINGS.automatedOfflineFetch;
+            if (typeof labelProfilesRefreshSequence !== "undefined") profilesSequence = ++labelProfilesRefreshSequence;
             return fetch("/api/settings", {cache: "no-store"});
           })
           .then((response) => {
@@ -9609,7 +9613,8 @@
           .then((data) => {
             if (String(data?.branch_id) !== String(branchId)) return;
             if (String(currentBranch?.id) === String(branchId) &&
-                typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
+                typeof acceptLabelProfiles === "function" &&
+                (typeof labelProfilesRefreshSequence === "undefined" || profilesSequence === labelProfilesRefreshSequence)) acceptLabelProfiles(data);
             fresh = true;
             return data;
           })
@@ -12189,7 +12194,8 @@
       }
 
       // Label profiles: saved print state and editable drafts are deliberately separate.
-      let labelProfileState = { branchId: null, saved: null, draft: null, selectedId: null, dirty: false };
+      let labelProfileState = { branchId: null, saved: null, draft: null, selectedId: null, dirty: false, savedRevision: null, baseRevision: null, saving: false };
+      let labelProfilesRefreshSequence = 0;
       const LABEL_PROFILE_FIELDS = {
         "label-width-mm": ["label_width_mm", 10, 200, 32],
         "label-height-mm": ["label_height_mm", 5, 100, 19],
@@ -12203,21 +12209,25 @@
       function ensureLabelProfileBranch() {
         const branchId = String(currentBranch?.id ?? "");
         if (labelProfileState.branchId === branchId) return;
-        labelProfileState = { branchId, saved: null, draft: null, selectedId: null, dirty: false };
+        labelProfileState = { branchId, saved: null, draft: null, selectedId: null, dirty: false, savedRevision: null, baseRevision: null, saving: false };
+        labelProfilesRefreshSequence++;
         APP_SETTINGS.labelProfiles = null;
         renderLabelProfileEditor();
         refreshLabelPrintProfiles();
       }
 
-      function acceptLabelProfiles(data) {
+      function acceptLabelProfiles(data, fromSave = false) {
         ensureLabelProfileBranch();
         if (String(data.branch_id) !== labelProfileState.branchId) return;
+        if (labelProfileState.saving && !fromSave) return;
         const legacyGeometry = Object.fromEntries(Object.values(LABEL_PROFILE_FIELDS).map(([key, , , fallback]) =>
           [key, data.label_geometry?.[key] ?? fallback]));
         const profiles = data.label_profiles || { profiles: [{ id: "default", name: "Default", printer_name: "", enabled: true, geometry: legacyGeometry }], default_profile_id: "default" };
         labelProfileState.saved = JSON.parse(JSON.stringify(profiles));
+        labelProfileState.savedRevision = data.label_profiles_revision ?? null;
         APP_SETTINGS.labelProfiles = labelProfileState.saved;
         if (!labelProfileState.dirty) {
+          labelProfileState.baseRevision = labelProfileState.savedRevision;
           labelProfileState.draft = JSON.parse(JSON.stringify(profiles));
           if (!profiles.profiles.some(p => p.id === labelProfileState.selectedId)) {
             labelProfileState.selectedId = profiles.default_profile_id || profiles.profiles[0]?.id;
@@ -12225,6 +12235,42 @@
           renderLabelProfileEditor();
         }
         refreshLabelPrintProfiles();
+      }
+
+      async function refreshLabelProfilesFromServer(discardDraft = false) {
+        ensureLabelProfileBranch();
+        const branchId = labelProfileState.branchId;
+        if (!branchId || labelProfileState.saving) return false;
+        const sequence = ++labelProfilesRefreshSequence;
+        const draftAtRequest = JSON.stringify(labelProfileState.draft);
+        try {
+          const response = await fetch("/api/settings", {cache: "no-store"});
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.message || "Unable to refresh label profiles");
+          if (sequence !== labelProfilesRefreshSequence || labelProfileState.saving ||
+              branchId !== String(currentBranch?.id ?? "") || String(data.branch_id) !== branchId) return false;
+          if (discardDraft && JSON.stringify(labelProfileState.draft) !== draftAtRequest) {
+            showToast("Profiles refreshed, but new edits were kept. Reload saved again to discard them.", "warning");
+          } else if (discardDraft) labelProfileState.dirty = false;
+          acceptLabelProfiles(data);
+          return true;
+        } catch (error) {
+          if (sequence === labelProfilesRefreshSequence && branchId === String(currentBranch?.id ?? "")) {
+            showToast("Unable to refresh label profiles. Saved server settings were not changed. " + error.message, "warning");
+          }
+          return false;
+        }
+      }
+
+      async function reloadLabelProfiles() {
+        if (!requireCapability("admin") || labelProfileState.saving) return;
+        if (labelProfileState.dirty) {
+          const discard = await showConfirmDialogAsync({title: "Reload saved label profiles?",
+            message: "Discard your unsaved label profile edits and load the latest profiles from the server?",
+            confirmLabel: "Discard and reload", cancelLabel: "Keep editing", variant: "warning"});
+          if (!discard) return;
+        }
+        return refreshLabelProfilesFromServer(true);
       }
 
       function labelProfileOption(select, profile, isDefault = false) {
@@ -12392,6 +12438,7 @@
       function saveLabelPrintingSettings() {
         if (!requireCapability("admin")) return;
         ensureLabelProfileBranch();
+        if (labelProfileState.saving) return;
         captureLabelProfileEdits();
         if (!labelProfileState.draft) return;
         const profiles = JSON.parse(JSON.stringify(labelProfileState.draft));
@@ -12411,16 +12458,21 @@
           showToast("Choose an enabled default label profile", "error"); return;
         }
         const submittedDraft = JSON.stringify(labelProfileState.draft);
-        return saveSettingsPayload(
-          { label_profiles: profiles },
+        const state = labelProfileState;
+        state.saving = true;
+        labelProfilesRefreshSequence++;
+        return Promise.resolve(saveSettingsPayload(
+          { label_profiles: profiles, label_profiles_revision: state.baseRevision },
           "save-label-printing-btn",
           "Label printing settings saved",
           (data) => {
             // Preserve any edits made while the request was in flight.
             labelProfileState.dirty = JSON.stringify(labelProfileState.draft) !== submittedDraft;
-            acceptLabelProfiles({ ...data, label_profiles: data.label_profiles || profiles });
+            acceptLabelProfiles({ ...data, label_profiles: data.label_profiles || profiles }, true);
+            // Further local edits are based on our successfully saved document.
+            labelProfileState.baseRevision = data.label_profiles_revision ?? null;
           }
-        );
+        )).finally(() => { state.saving = false; });
       }
 
       function saveSettings() {
@@ -20357,6 +20409,7 @@
       function showBarcodeLabelDialog(prefillIds = null) {
         if (!requireCapability("labels")) return;
         if (typeof refreshLabelPrintProfiles === "function") refreshLabelPrintProfiles();
+        if (typeof refreshLabelProfilesFromServer === "function") refreshLabelProfilesFromServer();
         barcodeLabelPrefill = Array.isArray(prefillIds) && prefillIds.length
           ? new Set(prefillIds.map((id) => String(id)))
           : null;
@@ -20614,6 +20667,13 @@
             profileInput.name = "profile_id";
             profileInput.value = profileId;
             form.append(profileInput);
+            if (typeof labelProfileState !== "undefined" && labelProfileState.savedRevision) {
+              const revisionInput = document.createElement("input");
+              revisionInput.type = "hidden";
+              revisionInput.name = "label_profiles_revision";
+              revisionInput.value = labelProfileState.savedRevision;
+              form.append(revisionInput);
+            }
           }
           document.body.appendChild(form);
           const submitted = navigatePrintFrame(printFrame, () => form.submit());

@@ -109,7 +109,8 @@ import zlib
 import sqlite3
 from contextlib import closing
 from urllib.parse import urlsplit
-from label_profiles import complete_geometry, resolve_profile, validate_profiles
+from label_profiles import (complete_geometry, resolve_profile, validate_profiles,
+                            profiles_revision, bounded_label_selection)
 from cryptography.fernet import Fernet, InvalidToken
 
 # Import AI Agent modules
@@ -4426,6 +4427,7 @@ def api_settings():
     if request.method == 'GET':
         # Check if AI API key is configured (don't return the actual key)
         ai_api_key = get_setting('ai_api_key', '')
+        label_document, label_revision = get_label_profiles_snapshot(branch)
         return jsonify({
             'pos_name': 'Parrot POS',
             'branch_id': branch_id,
@@ -4433,8 +4435,9 @@ def api_settings():
             'currency_suffix': get_currency_suffix(),
             'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
             'receipt_paper_size': get_receipt_paper_size(branch),
-            'label_geometry': get_label_geometry(branch),
-            'label_profiles': get_label_profiles(branch),
+            'label_geometry': resolve_profile(label_document)['geometry'],
+            'label_profiles': label_document,
+            'label_profiles_revision': label_revision,
             'receipt_customization': get_receipt_customization_settings(branch),
             'po_template': get_po_template_settings(branch),
             'mmqr_url': mmqr_url(get_branch_setting('mmqr_filename', '', branch_id)),
@@ -4445,6 +4448,8 @@ def api_settings():
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     data = request.get_json() or {}
+    if not isinstance(data, dict):
+        return jsonify(success=False, message='Invalid settings document'), 400
     if not branch or (data.get('branch_id') is not None and str(data['branch_id']) != str(branch_id)):
         return jsonify({'success': False, 'message': 'Active branch changed. Reload settings and try again'}), 409
     
@@ -4488,29 +4493,24 @@ def api_settings():
                 }), 400
             updated_settings[branch_setting_key(branch_id, key)] = str(normalized)
 
+    profile_key = branch_setting_key(branch_id, 'label_profiles')
+    profile_raw = None
     if 'label_profiles' in data:
         try:
             profiles = validate_profiles(data['label_profiles'])
         except ValueError as error:
             return jsonify({'success': False, 'message': str(error)}), 400
-        updated_settings[branch_setting_key(branch_id, 'label_profiles')] = json.dumps(profiles)
+        stored = AppSetting.query.filter_by(key=profile_key).first()
+        profile_raw = stored.value if stored else None
+        revision = profiles_revision(branch_id, profile_raw,
+                                     get_label_profiles(branch) if stored is None else None)
+        if data.get('label_profiles_revision') != revision:
+            return label_profiles_conflict()
+        updated_settings[profile_key] = json.dumps(profiles)
     elif label_geometry is not None:
-        # Keep older clients useful: their single-layout save edits only the
-        # default profile, preserving all other saved printer setups.
-        stored = AppSetting.query.filter_by(key=branch_setting_key(branch_id, 'label_profiles')).first()
+        stored = AppSetting.query.filter_by(key=profile_key).first()
         if stored:
-            profiles = get_label_profiles(branch)
-            for profile in profiles['profiles']:
-                if profile['id'] == profiles['default_profile_id']:
-                    for key in LABEL_DEFAULTS:
-                        if key in label_geometry:
-                            profile['geometry'][key] = normalize_label_setting(key, label_geometry[key])
-                    if 'label_gap_mm' in label_geometry:
-                        profile['geometry']['label_vertical_gap_mm'] = profile['geometry']['label_gap_mm']
-            try:
-                updated_settings[branch_setting_key(branch_id, 'label_profiles')] = json.dumps(validate_profiles(profiles))
-            except ValueError as error:
-                return jsonify({'success': False, 'message': str(error)}), 400
+            return label_profiles_conflict()
 
     customization = data.get('receipt_customization')
     if customization is not None:
@@ -4520,14 +4520,66 @@ def api_settings():
             return jsonify({'success': False, 'message': str(error)}), 400
 
     if updated_settings:
-        for key, value in updated_settings.items():
-            setting = AppSetting.query.filter_by(key=key).first()
-            if setting:
-                setting.value = value
-            else:
-                db.session.add(AppSetting(key=key, value=value))
-        db.session.commit()
+        try:
+            # CAS happens before any other write, in the same transaction.
+            if 'label_profiles' in data:
+                value = updated_settings[profile_key]
+                if profile_raw is None:
+                    Branch.query.filter_by(id=branch_id).update(
+                        {'id': branch_id}, synchronize_session=False)
+                    db.session.add(AppSetting(key=profile_key, value=value))
+                    db.session.flush()  # unique key arbitrates first-save races
+                    # The insert now holds the write lock. Re-read legacy
+                    # geometry so a legacy save racing our preflight cannot
+                    # turn a stale first-save token into a successful overwrite.
+                    db.session.expire_all()
+                    if data.get('label_profiles_revision') != profiles_revision(
+                            branch_id, None, get_legacy_label_profiles(branch)):
+                        return label_profiles_conflict()
+                else:
+                    changed = AppSetting.query.filter_by(key=profile_key, value=profile_raw).update(
+                        {'value': value}, synchronize_session=False)
+                    if changed != 1:
+                        return label_profiles_conflict()
+            elif label_geometry is not None:
+                # Serialize legacy writes with the first profile insert. Once
+                # this lock is held, re-check existence rather than allowing a
+                # preflight missing-row result to bypass profile protection.
+                Branch.query.filter_by(id=branch_id).update(
+                    {'id': branch_id}, synchronize_session=False)
+                if AppSetting.query.filter_by(key=profile_key).first() is not None:
+                    return label_profiles_conflict()
+            for key, value in updated_settings.items():
+                if key == profile_key:
+                    continue
+                setting = AppSetting.query.filter_by(key=key).first()
+                if setting:
+                    setting.value = value
+                else:
+                    db.session.add(AppSetting(key=key, value=value))
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            if 'label_profiles' in data:
+                return label_profiles_conflict()
+            raise
+        except OperationalError:
+            db.session.rollback()
+            if 'label_profiles' in data:
+                return label_profiles_conflict()
+            raise
+        except Exception:
+            db.session.rollback()
+            raise
+        db.session.expire_all()
         effective_currency = updated_settings.get('currency_code', get_currency_code())
+        if 'label_profiles' in data:
+            # A successful save acknowledges this write, not a later writer
+            # which may already have committed before response construction.
+            label_document = profiles
+            label_revision = profiles_revision(branch_id, updated_settings[profile_key])
+        else:
+            label_document, label_revision = get_label_profiles_snapshot(branch)
         return jsonify({
             'success': True,
             'message': 'Settings updated',
@@ -4536,8 +4588,9 @@ def api_settings():
             'currency_suffix': get_currency_suffix(effective_currency),
             'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
             'receipt_paper_size': get_receipt_paper_size(branch),
-            'label_geometry': get_label_geometry(branch),
-            'label_profiles': get_label_profiles(branch),
+            'label_geometry': resolve_profile(label_document)['geometry'],
+            'label_profiles': label_document,
+            'label_profiles_revision': label_revision,
             'receipt_customization': get_receipt_customization_settings(branch),
         })
     
@@ -4558,6 +4611,7 @@ def api_settings():
             return jsonify({
                 'success': True,
                 'message': 'API key cleared',
+                'label_profiles_revision': get_label_profiles_revision(branch),
                 'ai_api_key_configured': False
             })
         else:
@@ -4578,6 +4632,7 @@ def api_settings():
             return jsonify({
                 'success': True,
                 'message': 'API key saved',
+                'label_profiles_revision': get_label_profiles_revision(branch),
                 'ai_api_key_configured': True
             })
     
@@ -7400,7 +7455,7 @@ def normalize_label_setting(key, value):
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if number != number or number in (float('inf'), float('-inf')):
         return None
@@ -7435,6 +7490,10 @@ def get_label_profiles(branch=None):
         except (ValueError, TypeError):
             # Invalid stored profiles must not silently print different stock.
             raise ValueError('Saved label profiles are invalid. Contact your administrator.') from None
+    return get_legacy_label_profiles(branch)
+
+
+def get_legacy_label_profiles(branch=None):
     geometry = get_legacy_label_geometry(branch)
     return {'default_profile_id': 'default', 'profiles': [
         {'id': 'default', 'name': 'Default label profile', 'printer_name': '',
@@ -7445,6 +7504,25 @@ def get_label_profiles(branch=None):
 
 def get_label_geometry(branch=None, profile_id=None):
     return resolve_profile(get_label_profiles(branch), profile_id)['geometry']
+
+
+def get_label_profiles_revision(branch=None):
+    return get_label_profiles_snapshot(branch)[1]
+
+
+def get_label_profiles_snapshot(branch=None):
+    """Capture payload and token together; never pair an old layout/new token."""
+    branch_id = branch.id if branch else get_current_branch_id() if has_request_context() else None
+    stored = AppSetting.query.filter_by(key=branch_setting_key(branch_id, 'label_profiles')).first()
+    raw = stored.value if stored else None
+    document = validate_profiles(json.loads(raw)) if raw is not None else get_legacy_label_profiles(branch)
+    return document, profiles_revision(branch_id, raw, document)
+
+
+def label_profiles_conflict():
+    db.session.rollback()
+    message = 'Label profiles changed. Reload settings and use label profiles to save your changes.'
+    return jsonify(success=False, code='label_profiles_conflict', message=message, error=message), 409
 
 
 def build_label_barcode_svg(value, max_width_mm=29.0, height_mm=8.0):
@@ -7497,13 +7575,18 @@ def print_barcode_labels():
     if session.get('role') not in ADMIN_ROLES:
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
-    product_ids = []
-    for chunk in str(request.form.get('product_ids') or '').split(','):
-        chunk = chunk.strip()
-        if chunk.isdigit():
-            product_ids.append(int(chunk))
-    if not product_ids:
-        return jsonify({'success': False, 'message': 'No products selected'}), 400
+    try:
+        label_document, label_revision = get_label_profiles_snapshot()
+    except (ValueError, TypeError):
+        return jsonify(success=False, message='Saved label profiles are invalid. Contact your administrator.'), 400
+    supplied_revision = request.form.get('label_profiles_revision')
+    if supplied_revision is not None and supplied_revision != label_revision:
+        return label_profiles_conflict()
+    try:
+        product_ids = [int(chunk.strip()) for chunk in
+                       str(request.form.get('product_ids') or '').split(',')]
+    except ValueError:
+        return jsonify(success=False, message='Invalid product selection'), 400
 
     try:
         quantities = json.loads(request.form.get('quantities') or '{}')
@@ -7511,6 +7594,11 @@ def print_barcode_labels():
             quantities = {}
     except (TypeError, ValueError, json.JSONDecodeError):
         quantities = {}
+
+    try:
+        product_ids, quantities = bounded_label_selection(product_ids, quantities)
+    except ValueError as error:
+        return jsonify(success=False, message=str(error)), 400
 
     products = Product.query.filter(
         Product.id.in_(product_ids), Product.branch_id == get_current_branch_id()
@@ -7521,7 +7609,7 @@ def print_barcode_labels():
 
     labels = []
     try:
-        profile = resolve_profile(get_label_profiles(), request.form.get('profile_id'))
+        profile = resolve_profile(label_document, request.form.get('profile_id'))
     except ValueError as error:
         return jsonify({'success': False, 'message': str(error)}), 400
     geometry = profile['geometry']
@@ -7584,8 +7672,18 @@ def generate_barcode_labels():
         return jsonify({'success': False, 'message': 'Invalid product IDs or label quantities'}), 400
 
     try:
-        product_ids = data.get('product_ids') or []
-        quantities = data.get('quantities') or {}
+        label_document, label_revision = get_label_profiles_snapshot()
+    except (ValueError, TypeError):
+        return jsonify(success=False, message='Saved label profiles are invalid. Contact your administrator.'), 400
+    if ('label_profiles_revision' in data
+            and data['label_profiles_revision'] != label_revision):
+        return label_profiles_conflict()
+    try:
+        product_ids, quantities = bounded_label_selection(data['product_ids'], data.get('quantities', {}))
+    except ValueError as error:
+        return jsonify(success=False, message=str(error)), 400
+
+    try:
 
         products = Product.query.filter(
             Product.id.in_(product_ids), Product.branch_id == get_current_branch_id()
@@ -7594,7 +7692,7 @@ def generate_barcode_labels():
             return jsonify({'success': False, 'message': 'No products found'}), 404
 
         try:
-            profile = resolve_profile(get_label_profiles(), data.get('profile_id'))
+            profile = resolve_profile(label_document, data.get('profile_id'))
         except ValueError as error:
             return jsonify({'success': False, 'message': str(error)}), 400
         geometry = profile['geometry']

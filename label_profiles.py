@@ -5,9 +5,43 @@ formats consume the same resolved geometry, never a mutable global selection.
 """
 import math
 import re
+import hashlib
+import json
 
 
 PROFILE_LIMIT = 50
+PRODUCT_LIMIT = 100
+LABEL_RUN_LIMIT = 5000
+
+
+def profiles_revision(branch_id, raw_value, legacy_document=None):
+    """Opaque branch-scoped token; persisted bytes are the CAS source of truth."""
+    source = raw_value if raw_value is not None else json.dumps(
+        legacy_document, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return hashlib.sha256(f'{branch_id}:{source}'.encode('utf-8')).hexdigest()
+
+
+def bounded_label_selection(product_ids, quantities):
+    """Bound work before querying/rendering; deduplicate in selection order.
+
+    Preserve the legacy per-product quantity clamp (1..500), then bound the
+    total requested run, including IDs which may not exist in this branch.
+    """
+    if not product_ids or len(product_ids) > PRODUCT_LIMIT:
+        raise ValueError(f'Select between 1 and {PRODUCT_LIMIT} products')
+    if any(type(value) is not int or value < 1 for value in product_ids):
+        raise ValueError('Invalid product selection')
+    ids = list(dict.fromkeys(product_ids))
+    counts = {}
+    for product_id in ids:
+        try:
+            qty = int(quantities.get(str(product_id), 1))
+        except (TypeError, ValueError, OverflowError):
+            qty = 1
+        counts[str(product_id)] = max(1, min(qty, 500))
+    if sum(counts.values()) > LABEL_RUN_LIMIT:
+        raise ValueError(f'Print at most {LABEL_RUN_LIMIT} labels per run')
+    return ids, counts
 GEOMETRY_LIMITS = {
     'label_width_mm': (10, 200),
     'label_height_mm': (5, 100),
