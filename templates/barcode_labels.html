@@ -7,7 +7,7 @@
     <title>Barcode Labels ({{ label_count }})</title>
     <style id="label-page-style">
       /* One printed page = one label row: page height is the roll pitch
-         (label height + gap) so the feeder aligns with every gap. */
+         (label height + vertical gap) so the feeder aligns with every gap. */
       @page { size: {{ '%g' % geometry.page_width_mm }}mm {{ '%g' % geometry.row_pitch_mm }}mm; margin: 0; }
     </style>
     <style>
@@ -34,7 +34,7 @@
         display: grid;
         grid-template-columns: repeat({{ geometry.columns }}, {{ '%g' % geometry.label_width_mm }}mm);
         column-gap: {{ '%g' % geometry.gap_mm }}mm;
-        margin-bottom: {{ '%g' % geometry.gap_mm }}mm;
+        margin-bottom: {{ '%g' % geometry.label_vertical_gap_mm }}mm;
         break-after: page;
         page-break-after: always;
       }
@@ -52,6 +52,14 @@
         background: white;
       }
       .label svg { display: block; max-width: {{ '%g' % (geometry.label_width_mm - 2) }}mm; }
+      .label-content {
+        width: calc(100% - {{ '%g' % geometry.label_offset_x_mm }}mm);
+        position: relative;
+        left: {{ '%g' % (geometry.label_offset_x_mm / 2) }}mm;
+        top: {{ '%g' % geometry.label_offset_y_mm }}mm;
+        display: flex; flex-direction: column; align-items: center;
+      }
+      .label-content svg { max-width: 100%; height: auto; flex-shrink: 0; }
       .label .name {
         margin-top: 0.4mm;
         font-size: 6pt;
@@ -84,8 +92,9 @@
       <button type="button" onclick="window.close()">Close</button>
     </div>
     <p class="print-help">
+      <strong>{{ profile.name }}</strong>{% if profile.printer_name %} · Select printer: {{ profile.printer_name }}{% endif %}<br />
       {{ label_count }} labels · {{ '%g' % geometry.label_width_mm }}×{{ '%g' % geometry.label_height_mm }} mm,
-      {{ geometry.columns }} per row with {{ '%g' % geometry.gap_mm }} mm gaps.
+      {{ geometry.columns }} per row · {{ '%g' % geometry.gap_mm }} mm horizontal gap · {{ '%g' % geometry.label_vertical_gap_mm }} mm vertical gap.
       Print at <strong>100% / Actual size</strong> with <strong>no margins</strong> on the
       {{ '%g' % geometry.page_width_mm }} mm label roll.
     </p>
@@ -94,9 +103,11 @@
         <section class="label-row">
           {% for label in row.labels %}
             <div class="label">
+              <div class="label-content">
               {{ label.svg | safe }}
               <div class="name">{{ label.name }}</div>
               <div class="price">{{ label.price_display }}</div>
+              </div>
             </div>
           {% endfor %}
           {% for _ in row.fillers %}<div class="label label--empty"></div>{% endfor %}

@@ -5598,7 +5598,20 @@
             </div>
           </div>
           <div class="card-body">
-            <p class="text-muted mb-3">Match these to your physical label roll — the print window paginates one row of labels per page.</p>
+            <p class="text-muted mb-3">Save label rolls by printer reference. Choose the printer manually in the print dialog; profiles do not route printing.</p>
+            <div id="label-profile-editor" oninput="if (event.target.id !== 'label-profile-select') captureLabelProfileEdits()">
+            <label class="form-label" for="label-profile-select">Label profile</label>
+            <div class="d-flex gap-2 mb-3">
+              <select class="form-select" id="label-profile-select" onchange="selectLabelProfile(this.value)"></select>
+              <button type="button" class="btn btn-outline-primary" onclick="addLabelProfile(false)">Add</button>
+              <button type="button" class="btn btn-outline-secondary" onclick="addLabelProfile(true)">Duplicate</button>
+            </div>
+            <div class="row g-3 mb-3">
+              <div class="col-md-6"><label class="form-label" for="label-profile-name">Name</label><input class="form-control" id="label-profile-name" maxlength="80" /></div>
+              <div class="col-md-6"><label class="form-label" for="label-profile-printer">Printer reference (optional)</label><input class="form-control" id="label-profile-printer" maxlength="160" /></div>
+            </div>
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="label-profile-disabled" /><label class="form-check-label" for="label-profile-disabled">Disabled</label></div>
+            <div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="label-profile-default" /><label class="form-check-label" for="label-profile-default">Default profile</label></div>
             <div class="row g-3">
               <div class="col-6 col-md-3">
                 <label class="form-label" for="label-width-mm">Label width (mm)</label>
@@ -5609,7 +5622,7 @@
                 <input type="number" class="form-control" id="label-height-mm" min="5" max="100" step="0.5" />
               </div>
               <div class="col-6 col-md-3">
-                <label class="form-label" for="label-gap-mm">Gap between labels (mm)</label>
+                <label class="form-label" for="label-gap-mm">Horizontal gap (mm)</label>
                 <input type="number" class="form-control" id="label-gap-mm" min="0" max="20" step="0.5" />
               </div>
               <div class="col-6 col-md-3">
@@ -5617,9 +5630,15 @@
                 <input type="number" class="form-control" id="label-columns" min="1" max="10" step="1" />
               </div>
             </div>
-            <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>Print the label sheet at 100% / Actual size with no margins.</div>
+            <div class="row g-3 mt-1">
+              <div class="col-md-4"><label class="form-label" for="label-vertical-gap-mm">Vertical gap (mm)</label><input type="number" class="form-control" id="label-vertical-gap-mm" min="0" max="20" step="0.5" /></div>
+              <div class="col-md-4"><label class="form-label" for="label-offset-x-mm">X offset (mm)</label><input type="number" class="form-control" id="label-offset-x-mm" min="0" max="10" step="0.1" /></div>
+              <div class="col-md-4"><label class="form-label" for="label-offset-y-mm">Y offset (mm)</label><input type="number" class="form-control" id="label-offset-y-mm" min="0" max="10" step="0.1" /></div>
+            </div>
+            </div>
+            <div class="form-text mt-3"><i class="bi bi-info-circle me-1"></i>Print the label sheet at 100% / Actual size with no margins. Changes apply only after saving all profiles.</div>
             <button type="button" class="btn btn-primary mt-3" id="save-label-printing-btn" onclick="saveLabelPrintingSettings()">
-              <i class="bi bi-save me-1"></i>Save label printing
+              <i class="bi bi-save me-1"></i>Save all label profiles
             </button>
             <div class="alert alert-light border mt-3 mb-0 py-2" id="label-geometry-access-note" style="display: none;">
               Manager access is required to change label geometry.
@@ -6813,6 +6832,9 @@
               at <strong>100% / Actual size</strong> on the label roll.
             </div>
 
+            <label class="form-label" for="barcode-label-profile">Saved label profile</label>
+            <select class="form-select mb-2" id="barcode-label-profile" onchange="updateLabelProfileSummary()"></select>
+            <p class="text-muted small" id="barcode-label-profile-summary" aria-live="polite"></p>
             <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-2 mb-3">
               <div class="input-group flex-grow-1">
                 <span class="input-group-text" aria-hidden="true">
@@ -9398,20 +9420,7 @@
         const receiptPrinterSaveButton = document.getElementById("save-receipt-printer-btn");
         if (receiptPrinterSaveButton) receiptPrinterSaveButton.disabled = !hasManagerAccess();
 
-        const labelGeometry = APP_SETTINGS.labelGeometry || {};
-        const labelFieldMap = {
-          "label-width-mm": labelGeometry.label_width_mm,
-          "label-height-mm": labelGeometry.label_height_mm,
-          "label-gap-mm": labelGeometry.label_gap_mm,
-          "label-columns": labelGeometry.label_columns,
-        };
-        Object.entries(labelFieldMap).forEach(([id, value]) => {
-          const field = document.getElementById(id);
-          if (field && document.activeElement !== field) {
-            field.value = value === null || value === undefined ? "" : value;
-          }
-          if (field) field.disabled = !hasManagerAccess();
-        });
+        refreshLabelProfilesUI();
         const labelAccessNote = document.getElementById("label-geometry-access-note");
         if (labelAccessNote) labelAccessNote.style.display = hasManagerAccess() ? "none" : "block";
         const labelPrintingSaveButton = document.getElementById("save-label-printing-btn");
@@ -9475,6 +9484,8 @@
 
       let startupSettingsRequest = null;
       function loadSettings() {
+        const settingsBranchId = currentBranch?.id;
+        if (typeof ensureLabelProfileBranch === "function") ensureLabelProfileBranch();
         return fetch("/api/settings", {cache: "no-store"})
           .then((response) => {
             if (!response.ok) throw new Error("Unable to load settings");
@@ -9493,6 +9504,7 @@
               ...APP_SETTINGS.labelGeometry,
               ...(data.label_geometry || {}),
             };
+            if (typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
             APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
             APP_SETTINGS.receiptCustomization = {
               ...APP_SETTINGS.receiptCustomization,
@@ -9537,6 +9549,7 @@
             }
           })
           .catch((error) => {
+            if (String(settingsBranchId) !== String(currentBranch?.id)) return;
             console.error("Error loading settings:", error);
             if ((typeof dashboardBranchStale !== "undefined" && dashboardBranchStale) ||
                 (typeof dashboardSessionStale !== "undefined" && dashboardSessionStale)) return;
@@ -9553,6 +9566,7 @@
                 ...APP_SETTINGS.labelGeometry,
                 ...(data.label_geometry || {}),
               };
+              if (typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
               APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
               APP_SETTINGS.receiptCustomization = {
                 ...APP_SETTINGS.receiptCustomization,
@@ -9594,6 +9608,8 @@
           })
           .then((data) => {
             if (String(data?.branch_id) !== String(branchId)) return;
+            if (String(currentBranch?.id) === String(branchId) &&
+                typeof acceptLabelProfiles === "function") acceptLabelProfiles(data);
             fresh = true;
             return data;
           })
@@ -12172,6 +12188,157 @@
           });
       }
 
+      // Label profiles: saved print state and editable drafts are deliberately separate.
+      let labelProfileState = { branchId: null, saved: null, draft: null, selectedId: null, dirty: false };
+      const LABEL_PROFILE_FIELDS = {
+        "label-width-mm": ["label_width_mm", 10, 200, 32],
+        "label-height-mm": ["label_height_mm", 5, 100, 19],
+        "label-gap-mm": ["label_gap_mm", 0, 20, 3],
+        "label-columns": ["label_columns", 1, 10, 3],
+        "label-vertical-gap-mm": ["label_vertical_gap_mm", 0, 20, 0],
+        "label-offset-x-mm": ["label_offset_x_mm", 0, 10, 0],
+        "label-offset-y-mm": ["label_offset_y_mm", 0, 10, 0],
+      };
+
+      function ensureLabelProfileBranch() {
+        const branchId = String(currentBranch?.id ?? "");
+        if (labelProfileState.branchId === branchId) return;
+        labelProfileState = { branchId, saved: null, draft: null, selectedId: null, dirty: false };
+        APP_SETTINGS.labelProfiles = null;
+        renderLabelProfileEditor();
+        refreshLabelPrintProfiles();
+      }
+
+      function acceptLabelProfiles(data) {
+        ensureLabelProfileBranch();
+        if (String(data.branch_id) !== labelProfileState.branchId) return;
+        const legacyGeometry = Object.fromEntries(Object.values(LABEL_PROFILE_FIELDS).map(([key, , , fallback]) =>
+          [key, data.label_geometry?.[key] ?? fallback]));
+        const profiles = data.label_profiles || { profiles: [{ id: "default", name: "Default", printer_name: "", enabled: true, geometry: legacyGeometry }], default_profile_id: "default" };
+        labelProfileState.saved = JSON.parse(JSON.stringify(profiles));
+        APP_SETTINGS.labelProfiles = labelProfileState.saved;
+        if (!labelProfileState.dirty) {
+          labelProfileState.draft = JSON.parse(JSON.stringify(profiles));
+          if (!profiles.profiles.some(p => p.id === labelProfileState.selectedId)) {
+            labelProfileState.selectedId = profiles.default_profile_id || profiles.profiles[0]?.id;
+          }
+          renderLabelProfileEditor();
+        }
+        refreshLabelPrintProfiles();
+      }
+
+      function labelProfileOption(select, profile, isDefault = false) {
+        const option = document.createElement("option");
+        option.value = profile.id;
+        option.textContent = `${profile.name}${profile.enabled ? "" : " (disabled)"}${isDefault ? " (default)" : ""}`;
+        select.appendChild(option);
+      }
+
+      function renderLabelProfileEditor() {
+        const state = labelProfileState;
+        const select = document.getElementById("label-profile-select");
+        if (!select) return;
+        select.textContent = "";
+        (state.draft?.profiles || []).forEach(p => labelProfileOption(select, p, p.id === state.draft.default_profile_id));
+        select.value = state.selectedId || "";
+        const profile = state.draft?.profiles.find(p => p.id === state.selectedId);
+        for (const [id, [key]] of Object.entries(LABEL_PROFILE_FIELDS)) {
+          const field = document.getElementById(id);
+          if (field) field.value = profile?.geometry[key] ?? "";
+        }
+        for (const [id, value] of [["label-profile-name", profile?.name], ["label-profile-printer", profile?.printer_name]]) {
+          const field = document.getElementById(id);
+          if (field) field.value = value || "";
+        }
+        const disabled = document.getElementById("label-profile-disabled");
+        const defaultField = document.getElementById("label-profile-default");
+        if (disabled) disabled.checked = profile ? !profile.enabled : false;
+        if (defaultField) defaultField.checked = Boolean(profile && profile.id === state.draft.default_profile_id);
+        document.querySelectorAll("#label-profile-editor input, #label-profile-editor select, #label-profile-editor button").forEach(field => {
+          field.disabled = !hasManagerAccess() || !state.draft;
+        });
+      }
+
+      function refreshLabelProfilesUI() {
+        ensureLabelProfileBranch();
+        // Do not repaint field values here: currency/receipt saves also apply settings UI.
+        document.querySelectorAll("#label-profile-editor input, #label-profile-editor select, #label-profile-editor button").forEach(field => {
+          field.disabled = !hasManagerAccess() || !labelProfileState.draft;
+        });
+        refreshLabelPrintProfiles();
+      }
+
+      function captureLabelProfileEdits() {
+        if (!hasManagerAccess()) return;
+        const state = labelProfileState;
+        const profile = state.draft?.profiles.find(p => p.id === state.selectedId);
+        if (!profile) return;
+        profile.name = document.getElementById("label-profile-name").value;
+        profile.printer_name = document.getElementById("label-profile-printer").value;
+        profile.enabled = !document.getElementById("label-profile-disabled").checked;
+        for (const [id, [key]] of Object.entries(LABEL_PROFILE_FIELDS)) {
+          const raw = document.getElementById(id).value;
+          profile.geometry[key] = raw === "" ? "" : Number(raw);
+        }
+        if (document.getElementById("label-profile-default").checked) state.draft.default_profile_id = profile.id;
+        else if (state.draft.default_profile_id === profile.id) state.draft.default_profile_id = null;
+        state.dirty = JSON.stringify(state.draft) !== JSON.stringify(state.saved);
+        const select = document.getElementById("label-profile-select");
+        select.textContent = "";
+        state.draft.profiles.forEach(p => labelProfileOption(select, p, p.id === state.draft.default_profile_id));
+        select.value = state.selectedId;
+      }
+
+      function selectLabelProfile(id) {
+        labelProfileState.selectedId = id;
+        renderLabelProfileEditor();
+      }
+
+      function addLabelProfile(duplicate) {
+        if (!requireCapability("admin") || !labelProfileState.draft) return;
+        captureLabelProfileEdits();
+        const state = labelProfileState;
+        const source = duplicate ? state.draft.profiles.find(p => p.id === state.selectedId) : null;
+        const profile = source ? JSON.parse(JSON.stringify(source)) : {
+          name: "New profile", printer_name: "", enabled: true,
+          geometry: Object.fromEntries(Object.values(LABEL_PROFILE_FIELDS).map(([key, , , fallback]) => [key, fallback])),
+        };
+        profile.id = `label-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        if (source) profile.name += " (copy)";
+        state.draft.profiles.push(profile);
+        state.selectedId = profile.id;
+        state.dirty = true;
+        renderLabelProfileEditor();
+      }
+
+      function selectedLabelPrintProfile() {
+        if (labelProfileState.branchId !== String(currentBranch?.id ?? "")) return null;
+        const id = document.getElementById("barcode-label-profile")?.value;
+        return labelProfileState.saved?.profiles.find(p => p.id === id && p.enabled) || null;
+      }
+
+      function refreshLabelPrintProfiles() {
+        const select = document.getElementById("barcode-label-profile");
+        if (!select) return;
+        const previous = select.value;
+        select.textContent = "";
+        const saved = labelProfileState.branchId === String(currentBranch?.id ?? "") ? labelProfileState.saved : null;
+        const enabled = saved?.profiles.filter(p => p.enabled) || [];
+        enabled.forEach(p => labelProfileOption(select, p, p.id === saved.default_profile_id));
+        select.value = enabled.some(p => p.id === previous) ? previous :
+          (enabled.find(p => p.id === saved?.default_profile_id)?.id || enabled[0]?.id || "");
+        select.disabled = !enabled.length;
+        updateLabelProfileSummary();
+      }
+
+      function updateLabelProfileSummary() {
+        const summary = document.getElementById("barcode-label-profile-summary");
+        if (!summary) return;
+        const profile = selectedLabelPrintProfile();
+        const g = profile?.geometry;
+        summary.textContent = profile ? `${profile.name}: ${g.label_width_mm} × ${g.label_height_mm} mm, ${g.label_columns} columns; gaps H ${g.label_gap_mm} / V ${g.label_vertical_gap_mm ?? 0} mm; offsets X ${g.label_offset_x_mm ?? 0} / Y ${g.label_offset_y_mm ?? 0} mm. Printer reference: ${profile.printer_name || "not set"}. Choose printer manually.` : "No enabled saved profiles available. Load settings or enable and save a profile.";
+      }
+
       function saveReceiptPrinterSettings() {
         const receiptPaperSize = document.querySelector('input[name="receipt-paper-size"]:checked')?.value;
         if (!receiptPaperSize) return;
@@ -12205,6 +12372,9 @@
           "label-height-mm": "label_height_mm",
           "label-gap-mm": "label_gap_mm",
           "label-columns": "label_columns",
+          "label-vertical-gap-mm": "label_vertical_gap_mm",
+          "label-offset-x-mm": "label_offset_x_mm",
+          "label-offset-y-mm": "label_offset_y_mm",
         };
         for (const [id, key] of Object.entries(labelFields)) {
           const field = document.getElementById(id);
@@ -12220,17 +12390,35 @@
       }
 
       function saveLabelPrintingSettings() {
-        const labelGeometry = getLabelGeometryPayload();
-        if (!labelGeometry) return;
+        if (!requireCapability("admin")) return;
+        ensureLabelProfileBranch();
+        captureLabelProfileEdits();
+        if (!labelProfileState.draft) return;
+        const profiles = JSON.parse(JSON.stringify(labelProfileState.draft));
+        for (const profile of profiles.profiles) {
+          if (!profile.name.trim()) { showToast("Every label profile needs a name", "error"); return; }
+          for (const [key, min, max] of Object.values(LABEL_PROFILE_FIELDS)) {
+            const raw = profile.geometry[key];
+            const value = Number(raw);
+            if (raw === "" || !Number.isFinite(value) || value < min || value > max ||
+                (key === "label_columns" && !Number.isInteger(value))) {
+              showToast(`Invalid ${key} in ${profile.name}: use ${min}–${max}`, "error"); return;
+            }
+            profile.geometry[key] = value;
+          }
+        }
+        if (!profiles.profiles.some(p => p.id === profiles.default_profile_id && p.enabled)) {
+          showToast("Choose an enabled default label profile", "error"); return;
+        }
+        const submittedDraft = JSON.stringify(labelProfileState.draft);
         return saveSettingsPayload(
-          { label_geometry: labelGeometry },
+          { label_profiles: profiles },
           "save-label-printing-btn",
           "Label printing settings saved",
           (data) => {
-            APP_SETTINGS.labelGeometry = {
-              ...APP_SETTINGS.labelGeometry,
-              ...(data.label_geometry || {}),
-            };
+            // Preserve any edits made while the request was in flight.
+            labelProfileState.dirty = JSON.stringify(labelProfileState.draft) !== submittedDraft;
+            acceptLabelProfiles({ ...data, label_profiles: data.label_profiles || profiles });
           }
         );
       }
@@ -12965,12 +13153,12 @@
           differs("receipt-website", receipt.website) || differs("receipt-profile-paper-size", editorPaper) ||
           showBranchDiffers ||
           differs("receipt-footer-message", receipt.footer_message) ||
-          Object.entries({"label-width-mm": "label_width_mm", "label-height-mm": "label_height_mm",
+          (typeof labelProfileState !== "undefined" ? labelProfileState.dirty : Object.entries({"label-width-mm": "label_width_mm", "label-height-mm": "label_height_mm",
             "label-gap-mm": "label_gap_mm", "label-columns": "label_columns"}).some(([id, key]) => {
               const field = document.getElementById(id);
               return field && !field.disabled && (field.value === "" ||
                 Number(field.value) !== Number(APP_SETTINGS.labelGeometry[key]));
-            }) ||
+            })) ||
           Array.from(document.querySelectorAll('input[name="receipt-paper-size"]')).some((field) =>
             !field.disabled && field.checked !== (field.value === APP_SETTINGS.receiptPaperSize)) ||
           Boolean(document.getElementById("settings-ai-api-key")?.value.trim());
@@ -13261,6 +13449,7 @@
             // Do not repaint new-branch widgets while old forms/cart still exist.
             invalidateProductsCache();
             currentBranch = data.branch;
+            if (typeof ensureLabelProfileBranch === "function") ensureLabelProfileBranch();
             if (typeof currentActiveShift !== "undefined") {
               currentActiveShift = null;
               if (typeof renderPOSShiftBar === "function") renderPOSShiftBar(null);
@@ -20167,6 +20356,7 @@
       let barcodeLabelPrefill = null;
       function showBarcodeLabelDialog(prefillIds = null) {
         if (!requireCapability("labels")) return;
+        if (typeof refreshLabelPrintProfiles === "function") refreshLabelPrintProfiles();
         barcodeLabelPrefill = Array.isArray(prefillIds) && prefillIds.length
           ? new Set(prefillIds.map((id) => String(id)))
           : null;
@@ -20374,6 +20564,11 @@
         if (!requireCapability("labels")) return;
         const printUrl = dashboardIdentityUrl("/api/products/barcode_labels/print");
         if (!printUrl) return false;
+        const profileId = typeof selectedLabelPrintProfile === "function" ? selectedLabelPrintProfile()?.id : null;
+        if (typeof selectedLabelPrintProfile === "function" && !profileId) {
+          showToast("Choose an enabled saved label profile before printing", "warning");
+          return false;
+        }
         const selectedProducts = [];
         const quantities = {};
         document
@@ -20413,6 +20608,13 @@
           quantitiesInput.value = JSON.stringify(quantities);
 
           form.append(idsInput, quantitiesInput);
+          if (profileId) {
+            const profileInput = document.createElement("input");
+            profileInput.type = "hidden";
+            profileInput.name = "profile_id";
+            profileInput.value = profileId;
+            form.append(profileInput);
+          }
           document.body.appendChild(form);
           const submitted = navigatePrintFrame(printFrame, () => form.submit());
           form.remove();

@@ -62,7 +62,7 @@ def test_scoped_save_functions_send_only_their_own_configuration():
     label_block = DASHBOARD.split('function saveLabelPrintingSettings()', 1)[1].split(
         'function saveSettings()', 1
     )[0]
-    assert 'label_geometry' in label_block
+    assert 'label_profiles' in label_block
     assert 'receipt_paper_size' not in label_block
 
 

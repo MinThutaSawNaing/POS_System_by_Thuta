@@ -109,6 +109,7 @@ import zlib
 import sqlite3
 from contextlib import closing
 from urllib.parse import urlsplit
+from label_profiles import complete_geometry, resolve_profile, validate_profiles
 from cryptography.fernet import Fernet, InvalidToken
 
 # Import AI Agent modules
@@ -4433,6 +4434,7 @@ def api_settings():
             'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': get_label_geometry(branch),
+            'label_profiles': get_label_profiles(branch),
             'receipt_customization': get_receipt_customization_settings(branch),
             'po_template': get_po_template_settings(branch),
             'mmqr_url': mmqr_url(get_branch_setting('mmqr_filename', '', branch_id)),
@@ -4486,6 +4488,30 @@ def api_settings():
                 }), 400
             updated_settings[branch_setting_key(branch_id, key)] = str(normalized)
 
+    if 'label_profiles' in data:
+        try:
+            profiles = validate_profiles(data['label_profiles'])
+        except ValueError as error:
+            return jsonify({'success': False, 'message': str(error)}), 400
+        updated_settings[branch_setting_key(branch_id, 'label_profiles')] = json.dumps(profiles)
+    elif label_geometry is not None:
+        # Keep older clients useful: their single-layout save edits only the
+        # default profile, preserving all other saved printer setups.
+        stored = AppSetting.query.filter_by(key=branch_setting_key(branch_id, 'label_profiles')).first()
+        if stored:
+            profiles = get_label_profiles(branch)
+            for profile in profiles['profiles']:
+                if profile['id'] == profiles['default_profile_id']:
+                    for key in LABEL_DEFAULTS:
+                        if key in label_geometry:
+                            profile['geometry'][key] = normalize_label_setting(key, label_geometry[key])
+                    if 'label_gap_mm' in label_geometry:
+                        profile['geometry']['label_vertical_gap_mm'] = profile['geometry']['label_gap_mm']
+            try:
+                updated_settings[branch_setting_key(branch_id, 'label_profiles')] = json.dumps(validate_profiles(profiles))
+            except ValueError as error:
+                return jsonify({'success': False, 'message': str(error)}), 400
+
     customization = data.get('receipt_customization')
     if customization is not None:
         try:
@@ -4511,6 +4537,7 @@ def api_settings():
             'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': get_label_geometry(branch),
+            'label_profiles': get_label_profiles(branch),
             'receipt_customization': get_receipt_customization_settings(branch),
         })
     
@@ -7383,21 +7410,41 @@ def normalize_label_setting(key, value):
     return int(number) if key == 'label_columns' else round(number, 1)
 
 
-def get_label_geometry(branch=None):
+def get_legacy_label_geometry(branch=None):
     """Effective label sheet geometry (stored settings with safe fallbacks)."""
     branch_id = branch.id if branch else None
     geometry = {}
     for key, fallback in LABEL_DEFAULTS.items():
         normalized = normalize_label_setting(key, get_branch_setting(key, fallback, branch_id))
         geometry[key] = fallback if normalized is None else normalized
-    geometry['columns'] = geometry['label_columns']
-    geometry['gap_mm'] = geometry['label_gap_mm']
-    geometry['page_width_mm'] = (
-        geometry['label_width_mm'] * geometry['label_columns']
-        + geometry['label_gap_mm'] * (geometry['label_columns'] - 1)
-    )
-    geometry['row_pitch_mm'] = geometry['label_height_mm'] + geometry['label_gap_mm']
-    return geometry
+    return complete_geometry(geometry)
+
+
+def get_label_profiles(branch=None):
+    """Branch-only saved profiles, or a non-destructive legacy default.
+
+    Do not use installation-wide fallback for the profile document: a profile
+    ID from another branch must never select stock in the current branch.
+    """
+    branch_id = branch.id if branch else get_current_branch_id() if has_request_context() else None
+    setting = (AppSetting.query.filter_by(key=branch_setting_key(branch_id, 'label_profiles')).first()
+               if branch_id is not None else None)
+    if setting:
+        try:
+            return validate_profiles(json.loads(setting.value))
+        except (ValueError, TypeError):
+            # Invalid stored profiles must not silently print different stock.
+            raise ValueError('Saved label profiles are invalid. Contact your administrator.') from None
+    geometry = get_legacy_label_geometry(branch)
+    return {'default_profile_id': 'default', 'profiles': [
+        {'id': 'default', 'name': 'Default label profile', 'printer_name': '',
+         'enabled': True, 'geometry': {key: geometry[key] for key in (
+             *LABEL_DEFAULTS, 'label_vertical_gap_mm', 'label_offset_x_mm', 'label_offset_y_mm')}}
+    ]}
+
+
+def get_label_geometry(branch=None, profile_id=None):
+    return resolve_profile(get_label_profiles(branch), profile_id)['geometry']
 
 
 def build_label_barcode_svg(value, max_width_mm=29.0, height_mm=8.0):
@@ -7444,7 +7491,7 @@ def build_label_barcode_svg(value, max_width_mm=29.0, height_mm=8.0):
 
 @app.route('/api/products/barcode_labels/print', methods=['POST'])
 def print_barcode_labels():
-    """Label sheet as a print-ready window page (32x19mm labels, 3 per row)."""
+    """Print-ready thermal rows using the job's branch-scoped label profile."""
     if 'user_id' not in session:
         return jsonify({'error': 'Unauthorized'}), 401
     if session.get('role') not in ADMIN_ROLES:
@@ -7473,7 +7520,11 @@ def print_barcode_labels():
     products_by_id = {product.id: product for product in products}
 
     labels = []
-    geometry = get_label_geometry()
+    try:
+        profile = resolve_profile(get_label_profiles(), request.form.get('profile_id'))
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+    geometry = profile['geometry']
     # Barcode footprint scales with the configured label so content always fits.
     svg_max_width = max(5.0, geometry['label_width_mm'] - 3.0)
     svg_height = max(4.0, min(12.0, geometry['label_height_mm'] * 0.45))
@@ -7508,6 +7559,7 @@ def print_barcode_labels():
         'barcode_labels.html',
         rows=rows,
         geometry=geometry,
+        profile=profile,
         label_count=len(labels),
         auto_print=request.args.get('autoprint') == '1',
     ))
@@ -7524,8 +7576,12 @@ def generate_barcode_labels():
         return jsonify({'success': False, 'message': 'Manager access required'}), 403
 
     data = request.get_json()
-    if not data or 'product_ids' not in data:
+    if not isinstance(data, dict) or 'product_ids' not in data:
         return jsonify({'success': False, 'message': 'Missing product IDs'}), 400
+    if (not isinstance(data['product_ids'], list)
+            or any(type(value) is not int for value in data['product_ids'])
+            or not isinstance(data.get('quantities', {}), dict)):
+        return jsonify({'success': False, 'message': 'Invalid product IDs or label quantities'}), 400
 
     try:
         product_ids = data.get('product_ids') or []
@@ -7537,116 +7593,88 @@ def generate_barcode_labels():
         if not products:
             return jsonify({'success': False, 'message': 'No products found'}), 404
 
-        buffer = io.BytesIO()
-
-        # Label dimensions (points, 1mm = 2.83465 points)
-        geometry = get_label_geometry()
+        try:
+            profile = resolve_profile(get_label_profiles(), data.get('profile_id'))
+        except ValueError as error:
+            return jsonify({'success': False, 'message': str(error)}), 400
+        geometry = profile['geometry']
         columns = geometry['label_columns']
         label_width = geometry['label_width_mm'] * MM_TO_PT
         label_height = geometry['label_height_mm'] * MM_TO_PT
         horizontal_gap = geometry['label_gap_mm'] * MM_TO_PT
-        vertical_gap = horizontal_gap
-
-        page_width = (label_width * columns) + (horizontal_gap * (columns - 1))
-        page_height = (label_height * 10) + (vertical_gap * 9)
-
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=(page_width, page_height),
-            rightMargin=0, leftMargin=0,
-            topMargin=0, bottomMargin=0
-        )
-
-        elements = []
-        styles = getSampleStyleSheet()
-        normal_style = styles["Normal"]
-        normal_style.fontSize = 8
-        normal_style.alignment = 1  # center
-
-        label_list = []
-
-        # Add products based on explicitly requested label quantities
-        for product in products:
-            raw_qty = quantities.get(str(product.id), 1)
+        page_width = geometry['page_width_mm'] * MM_TO_PT
+        page_height = geometry['row_pitch_mm'] * MM_TO_PT
+        offset_x = geometry['label_offset_x_mm'] * MM_TO_PT
+        offset_y = geometry['label_offset_y_mm'] * MM_TO_PT
+        buffer = io.BytesIO()
+        from reportlab.pdfgen.canvas import Canvas
+        from xml.sax.saxutils import escape
+        canvas = Canvas(buffer, pagesize=(page_width, page_height))
+        canvas.setTitle(f"Barcode labels - {profile['name']}")
+        normal_style = getSampleStyleSheet()['Normal']
+        normal_style.fontSize = 6
+        normal_style.leading = 7
+        normal_style.alignment = 1
+        labels = []
+        products_by_id = {product.id: product for product in products}
+        for product_id in product_ids:
+            product = products_by_id.get(product_id)
+            if product is None:
+                continue
             try:
-                qty = int(raw_qty)
+                qty = int(quantities.get(str(product.id), 1))
             except (TypeError, ValueError):
                 qty = 1
-            qty = max(1, qty)
-            for _ in range(qty):
-                label_list.append(product)
-
-        # ✅ Build rows of 3 labels
-        for i in range(0, len(label_list), columns):
-            row_products = label_list[i:i + columns]
-            row_data = []
-
-            for product in row_products:
-                # Create barcode drawing
-                barcode_value = product.barcode if product.barcode else str(product.id)
-                barcode_drawing = createBarcodeDrawing(
-                    "Code128",
-                    value=barcode_value,
-                    barHeight=12,
-                    barWidth=0.8
+            labels.extend([product] * max(1, min(qty, LABEL_MAX_PER_PRODUCT)))
+        for index in range(0, len(labels), columns):
+            for column, product in enumerate(labels[index:index + columns]):
+                x = column * (label_width + horizontal_gap)
+                bottom = page_height - label_height
+                canvas.saveState()
+                clip = canvas.beginPath()
+                clip.rect(x, bottom, label_width, label_height)
+                canvas.clipPath(clip, stroke=0, fill=0)
+                inset = 0.8 * MM_TO_PT
+                content_width = max(1, label_width - 2 * inset - offset_x)
+                drawing = createBarcodeDrawing(
+                    'Code128', value=product.barcode or str(product.id),
+                    barHeight=max(4, min(12, geometry['label_height_mm'] * .45)) * MM_TO_PT,
+                    barWidth=1.0,
                 )
-
-                # Create text flowables
-                product_name = Paragraph(product.name, normal_style)
-                price = Paragraph(format_currency(product.price), normal_style)
-
-                # Stack vertically
-                label_table = Table(
-                    [[barcode_drawing],
-                     [product_name],
-                     [price]],
-                    colWidths=[label_width],
-                    rowHeights=[label_height * 0.55,
-                                label_height * 0.2,
-                                label_height * 0.25],
-                    style=TableStyle([
-                        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                        ('LEFTPADDING', (0, 0), (-1, -1), 0),
-                        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-                        ('TOPPADDING', (0, 0), (-1, -1), 0),
-                        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
-                    ])
-                )
-
-                row_data.append(label_table)
-
-            # Fill empty cells
-            while len(row_data) < columns:
-                row_data.append(Spacer(label_width, label_height))
-
-            # Add row of labels
-            t = Table(
-                [row_data],
-                colWidths=[label_width] * columns,
-                rowHeights=[label_height],
-                style=TableStyle([
-                    ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-                    ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                    ('LEFTPADDING', (0, 0), (-1, -1), 0),
-                    ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-                    ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
-                    ('TOPPADDING', (0, 0), (-1, -1), 0),
-                ])
-            )
-
-            elements.append(t)
-            if i + columns < len(label_list):
-                elements.append(Spacer(1, vertical_gap))
-
-        # Build PDF
-        doc.build(elements)
+                scale = min(1, content_width / drawing.width)
+                available_height = max(1, label_height - 2 * inset - offset_y)
+                text_height = min(21, available_height * .5)
+                barcode_height = min(drawing.height, max(1, available_height - text_height - 3))
+                top = page_height - inset - offset_y
+                canvas.saveState()
+                canvas.translate(x + inset + offset_x + (content_width - drawing.width * scale) / 2,
+                                 top - barcode_height)
+                canvas.scale(scale, barcode_height / drawing.height)
+                renderPDF.draw(drawing, canvas, 0, 0)
+                canvas.restoreState()
+                name_text = (product.name or f'Product #{product.id}')[:160]
+                name = Paragraph(escape(name_text), normal_style)
+                _, height = name.wrap(content_width, label_height)
+                max_name_height = max(1, text_height - 7)
+                # Match HTML's bounded product name and always reserve the price.
+                while height > max_name_height and len(name_text) > 1:
+                    name_text = name_text[:-1]
+                    name = Paragraph(escape(name_text) + '…', normal_style)
+                    _, height = name.wrap(content_width, label_height)
+                name_top = top - barcode_height - 1
+                name.drawOn(canvas, x + inset + offset_x, name_top - height)
+                price = Paragraph(escape(format_currency(product.price)), normal_style)
+                _, height_price = price.wrap(content_width, label_height)
+                price.drawOn(canvas, x + inset + offset_x, name_top - height - height_price - 1)
+                canvas.restoreState()
+            canvas.showPage()
+        canvas.save()
         buffer.seek(0)
 
-        # ✅ Inline view only (no forced download)
         response = make_response(buffer.getvalue())
         response.headers['Content-Type'] = 'application/pdf'
         response.headers['Content-Disposition'] = 'inline; filename=barcode_labels.pdf'
+        response.headers['Cache-Control'] = 'private, no-store, max-age=0'
         return response
 
     except Exception as e:
