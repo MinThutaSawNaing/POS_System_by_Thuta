@@ -426,6 +426,124 @@
       overscroll-behavior: contain;
       scrollbar-width: thin;
     }
+    #accounting-double-entry-modal .modal-header {
+      background: #f8f9fa;
+      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+    }
+    #accounting-double-entry-modal .accounting-de-summary {
+      background: #f8f9fa;
+      border: 1px solid var(--surface-border, #e0e0e0);
+      border-radius: 0.5rem;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+    }
+    #accounting-double-entry-modal .accounting-de-flow {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.45rem;
+      margin-top: 0.6rem;
+      padding-top: 0.6rem;
+      border-top: 1px dashed var(--surface-border, #d8d8d8);
+      font-size: 0.8125rem;
+    }
+    #accounting-double-entry-modal .accounting-de-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.55rem;
+      border-radius: 0.375rem;
+      font-weight: 600;
+      font-size: 0.78rem;
+      line-height: 1.25;
+    }
+    #accounting-double-entry-modal .accounting-de-chip-dr {
+      background: #e8f5e9;
+      color: #1b5e20;
+      border: 1px solid #c8e6c9;
+    }
+    #accounting-double-entry-modal .accounting-de-chip-cr {
+      background: #edf5ff;
+      color: #0043ce;
+      border: 1px solid rgba(15, 98, 254, 0.25);
+    }
+    #accounting-double-entry-modal .accounting-de-card {
+      background: #fff;
+      border: 1px solid var(--surface-border, #e0e0e0);
+      border-radius: 0.5rem;
+      overflow: hidden;
+      margin-bottom: 1rem;
+    }
+    #accounting-double-entry-modal .accounting-de-card:last-child {
+      margin-bottom: 0;
+    }
+    #accounting-double-entry-modal .accounting-de-card-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 1rem;
+      background: #f4f4f4;
+      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+      font-size: 0.85rem;
+    }
+    #accounting-double-entry-modal .accounting-de-table-wrap {
+      max-height: min(46vh, 420px);
+      overflow: auto;
+    }
+    #accounting-double-entry-modal .accounting-de-table {
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 0;
+    }
+    #accounting-double-entry-modal .accounting-de-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #f4f4f4;
+      color: #525252;
+      font-size: 0.73rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+    }
+    #accounting-double-entry-modal .accounting-de-table tbody tr.accounting-de-matched {
+      background: #f0f7ff;
+    }
+    #accounting-double-entry-modal .accounting-de-code {
+      display: inline-block;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.12rem 0.45rem;
+      border-radius: 0.25rem;
+      background: #f4f4f4;
+      border: 1px solid #dcdcdc;
+      color: #161616;
+      white-space: nowrap;
+    }
+    #accounting-double-entry-modal .accounting-de-dr {
+      text-align: right;
+      white-space: nowrap;
+      font-weight: 600;
+      color: #1b5e20;
+    }
+    #accounting-double-entry-modal .accounting-de-cr {
+      text-align: right;
+      white-space: nowrap;
+      font-weight: 600;
+      color: #0043ce;
+    }
+    #accounting-double-entry-modal .accounting-de-table tfoot td {
+      background: #f8f9fa;
+      border-top: 2px solid #c6c6c6;
+      font-weight: 700;
+      padding-top: 0.6rem;
+      padding-bottom: 0.6rem;
+    }
     #accounting-section [hidden] { display: none !important; }
   </style>
 
@@ -671,6 +789,7 @@
             <h5 class="h6 mb-1">Journals</h5>
             <p class="mb-1">Shows the complete list of every accounting entry recorded in the ledger.</p>
             <ul class="mb-0">
+              <li><strong>Double Entry</strong> (available on Journals, Expenses, Assets, Receivables, Payables, and Invoices) &rarr; opens the double-entry ledger breakdown for that voucher so you can see exactly which ledger received the <strong>Debit (DR)</strong> and which ledger received the <strong>Credit (CR)</strong>, with balanced totals.</li>
               <li><strong>New manual journal</strong> &rarr; lets you manually record a custom adjustment (for example, moving cash to bank). Total debits and credits must match for each location.</li>
               <li><strong>Reverse…</strong> (on a manual or expense row) &rarr; cancels a mistake by posting an equal opposite entry while keeping the original record for audit history.</li>
             </ul>
@@ -731,6 +850,39 @@
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Got it</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="accounting-double-entry-modal" tabindex="-1" aria-labelledby="accounting-double-entry-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <h3 class="modal-title h5 mb-0 d-inline-flex align-items-center gap-2" id="accounting-double-entry-title">
+              <i class="bi bi-journal-check text-primary" aria-hidden="true"></i>
+              <span>Double Entry</span>
+            </h3>
+            <span id="accounting-double-entry-ref" class="accounting-badge accounting-badge-info" hidden></span>
+            <span id="accounting-double-entry-currency" class="accounting-badge accounting-badge-neutral" hidden></span>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div id="accounting-double-entry-body" class="modal-body">
+          <div id="accounting-double-entry-error" class="alert alert-danger" role="alert" tabindex="-1" hidden></div>
+          <div id="accounting-double-entry-loading" class="accounting-skeleton-card" role="status" aria-label="Loading double entry" hidden>
+            <div class="small text-muted mb-2"><i class="bi bi-arrow-repeat accounting-spin me-1" aria-hidden="true"></i>Loading double-entry ledger postings…</div>
+            <div class="accounting-skeleton-row" style="width: 50%"></div>
+            <div class="accounting-skeleton-row" style="width: 100%"></div>
+            <div class="accounting-skeleton-row" style="width: 92%"></div>
+          </div>
+          <div id="accounting-double-entry-summary" class="accounting-de-summary" hidden></div>
+          <div id="accounting-double-entry-content"></div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <div id="accounting-double-entry-footer-note" class="small text-muted"></div>
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
         </div>
       </div>
     </div>

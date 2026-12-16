@@ -13,7 +13,7 @@ import json
 import re
 
 from flask import Blueprint, current_app, has_app_context, has_request_context, jsonify, request, session
-from sqlalchemy import event, func, inspect, select, text
+from sqlalchemy import case, event, func, inspect, select, text
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, attributes, selectinload
@@ -1486,6 +1486,343 @@ def _register_routes(service):
         ]
         next_values = [rows[-1].id] if has_more and rows else None
         return jsonify(page_response(items, size, has_more, next_values, journal_id=journal_id))
+
+    VOUCHER_PREFIXES = {
+        'sale': 'SI',
+        'sales-return': 'SR',
+        'purchase-invoice': 'PI',
+        'purchase-return': 'PR',
+        'supplier-payment': 'PV',
+        'supplier-bill': 'SB',
+        'collection': 'OR',
+        'expense': 'EX',
+        'manual': 'JV',
+        'reversal': 'RV',
+        'receipt': 'GR',
+        'transfer': 'TR',
+        'stock-adjustment': 'SA',
+        'asset-acquisition': 'FA',
+        'asset-depreciation': 'DP',
+        'asset-disposal': 'AD',
+        'opening': 'OB',
+        'activation-correction': 'AC',
+    }
+
+    def voucher_ref_for(source_type, journal_id, doc_number=None):
+        if doc_number:
+            return doc_number
+        prefix = VOUCHER_PREFIXES.get(source_type, 'JV')
+        return f'{prefix}-{journal_id:06d}'
+
+    @route('/double-entry')
+    def double_entry():
+        query_fields(('voucher_type', 'voucher_id', 'cursor', 'per_page'))
+        voucher_type = (request.args.get('voucher_type') or '').strip()
+        if voucher_type not in ('journal', 'expense', 'invoice', 'payable', 'receivable', 'asset'):
+            raise AccountingError('Invalid voucher type')
+        raw_id = (request.args.get('voucher_id') or '').strip()
+        if not re.fullmatch(r'[1-9][0-9]{0,9}', raw_id):
+            raise AccountingError('Voucher ID must be a positive integer')
+        voucher_id = int(raw_id)
+        size = bounded_page_size(AccountingError)
+        cursor_tuple = decode_cursor(('int',), AccountingError)
+        cursor_id = cursor_tuple[0] if cursor_tuple else None
+        if cursor_id is not None and voucher_type not in ('journal', 'expense', 'invoice'):
+            raise AccountingError('Open the individual journal to paginate its lines')
+
+        config = s.require_config()
+        currency = config.currency
+        journal_cols = (
+            s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.source_type,
+            s.Journal.source_key, s.Journal.currency, s.Journal.reversal_of,
+        )
+        max_voucher_journals = 50
+        has_more_entries = False
+        highlight_reference = None
+        voucher_meta = None
+        headers = []
+        note = None
+
+        if voucher_type in ('journal', 'expense'):
+            hq = db.session.query(*journal_cols).filter(s.Journal.id == voucher_id)
+            if voucher_type == 'expense':
+                hq = hq.filter(s.Journal.source_type == 'expense')
+            row = hq.first()
+            if row is None:
+                raise AccountingError(
+                    'Expense voucher not found' if voucher_type == 'expense' else 'Journal not found', 404
+                )
+            headers = [row]
+            if voucher_type == 'expense':
+                payee, sep, desc = row.memo.partition(': ')
+                subtitle = f'{payee} — {desc}' if sep else row.memo
+                title = f'Expense #{row.id}'
+            else:
+                subtitle = row.memo
+                title = f'Journal #{row.id}'
+            voucher_meta = dict(
+                type=voucher_type, id=row.id,
+                ref=voucher_ref_for(row.source_type, row.id),
+                title=title, subtitle=subtitle,
+                date=row.date.isoformat(), currency=row.currency,
+            )
+        elif voucher_type == 'invoice':
+            doc = get_document(voucher_id)
+            snap = doc.snapshot if isinstance(doc.snapshot, dict) else {}
+            party = None
+            if isinstance(snap.get('customer'), dict) and snap['customer'].get('name'):
+                party = snap['customer']['name']
+            elif snap.get('supplier_name'):
+                party = snap['supplier_name']
+            parts = [p for p in (
+                party,
+                snap.get('supplier_reference') or snap.get('transaction_id') or snap.get('workflow_id'),
+                f'Total {money(doc.total_minor)} {currency}',
+            ) if p]
+            row = db.session.query(*journal_cols).filter(s.Journal.source_key == doc.source_key).first()
+            if row is not None:
+                headers = [row]
+            else:
+                note = 'No ledger entries were posted for this zero-amount document.'
+            voucher_meta = dict(
+                type='invoice', id=doc.id,
+                ref=doc.number or f'DOC-{doc.id:06d}',
+                title=f'{doc.number or f"Document #{doc.id}"} · {doc.kind.replace("-", " ").title()}',
+                subtitle=' · '.join(parts),
+                date=doc.date.isoformat(), currency=currency,
+            )
+        elif voucher_type == 'payable':
+            payable = db.session.get(s.Payable, voucher_id)
+            if payable is None:
+                raise AccountingError('Payable not found', 404)
+            supplier = db.session.get(s.ns['Supplier'], payable.supplier_id)
+            supplier_name = supplier.name if supplier else 'Deleted supplier'
+            highlight_reference = f'payable:{payable.id}'
+            jids = {
+                jid for (jid,) in db.session.query(s.Line.journal_id).filter(
+                    s.Line.account_code.in_(('AP', 'CASH', 'BANK')),
+                    s.Line.reference == highlight_reference,
+                ).group_by(s.Line.journal_id).order_by(s.Line.journal_id.asc()).limit(max_voucher_journals + 1).all()
+            }
+            if payable.source_key:
+                src_row = db.session.query(s.Journal.id).filter(s.Journal.source_key == payable.source_key).first()
+                if src_row is not None:
+                    jids.add(src_row[0])
+            if jids:
+                all_headers = db.session.query(*journal_cols).filter(
+                    s.Journal.id.in_(jids)
+                ).order_by(s.Journal.date.asc(), s.Journal.id.asc()).limit(max_voucher_journals + 1).all()
+                has_more_entries = len(all_headers) > max_voucher_journals
+                headers = all_headers[:max_voucher_journals]
+            else:
+                note = 'No ledger entries were found for this supplier payable.'
+            voucher_meta = dict(
+                type='payable', id=payable.id,
+                ref=payable.reference,
+                title=f'Supplier Bill · {payable.reference}',
+                subtitle=f'{supplier_name} · Total {money(payable.total_minor)} · Balance {money(payable.balance_minor)}',
+                date=payable.invoice_date.isoformat(), currency=currency,
+            )
+        elif voucher_type == 'receivable':
+            Debt, Customer = s.ns['Debt'], s.ns['Customer']
+            debt = db.session.get(Debt, voucher_id)
+            if debt is None:
+                raise AccountingError('Receivable not found', 404)
+            customer = db.session.get(Customer, debt.customer_id) if debt.customer_id else None
+            customer_name = customer.name if customer else 'Deleted customer'
+            highlight_reference = f'debt:{debt.id}'
+            jids = {
+                jid for (jid,) in db.session.query(s.Line.journal_id).filter(
+                    s.Line.account_code == 'AR',
+                    s.Line.reference == highlight_reference,
+                ).group_by(s.Line.journal_id).order_by(s.Line.journal_id.asc()).limit(max_voucher_journals + 1).all()
+            }
+            if getattr(debt, 'sale_id', None):
+                src_row = db.session.query(s.Journal.id).filter(
+                    s.Journal.source_key == f'sale:{debt.sale_id}'
+                ).first()
+                if src_row is not None:
+                    jids.add(src_row[0])
+            if jids:
+                all_headers = db.session.query(*journal_cols).filter(
+                    s.Journal.id.in_(jids)
+                ).order_by(s.Journal.date.asc(), s.Journal.id.asc()).limit(max_voucher_journals + 1).all()
+                has_more_entries = len(all_headers) > max_voucher_journals
+                headers = all_headers[:max_voucher_journals]
+            else:
+                note = 'No ledger entries were found for this customer receivable.'
+            raw_debt_date = getattr(debt, 'date', None)
+            debt_date_str = raw_debt_date.date().isoformat() if isinstance(raw_debt_date, datetime) else (
+                raw_debt_date.isoformat() if raw_debt_date else None
+            )
+            voucher_meta = dict(
+                type='receivable', id=debt.id,
+                ref=f'AR-{debt.id:06d}',
+                title=f'Receivable #{debt.id} · {customer_name}',
+                subtitle=(
+                    f'{f"Sale #{debt.sale_id} · " if getattr(debt, "sale_id", None) else ""}'
+                    f'Original {money(parse_money(str(debt.amount)))} · Balance {money(parse_money(str(debt.balance)))}'
+                ),
+                date=debt_date_str, currency=currency,
+            )
+        else:  # asset
+            asset = db.session.get(s.Asset, voucher_id)
+            if asset is None:
+                raise AccountingError('Asset not found', 404)
+            highlight_reference = f'asset:{asset.id}'
+            jids = {
+                jid for (jid,) in db.session.query(s.Line.journal_id).filter(
+                    s.Line.account_code.in_(('FIXED_ASSETS', 'ACCUM_DEPR')),
+                    s.Line.reference == highlight_reference,
+                ).group_by(s.Line.journal_id).order_by(s.Line.journal_id.asc()).limit(max_voucher_journals + 1).all()
+            }
+            if jids:
+                all_headers = db.session.query(*journal_cols).filter(
+                    s.Journal.id.in_(jids)
+                ).order_by(s.Journal.date.asc(), s.Journal.id.asc()).limit(max_voucher_journals + 1).all()
+                has_more_entries = len(all_headers) > max_voucher_journals
+                headers = all_headers[:max_voucher_journals]
+            else:
+                note = 'No ledger entries were found for this fixed asset.'
+            carrying = 0 if asset.status == 'disposed' else asset.cost_minor - asset.accumulated_minor
+            voucher_meta = dict(
+                type='asset', id=asset.id,
+                ref=f'FA-{asset.id:06d}',
+                title=f'Fixed Asset · {asset.name}',
+                subtitle=f'{asset.category} · Cost {money(asset.cost_minor)} · Carrying {money(carrying)}',
+                date=asset.acquired_on.isoformat(), currency=currency,
+            )
+
+        journal_ids = [h.id for h in headers]
+        source_keys = [h.source_key for h in headers if h.source_key]
+        doc_numbers = dict(
+            db.session.query(s.Document.source_key, s.Document.number)
+            .filter(s.Document.source_key.in_(source_keys)).all()
+        ) if source_keys else {}
+        reversals = dict(
+            db.session.query(s.Journal.reversal_of, s.Journal.id)
+            .filter(s.Journal.reversal_of.in_(journal_ids)).all()
+        ) if journal_ids else {}
+
+        if voucher_type == 'journal' and headers and doc_numbers.get(headers[0].source_key):
+            voucher_meta['ref'] = doc_numbers[headers[0].source_key]
+
+        totals_by_journal = {}
+        if journal_ids:
+            agg_rows = db.session.query(
+                s.Line.journal_id,
+                func.coalesce(func.sum(case((s.Line.amount_minor > 0, s.Line.amount_minor), else_=0)), 0),
+                func.coalesce(func.sum(case((s.Line.amount_minor < 0, -s.Line.amount_minor), else_=0)), 0),
+                func.count(s.Line.id),
+            ).filter(s.Line.journal_id.in_(journal_ids)).group_by(s.Line.journal_id).all()
+            for jid, deb_sum, cred_sum, lcnt in agg_rows:
+                totals_by_journal[jid] = (int(deb_sum or 0), int(cred_sum or 0), int(lcnt or 0))
+
+        raw_lines_by_journal = defaultdict(list)
+        line_meta_by_journal = {}
+        if len(headers) == 1:
+            jid = headers[0].id
+            lq = db.session.query(
+                s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
+                s.Line.amount_minor, s.Line.reference,
+            ).filter(s.Line.journal_id == jid)
+            lrows, has_more_lines = seek_asc_id(lq, s.Line.id, size, cursor_id)
+            raw_lines_by_journal[jid] = lrows
+            next_line_cursor = (
+                encode_cursor([lrows[-1].id])
+                if (has_more_lines and lrows and voucher_type in ('journal', 'expense', 'invoice'))
+                else None
+            )
+            line_meta_by_journal[jid] = (bool(has_more_lines), next_line_cursor)
+        elif headers:
+            total_line_count = sum(totals_by_journal.get(h.id, (0, 0, 0))[2] for h in headers)
+            if total_line_count <= size:
+                all_lrows = db.session.query(
+                    s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
+                    s.Line.amount_minor, s.Line.reference,
+                ).filter(s.Line.journal_id.in_(journal_ids)).order_by(s.Line.journal_id.asc(), s.Line.id.asc()).all()
+                for row in all_lrows:
+                    raw_lines_by_journal[row.journal_id].append(row)
+                for h in headers:
+                    line_meta_by_journal[h.id] = (False, None)
+            else:
+                for h in headers:
+                    lq = db.session.query(
+                        s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
+                        s.Line.amount_minor, s.Line.reference,
+                    ).filter(s.Line.journal_id == h.id)
+                    lrows, has_more_lines = seek_asc_id(lq, s.Line.id, size, None)
+                    raw_lines_by_journal[h.id] = lrows
+                    line_meta_by_journal[h.id] = (bool(has_more_lines), None)
+
+        loc_ids = {
+            row.location_id
+            for rows_list in raw_lines_by_journal.values()
+            for row in rows_list
+        }
+        locations_map = dict(
+            db.session.query(s.Location.id, s.Location.name)
+            .filter(s.Location.id.in_(loc_ids)).all()
+        ) if loc_ids else {}
+
+        entries = []
+        grand_debit = 0
+        grand_credit = 0
+        for h in headers:
+            ref = voucher_ref_for(h.source_type, h.id, doc_numbers.get(h.source_key))
+            deb_minor, cred_minor, lcnt = totals_by_journal.get(h.id, (0, 0, 0))
+            grand_debit += deb_minor
+            grand_credit += cred_minor
+            has_more_lines, next_line_cursor = line_meta_by_journal.get(h.id, (False, None))
+            serialized_lines = []
+            for row in raw_lines_by_journal.get(h.id, ()):
+                acct = ACCOUNTS.get(row.account_code, {})
+                amt = int(row.amount_minor)
+                serialized_lines.append(dict(
+                    id=row.id,
+                    ref=ref,
+                    location_id=row.location_id,
+                    location_name=locations_map.get(row.location_id, f'Location {row.location_id}'),
+                    account_code=row.account_code,
+                    account_name=acct.get('name', row.account_code),
+                    account_type=acct.get('type', 'other'),
+                    description=h.memo,
+                    reference=row.reference,
+                    debit=money(max(amt, 0)),
+                    credit=money(max(-amt, 0)),
+                    side='debit' if amt > 0 else 'credit',
+                    matched=bool(highlight_reference and row.reference == highlight_reference),
+                ))
+            entries.append(dict(
+                journal_id=h.id,
+                ref=ref,
+                date=h.date.isoformat(),
+                source_type=h.source_type,
+                source_key=h.source_key,
+                memo=h.memo,
+                currency=h.currency,
+                reversal_of=h.reversal_of,
+                reversed_by=reversals.get(h.id),
+                line_count=lcnt,
+                total_debit=money(deb_minor),
+                total_credit=money(cred_minor),
+                balanced=(deb_minor == cred_minor),
+                has_more_lines=has_more_lines,
+                next_line_cursor=next_line_cursor,
+                lines=serialized_lines,
+            ))
+
+        return jsonify(
+            success=True,
+            voucher=voucher_meta,
+            entries=entries,
+            total_debit=money(grand_debit),
+            total_credit=money(grand_credit),
+            balanced=(grand_debit == grand_credit),
+            has_more_entries=has_more_entries,
+            per_page=size,
+            note=note,
+        )
 
     @route('/journals', ('POST',))
     def create_journal():

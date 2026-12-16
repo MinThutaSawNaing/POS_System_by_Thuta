@@ -414,6 +414,7 @@ def test_cashier_cannot_access_accounting_or_newly_guarded_endpoints(world):
     for path, method in (
         ('/api/accounting/status', 'GET'),
         ('/api/accounting/opening', 'GET'),
+        ('/api/accounting/double-entry?voucher_type=journal&voucher_id=1', 'GET'),
         ('/api/suppliers?view=lookup', 'GET'),
         ('/api/categories/bulk-update', 'POST'),
         ('/api/products/barcode_labels', 'POST'),

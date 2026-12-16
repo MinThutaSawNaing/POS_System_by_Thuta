@@ -615,3 +615,120 @@ async function request(url) {{
     assert out['summaryText'] == '250 lines'
     assert out['urls'][0] == '/api/accounting/journals/77/lines?location_id=2&per_page=120'
     assert out['urls'][1] == '/api/accounting/journals/77/lines?location_id=2&per_page=120&cursor=line-next-1'
+
+
+def test_double_entry_modal_renders_debit_and_credit_ledgers_and_is_wired_to_vouchers():
+    source = SOURCE.read_text(encoding='utf-8')
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+
+    assert 'id="accounting-double-entry-modal"' in template
+    assert 'id="accounting-double-entry-summary"' in template
+    assert 'id="accounting-double-entry-content"' in template
+    assert 'Double Entry' in template
+
+    render_list = _function(source, 'renderList')
+    invoice_details = _function(source, 'invoiceDetails')
+    for voucher_type in ('journal', 'expense', 'asset', 'receivable', 'payable', 'invoice'):
+        assert f'openDoubleEntry("{voucher_type}"' in render_list
+    assert 'openDoubleEntry("invoice"' in invoice_details
+
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'badge', 'sourceBadge', 'message', 'query', 'id',
+        'cents', 'fromCents', 'money', 'displayMoney', 'renderDoubleEntry', 'openDoubleEntry',
+    ))
+    script = f"""
+const API = '/api/accounting';
+const PAGE_SIZE = 120;
+const emptyPaging = () => ({{cursor: null, stack: [], nextCursor: null, hasMore: false, page: 1}});
+class Node {{
+  constructor(tag) {{
+    this.tagName = tag; this.children = []; this.listeners = {{}}; this.attributes = {{}};
+    this.textContent = ''; this.className = ''; this.disabled = false; this.hidden = false;
+  }}
+  append(...items) {{
+    for (const item of items) {{
+      if (item && item.isFragment) this.children.push(...item.children);
+      else this.children.push(item);
+    }}
+  }}
+  replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+  setAttribute(k, v) {{ this.attributes[k] = v; }}
+  addEventListener(k, fn) {{ (this.listeners[k] ||= []).push(fn); }}
+}}
+const document = {{
+  createElement: tag => new Node(tag),
+  createDocumentFragment: () => ({{isFragment: true, children: [], append(...items) {{ this.children.push(...items); }}}}),
+}};
+const elements = {{}};
+const el = name => elements[name] ||= new Node('div');
+const state = {{live: true, doubleEntry: 0, doubleEntryAbort: null, status: {{currency: 'MMK'}}}};
+const token = () => ({{id: 1}});
+const current = () => true;
+const online = () => true;
+const usable = () => true;
+const locationName = v => 'Loc ' + v;
+function abortDoubleEntryRequest() {{}}
+function error(msg) {{ throw new Error(msg); }}
+let modalShown = false;
+globalThis.bootstrap = {{Modal: {{getOrCreateInstance: () => ({{show() {{ modalShown = true; }}}})}}}};
+const urls = [];
+async function request(url) {{
+  urls.push(url);
+  return {{
+    success: true,
+    voucher: {{
+      type: 'payable', id: 5, ref: 'ACV-11225', title: 'Supplier Bill · ACV-11225',
+      subtitle: 'AYE CHAN EAIN · Total 987000.00 · Balance 0.00', date: '2026-04-01', currency: 'MMK',
+    }},
+    entries: [{{
+      journal_id: 15, ref: 'PV-000015', date: '2026-04-01', source_type: 'supplier-payment',
+      memo: 'Supplier payment: ACV-11225', currency: 'MMK', line_count: 2,
+      total_debit: '987000.00', total_credit: '987000.00', balanced: true,
+      has_more_lines: false, next_line_cursor: null,
+      lines: [
+        {{id: 1, ref: 'PV-000015', location_id: 1, location_name: 'Central Warehouse', account_code: 'AP',
+          account_name: 'Accounts payable', account_type: 'liability', description: 'Supplier payment: ACV-11225',
+          reference: 'payable:5', debit: '987000.00', credit: '0.00', side: 'debit', matched: true}},
+        {{id: 2, ref: 'PV-000015', location_id: 1, location_name: 'Central Warehouse', account_code: 'CASH',
+          account_name: 'Cash', account_type: 'asset', description: 'Supplier payment: ACV-11225',
+          reference: 'payable:5', debit: '0.00', credit: '987000.00', side: 'credit', matched: true}},
+      ],
+    }}],
+    total_debit: '987000.00', total_credit: '987000.00', balanced: true, has_more_entries: false,
+  }};
+}}
+{helpers}
+(async () => {{
+  await openDoubleEntry('payable', 5);
+  const card = elements['double-entry-content'].children[0];
+  const table = card.children[1].children[0];
+  const headers = table.children[0].children[0].children.map(th => th.textContent);
+  const rows = table.children[1].children.map(tr => tr.children.map(td => td.textContent || td.children.map(c => c.textContent).join(' ')));
+  const footer = table.children[2].children[0].children.map(td => td.textContent);
+  const flowNode = elements['double-entry-summary'].children[2];
+  const drChips = flowNode.children[0].children.map(c => c.textContent);
+  const crChips = flowNode.children[2].children.map(c => c.textContent);
+  console.log(JSON.stringify({{
+    modalShown, urls, ref: elements['double-entry-ref'].textContent,
+    headers, rows, footer, drChips, crChips,
+    footerNote: elements['double-entry-footer-note'].textContent,
+  }}));
+}})();
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['modalShown'] is True
+    assert out['urls'] == ['/api/accounting/double-entry?voucher_type=payable&voucher_id=5&per_page=120']
+    assert out['ref'] == 'ACV-11225'
+    assert out['headers'] == ['Ref', 'Code', 'Account Description', 'Description', 'Location', 'Local DR (MMK)', 'Local CR (MMK)']
+    # Debit row has Local DR populated and Local CR blank; credit row has Local DR blank and Local CR populated.
+    assert out['rows'][0][5] == '987,000.00'
+    assert out['rows'][0][6] == ''
+    assert out['rows'][1][5] == ''
+    assert out['rows'][1][6] == '987,000.00'
+    assert out['footer'] == ['Total', '987,000.00', '987,000.00']
+    assert 'Accounts payable (AP)' in out['drChips']
+    assert 'Cash (CASH)' in out['crChips']
+    assert 'Balanced (DR = CR)' in out['footerNote']
+

@@ -19,15 +19,21 @@
   };
   const tabs = [...root.querySelectorAll("[data-accounting-tab]")];
   const emptyPaging = () => ({cursor: null, stack: [], nextCursor: null, hasMore: false, page: 1});
-  const state = {identity: null, epoch: 0, load: 0, list: 0, detail: 0, status: null,
+  const state = {identity: null, epoch: 0, load: 0, list: 0, detail: 0, doubleEntry: 0, status: null,
     opening: null, tab: "statements", paging: emptyPaging(), blockerPaging: emptyPaging(),
-    listAbort: null, searchTimer: null, live: false, loading: false, pending: false,
+    listAbort: null, doubleEntryAbort: null, searchTimer: null, live: false, loading: false, pending: false,
     editor: null, setup: null, items: [], serial: 0, paymentBlockers: [], resolvingPayments: false};
   function resetPaging() { state.paging = emptyPaging(); }
   function abortListRequest() {
     if (state.listAbort) {
       try { state.listAbort.abort(); } catch (_) {}
       state.listAbort = null;
+    }
+  }
+  function abortDoubleEntryRequest() {
+    if (state.doubleEntryAbort) {
+      try { state.doubleEntryAbort.abort(); } catch (_) {}
+      state.doubleEntryAbort = null;
     }
   }
   const identity = () => typeof inventoryIdentity === "function" ? inventoryIdentity() : null;
@@ -296,6 +302,21 @@
     if (inlinePager) card.append(headerBar, wrap, inlinePager);
     else card.append(headerBar, wrap);
     return card;
+  }
+  function clearDoubleEntry(hideModal = false) {
+    abortDoubleEntryRequest();
+    ++state.doubleEntry;
+    const modalEl = el("double-entry-modal");
+    if (hideModal && modalEl && globalThis.bootstrap?.Modal) {
+      try { globalThis.bootstrap.Modal.getInstance(modalEl)?.hide(); } catch (_) {}
+    }
+    if (el("double-entry-error")) message(el("double-entry-error"), "");
+    if (el("double-entry-loading")) el("double-entry-loading").hidden = true;
+    if (el("double-entry-summary")) { el("double-entry-summary").replaceChildren(); el("double-entry-summary").hidden = true; }
+    if (el("double-entry-content")) el("double-entry-content").replaceChildren();
+    if (el("double-entry-ref")) { el("double-entry-ref").textContent = ""; el("double-entry-ref").hidden = true; }
+    if (el("double-entry-currency")) { el("double-entry-currency").textContent = ""; el("double-entry-currency").hidden = true; }
+    if (el("double-entry-footer-note")) el("double-entry-footer-note").textContent = "";
   }
   function clearResults() {
     abortListRequest();
@@ -1016,33 +1037,45 @@
   function renderList(data) {
     const definitions = {
       journals: [["Date", x => x.date], ["Journal", x => `#${x.id}`], ["Memo", x => x.memo], ["Source", x => sourceBadge(x.source_type)], ["Lines", journalLines],
-        ["Actions", x => ["manual", "expense"].includes(x.source_type)
-          ? rowActions(x, [["Reverse…", reverseJournal, "btn btn-outline-danger btn-sm", "bi-arrow-counterclockwise"]])
-          : badge("Source workflow", "neutral")]],
-      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code], ["Paid from", x => badge(x.paid_from || "—", "neutral")], ["Amount", x => displayMoney(x.amount), true]],
+        ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("journal", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+          ...(["manual", "expense"].includes(x.source_type)
+            ? [["Reverse…", reverseJournal, "btn btn-outline-danger btn-sm", "bi-arrow-counterclockwise"]]
+            : []),
+        ])]],
+      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code], ["Paid from", x => badge(x.paid_from || "—", "neutral")], ["Amount", x => displayMoney(x.amount), true],
+        ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("expense", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+        ])]],
       assets: [["Asset", x => x.name], ["Category", x => x.category], ["Acquired", x => x.acquired_on], ["Cost", x => displayMoney(x.cost), true],
         ["Salvage", x => displayMoney(x.salvage_value), true], ["Life (months)", x => x.life_months, true], ["Depreciation", x => displayMoney(x.accumulated_depreciation), true],
         ["Carrying value", x => displayMoney(x.carrying_value), true], ["Status", x => badge(x.status || "—", x.status === "disposed" ? "neutral" : "success")],
-        ["Actions", x => x.status === "disposed"
-          ? badge("Disposed", "neutral")
-          : rowActions(x, [
-              ["Depreciate…", item => assetAction(item, false), "btn btn-outline-secondary btn-sm", "bi-graph-down-arrow"],
-              ["Dispose…", item => assetAction(item, true), "btn btn-outline-danger btn-sm", "bi-trash3"],
-            ])]],
+        ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("asset", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+          ...(x.status === "disposed" ? [] : [
+            ["Depreciate…", item => assetAction(item, false), "btn btn-outline-secondary btn-sm", "bi-graph-down-arrow"],
+            ["Dispose…", item => assetAction(item, true), "btn btn-outline-danger btn-sm", "bi-trash3"],
+          ]),
+        ])]],
       receivables: [["Customer", x => x.customer_name], ["Sale", x => x.sale_id], ["Branch", x => x.branch_id], ["Due", x => x.due_date],
         ["Original amount", x => displayMoney(x.amount), true], ["Balance", x => displayMoney(x.balance), true],
-        ["Actions", x => Number(x.balance) > 0
-          ? rowActions(x, [["Receive payment", item => payment("receivables", item), "btn btn-outline-primary btn-sm", "bi-cash-stack"]])
-          : badge("Settled", "success")]],
+        ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("receivable", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+          ...(Number(x.balance) > 0 ? [["Receive payment", item => payment("receivables", item), "btn btn-outline-primary btn-sm", "bi-cash-stack"]] : []),
+        ])]],
       payables: [["Supplier", x => `${x.supplier_name} (#${x.supplier_id})`], ["Reference", x => x.reference], ["Invoice date", x => x.invoice_date], ["Due", x => x.due_date],
         ["Total", x => displayMoney(x.total), true], ["Balance", x => displayMoney(x.balance), true],
         ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("payable", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
           ...(Number(x.balance) > 0 ? [["Pay supplier", item => payment("payables", item), "btn btn-outline-primary btn-sm", "bi-credit-card"]] : []),
           ["Return stock…", purchaseReturn, "btn btn-outline-secondary btn-sm", "bi-arrow-return-left"],
         ])]],
       inventory: [["Product", x => `${x.product_name} (#${x.product_id})`], ["Location", x => x.location_name], ["Quantity", x => x.quantity, true], ["FIFO value", x => displayMoney(x.value), true]],
       invoices: [["Number", x => x.number], ["Kind", x => badge(String(x.kind || "—").replace(/-/g, " "), "info")], ["Date", x => x.date], ["Total", x => displayMoney(x.total), true],
-        ["Actions", x => rowActions(x, [["View snapshot", invoiceDetails, "btn btn-outline-primary btn-sm", "bi-eye"]])]],
+        ["Actions", x => rowActions(x, [
+          ["Double Entry", item => openDoubleEntry("invoice", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+          ["View snapshot", invoiceDetails, "btn btn-outline-primary btn-sm", "bi-eye"],
+        ])]],
     };
     if (state.tab === "inventory") {
       const kpiGrid = node("div", null, "accounting-kpi-grid");
@@ -1172,7 +1205,11 @@
       const data = await request(`${API}/invoices/${id(item.id)}`);
       if (!current(t) || seq !== state.detail || list !== state.list) return;
       const body = node("div", null, "card-body"); const title = node("h3", `Invoice ${item.number}`, "h5"); title.tabIndex = -1;
-      const tools = node("div", null, "d-flex flex-wrap gap-2 mb-3"); exportLinks(tools, `/invoices/${id(item.id)}/export`, {}, t);
+      const tools = node("div", null, "d-flex flex-wrap gap-2 mb-3");
+      const deBtn = button("Double Entry", () => openDoubleEntry("invoice", item.id), "btn btn-outline-primary", "bi-journal-check");
+      deBtn.dataset.accountingAction = "true";
+      tools.append(deBtn);
+      exportLinks(tools, `/invoices/${id(item.id)}/export`, {}, t);
       tools.append(button("Close snapshot", () => { ++state.detail; host.replaceChildren(); host.hidden = true; }, "btn btn-outline-secondary", "bi-x-lg"));
       body.append(title, tools, snapshotNode(data.snapshot ?? data)); host.replaceChildren(body);
       if (typeof host.scrollIntoView === "function") {
@@ -1181,6 +1218,266 @@
       }
       title.focus();
     } catch (failure) { if (current(t) && seq === state.detail && list === state.list) { host.replaceChildren(); host.hidden = true; error(failure.message); } }
+  }
+
+  function renderDoubleEntry(data, voucherType, voucherId, linePaging = null) {
+    const voucher = data?.voucher || {};
+    const entries = Array.isArray(data?.entries) ? data.entries : [];
+    const currency = voucher.currency || state.status?.currency || "";
+    const refBadge = el("double-entry-ref");
+    if (refBadge) {
+      refBadge.textContent = voucher.ref || "";
+      refBadge.hidden = !voucher.ref;
+    }
+    const currBadge = el("double-entry-currency");
+    if (currBadge) {
+      currBadge.textContent = currency;
+      currBadge.hidden = !currency;
+    }
+
+    const summary = el("double-entry-summary");
+    if (summary) {
+      summary.replaceChildren();
+      const headLine = node("div", null, "d-flex flex-wrap align-items-baseline justify-content-between gap-2");
+      headLine.append(node("div", voucher.title || "Double Entry", "fw-semibold"));
+      if (voucher.date) headLine.append(node("div", `Date: ${voucher.date}`, "small text-muted"));
+      summary.append(headLine);
+      if (voucher.subtitle) summary.append(node("div", voucher.subtitle, "small text-muted mt-1"));
+
+      const debitLedgers = new Map();
+      const creditLedgers = new Map();
+      entries.forEach(entry => {
+        (entry.lines || []).forEach(line => {
+          const label = `${line.account_name || line.account_code} (${line.account_code})`;
+          if (line.side === "debit" || (line.debit && line.debit !== "0.00")) debitLedgers.set(line.account_code, label);
+          if (line.side === "credit" || (line.credit && line.credit !== "0.00")) creditLedgers.set(line.account_code, label);
+        });
+      });
+      if (debitLedgers.size || creditLedgers.size) {
+        const flow = node("div", null, "accounting-de-flow");
+        if (debitLedgers.size) {
+          const drGroup = node("div", null, "d-flex flex-wrap align-items-center gap-1");
+          drGroup.append(node("span", "Debit (DR):", "text-muted fw-semibold me-1"));
+          debitLedgers.forEach(label => drGroup.append(node("span", label, "accounting-de-chip accounting-de-chip-dr")));
+          flow.append(drGroup);
+        }
+        if (debitLedgers.size && creditLedgers.size) {
+          const arrow = node("i", null, "bi bi-arrow-right text-muted mx-1");
+          arrow.setAttribute("aria-hidden", "true");
+          flow.append(arrow);
+        }
+        if (creditLedgers.size) {
+          const crGroup = node("div", null, "d-flex flex-wrap align-items-center gap-1");
+          crGroup.append(node("span", "Credit (CR):", "text-muted fw-semibold me-1"));
+          creditLedgers.forEach(label => crGroup.append(node("span", label, "accounting-de-chip accounting-de-chip-cr")));
+          flow.append(crGroup);
+        }
+        summary.append(flow);
+      }
+      summary.hidden = false;
+    }
+
+    const content = el("double-entry-content");
+    if (content) {
+      content.replaceChildren();
+      if (!entries.length) {
+        content.append(node("div", data?.note || "No double-entry ledger postings were found for this voucher.", "alert alert-info mb-0"));
+      } else {
+        entries.forEach(entry => {
+          const card = node("div", null, "accounting-de-card");
+          const cardHead = node("div", null, "accounting-de-card-head");
+          const left = node("div", null, "d-flex flex-wrap align-items-center gap-2");
+          left.append(
+            node("strong", entry.ref || `Journal #${entry.journal_id}`),
+            node("span", entry.date || "", "text-muted"),
+            sourceBadge(entry.source_type),
+          );
+          if (entry.memo) left.append(node("span", entry.memo, "text-break"));
+          const right = node("div", null, "d-flex flex-wrap align-items-center gap-2");
+          if (entry.reversal_of) {
+            right.append(button(`Reversal of #${entry.reversal_of}`, () => openDoubleEntry("journal", entry.reversal_of), "btn btn-outline-secondary btn-sm"));
+          }
+          if (entry.reversed_by) {
+            right.append(button(`Reversed by #${entry.reversed_by}`, () => openDoubleEntry("journal", entry.reversed_by), "btn btn-outline-warning btn-sm"));
+          }
+          right.append(
+            badge(`${entry.line_count ?? (entry.lines || []).length} ${(entry.line_count ?? (entry.lines || []).length) === 1 ? "line" : "lines"}`, "neutral"),
+            badge(entry.balanced === false ? "Unbalanced" : "Balanced", entry.balanced === false ? "danger" : "success"),
+          );
+          cardHead.append(left, right);
+          card.append(cardHead);
+
+          const wrap = node("div", null, "accounting-de-table-wrap");
+          const grid = node("table", null, "table table-hover align-middle accounting-de-table");
+          const head = node("thead"), hrow = node("tr");
+          [
+            ["Ref", ""],
+            ["Code", ""],
+            ["Account Description", ""],
+            ["Description", ""],
+            ["Location", ""],
+            [`Local DR${currency ? ` (${currency})` : ""}`, "text-end"],
+            [`Local CR${currency ? ` (${currency})` : ""}`, "text-end"],
+          ].forEach(([label, cls]) => {
+            const th = node("th", label, cls);
+            th.scope = "col";
+            hrow.append(th);
+          });
+          head.append(hrow);
+
+          const body = node("tbody");
+          const fragment = document.createDocumentFragment();
+          (entry.lines || []).forEach(line => {
+            const tr = node("tr", null, line.matched ? "accounting-de-matched" : "");
+            const isDebit = line.side === "debit" || (line.debit && line.debit !== "0.00");
+            const isCredit = line.side === "credit" || (line.credit && line.credit !== "0.00");
+            tr.append(node("td", line.ref || entry.ref || "", "text-nowrap"));
+
+            const codeTd = node("td", null, "text-nowrap");
+            codeTd.append(node("span", line.account_code || "—", "accounting-de-code"));
+            tr.append(codeTd);
+
+            const acctTd = node("td");
+            const acctWrap = node("div", null, "d-flex flex-wrap align-items-center gap-1");
+            acctWrap.append(node("span", line.account_name || line.account_code || "—", "fw-medium"));
+            if (line.account_type) acctWrap.append(badge(line.account_type, "neutral"));
+            acctTd.append(acctWrap);
+            tr.append(acctTd);
+
+            const descTd = node("td", null, "text-break");
+            const descText = line.description || entry.memo || "—";
+            descTd.append(node("div", descText));
+            if (line.reference && !descText.includes(line.reference)) {
+              descTd.append(node("div", `Ref: ${line.reference}`, "small text-muted"));
+            }
+            tr.append(descTd);
+
+            tr.append(node("td", line.location_name || locationName(line.location_id), "text-break"));
+            tr.append(node("td", isDebit ? displayMoney(line.debit) : "", "accounting-de-dr"));
+            tr.append(node("td", isCredit ? displayMoney(line.credit) : "", "accounting-de-cr"));
+            fragment.append(tr);
+          });
+          body.append(fragment);
+
+          const foot = node("tfoot"), frow = node("tr");
+          const totalLabel = node("td", "Total", "text-end text-uppercase small text-muted");
+          totalLabel.colSpan = 5;
+          frow.append(
+            totalLabel,
+            node("td", displayMoney(entry.total_debit), "accounting-de-dr"),
+            node("td", displayMoney(entry.total_credit), "accounting-de-cr"),
+          );
+          foot.append(frow);
+
+          grid.append(head, body, foot);
+          wrap.append(grid);
+          card.append(wrap);
+
+          const singleJournal = ["journal", "expense", "invoice"].includes(voucherType);
+          if (entry.has_more_lines || (singleJournal && linePaging && linePaging.page > 1)) {
+            const pager = node("div", null, "accounting-inline-pager");
+            if (singleJournal && linePaging) {
+              const controls = node("div", null, "d-flex flex-wrap gap-1");
+              const prev = button("Previous", () => {
+                if (!linePaging.stack.length) return;
+                const nextState = {
+                  ...linePaging,
+                  stack: linePaging.stack.slice(0, -1),
+                  cursor: linePaging.stack[linePaging.stack.length - 1],
+                  page: Math.max(1, linePaging.page - 1),
+                };
+                openDoubleEntry(voucherType, voucherId, nextState);
+              }, "btn btn-outline-secondary btn-sm", "bi-chevron-left");
+              prev.disabled = linePaging.page <= 1;
+              const next = button("Next", () => {
+                if (!entry.has_more_lines || !entry.next_line_cursor) return;
+                const nextState = {
+                  ...linePaging,
+                  stack: [...linePaging.stack, linePaging.cursor],
+                  cursor: entry.next_line_cursor,
+                  page: linePaging.page + 1,
+                };
+                openDoubleEntry(voucherType, voucherId, nextState);
+              }, "btn btn-outline-secondary btn-sm", "bi-chevron-right");
+              next.disabled = !entry.has_more_lines || !entry.next_line_cursor;
+              controls.append(prev, next);
+              pager.append(
+                node("span", `Page ${linePaging.page} · showing ${(entry.lines || []).length} of ${entry.line_count} lines (totals include all lines)`, "text-muted"),
+                controls,
+              );
+            } else {
+              pager.append(
+                node("span", `Showing first ${(entry.lines || []).length} of ${entry.line_count} lines (totals include all lines).`, "text-muted"),
+                button(`Inspect full journal #${entry.journal_id}`, () => openDoubleEntry("journal", entry.journal_id), "btn btn-outline-primary btn-sm", "bi-journal-check"),
+              );
+            }
+            card.append(pager);
+          }
+          content.append(card);
+        });
+        if (data?.has_more_entries) {
+          content.append(node("div", "Showing the first 50 linked ledger vouchers. Use the Journals tab to inspect additional entries.", "small text-muted mt-2"));
+        }
+      }
+    }
+
+    const footerNote = el("double-entry-footer-note");
+    if (footerNote) {
+      if (!entries.length) {
+        footerNote.textContent = "No ledger postings for this voucher.";
+      } else {
+        const countText = entries.length > 1 ? `${entries.length} posted vouchers · ` : "";
+        const statusText = data?.balanced === false ? "Out of balance" : "Balanced (DR = CR)";
+        footerNote.textContent = `${countText}${statusText} · Total DR ${displayMoney(data.total_debit)} · Total CR ${displayMoney(data.total_credit)}${currency ? ` ${currency}` : ""}`;
+      }
+    }
+  }
+
+  async function openDoubleEntry(voucherType, voucherId, linePaging = null) {
+    if (!state.live || !online() || !usable()) {
+      error("Reconnect and refresh live accounting data before inspecting double entry.");
+      return;
+    }
+    let cleanId;
+    try { cleanId = id(voucherId, "Voucher"); } catch (failure) { error(failure.message); return; }
+    const paging = linePaging || emptyPaging();
+    abortDoubleEntryRequest();
+    const t = token(), seq = ++state.doubleEntry;
+    const controller = new AbortController();
+    state.doubleEntryAbort = controller;
+
+    if (el("double-entry-error")) message(el("double-entry-error"), "");
+    if (el("double-entry-summary")) { el("double-entry-summary").replaceChildren(); el("double-entry-summary").hidden = true; }
+    if (el("double-entry-content")) el("double-entry-content").replaceChildren();
+    if (el("double-entry-ref")) { el("double-entry-ref").textContent = ""; el("double-entry-ref").hidden = true; }
+    if (el("double-entry-currency")) { el("double-entry-currency").textContent = ""; el("double-entry-currency").hidden = true; }
+    if (el("double-entry-footer-note")) el("double-entry-footer-note").textContent = "Loading…";
+    if (el("double-entry-loading")) el("double-entry-loading").hidden = false;
+
+    const modalEl = el("double-entry-modal");
+    if (modalEl && globalThis.bootstrap?.Modal) {
+      try { globalThis.bootstrap.Modal.getOrCreateInstance(modalEl).show(); } catch (_) {}
+    }
+
+    try {
+      const qs = query({
+        voucher_type: voucherType,
+        voucher_id: cleanId,
+        per_page: PAGE_SIZE,
+        ...(paging.cursor ? {cursor: paging.cursor} : {}),
+      });
+      const data = await request(`${API}/double-entry?${qs}`, null, {signal: controller.signal});
+      if (!current(t) || seq !== state.doubleEntry) return;
+      renderDoubleEntry(data, voucherType, cleanId, paging);
+    } catch (failure) {
+      if (failure?.aborted || !current(t) || seq !== state.doubleEntry) return;
+      if (el("double-entry-error")) error(failure.message, el("double-entry-error"));
+      else error(failure.message);
+      if (el("double-entry-footer-note")) el("double-entry-footer-note").textContent = "";
+    } finally {
+      if (state.doubleEntryAbort === controller) state.doubleEntryAbort = null;
+      if (seq === state.doubleEntry && el("double-entry-loading")) el("double-entry-loading").hidden = true;
+    }
   }
 
   async function loadAccounting() {
@@ -1268,6 +1565,12 @@
   el("complete-all-payments").addEventListener("click", completeAllPaymentBlockers);
   el("setup-form").addEventListener("input", updateEquity);
   el("refresh").addEventListener("click", loadAccounting);
+  if (el("double-entry-modal")) {
+    el("double-entry-modal").addEventListener("hidden.bs.modal", () => {
+      abortDoubleEntryRequest();
+      ++state.doubleEntry;
+    });
+  }
   el("location").addEventListener("change", () => { resetPaging(); updateScope(); loadList(); });
   el("filter-form").addEventListener("submit", event => { event.preventDefault(); resetPaging(); loadList(); });
   ["start", "end"].forEach(name => el(name).addEventListener("change", () => { resetPaging(); clearResults(); }));
@@ -1298,7 +1601,7 @@
   });
   function clearLiveAccounting() {
     if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
-    state.epoch++; state.live = false; resetPaging(); clearResults(); state.opening = null;
+    state.epoch++; state.live = false; resetPaging(); clearResults(); clearDoubleEntry(true); state.opening = null;
     el("opening-summary").replaceChildren(); el("opening-warnings").replaceChildren(); el("opening-warnings").hidden = true;
     updateEquity(); error("Offline: financial data is unavailable. Drafts stay on this screen, but no accounting form can be submitted or queued."); syncControls();
   }
@@ -1325,7 +1628,7 @@
   new MutationObserver(() => {
     if (!visible()) {
       if (state.searchTimer) { clearTimeout(state.searchTimer); state.searchTimer = null; }
-      state.epoch++; resetPaging(); clearResults(); el("opening-summary").replaceChildren();
+      state.epoch++; resetPaging(); clearResults(); clearDoubleEntry(true); el("opening-summary").replaceChildren();
     }
   }).observe(root, {attributes: true, attributeFilter: ["style", "hidden"]});
 })();
