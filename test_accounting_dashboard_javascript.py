@@ -732,3 +732,202 @@ async function request(url) {{
     assert 'Cash (CASH)' in out['crChips']
     assert 'Balanced (DR = CR)' in out['footerNote']
 
+
+def test_pay_supplier_prefills_valid_money_input_and_accepts_commas():
+    source = SOURCE.read_text(encoding='utf-8')
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'id', 'cents', 'fromCents', 'money', 'displayMoney', 'options', 'field', 'payment'))
+    script = f"""
+const state = {{serial: 0}};
+const cashOptions = [['CASH', 'Cash'], ['BANK', 'Bank']];
+function makeEl(tag) {{
+  return {{
+    tag, children: [],
+    append(...items) {{ this.children.push(...items); }},
+    replaceChildren(...items) {{ this.children = items; }},
+  }};
+}}
+const document = {{createElement: tag => makeEl(tag)}};
+function Option(label, value) {{ return {{label, value}}; }}
+function dated(row) {{ return field(row, 'date', 'Posting date', 'date', '2026-12-18'); }}
+function postingDate(v) {{ return v; }}
+let captured = null;
+function openEditor(title, help, path, buildFields, buildPayload, opts) {{
+  const row = makeEl('div');
+  const controls = buildFields(row);
+  captured = {{title, help, path, controls, buildPayload, opts}};
+}}
+{helpers}
+payment('payables', {{id: 98, supplier_name: 'Kyaw Tun Store', reference: 'INV-0098', balance: '80000.00'}});
+const amountInput = captured.controls.amount;
+const pattern = new RegExp(`^(?:${{amountInput.pattern}})$`, 'v');
+const initialValue = amountInput.value;
+const initialMatchesPattern = pattern.test(initialValue);
+const payloadInitial = captured.buildPayload(captured.controls);
+
+amountInput.value = '80,000.00';
+const commaMatchesPattern = pattern.test(amountInput.value);
+const payloadComma = captured.buildPayload(captured.controls);
+
+const invalidCases = ['1,23.45', '-50', '12.345', 'abc', ',100', '1,,000'];
+const invalidPatternResults = invalidCases.map(v => pattern.test(v));
+const invalidMoneyThrows = invalidCases.map(v => {{
+  try {{ money(v); return false; }} catch (_) {{ return true; }}
+}});
+
+console.log(JSON.stringify({{
+  help: captured.help,
+  initialValue,
+  initialMatchesPattern,
+  payloadInitial,
+  commaMatchesPattern,
+  payloadComma,
+  invalidPatternResults,
+  invalidMoneyThrows,
+}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert 'Outstanding 80,000.00' in out['help']
+    assert out['initialValue'] == '80000.00'
+    assert out['initialMatchesPattern'] is True
+    assert out['payloadInitial'] == {'date': '2026-12-18', 'amount': '80000.00', 'paid_from': 'CASH'}
+    assert out['commaMatchesPattern'] is True
+    assert out['payloadComma'] == {'date': '2026-12-18', 'amount': '80000.00', 'paid_from': 'CASH'}
+    assert out['invalidPatternResults'] == [False] * 6
+    assert out['invalidMoneyThrows'] == [True] * 6
+
+
+def test_trial_balance_columns_period_lock_journal_and_asset_depreciation_guards():
+    source = SOURCE.read_text(encoding='utf-8')
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'id', 'cents', 'fromCents', 'money', 'displayMoney',
+        'date', 'postingDate', 'options', 'field', 'check', 'removableLine',
+        'table', 'renderStatements', 'periodLock', 'newJournal', 'assetAction'))
+    script = f"""
+const state = {{
+  serial: 0,
+  status: {{currency: 'MMK', start_date: '2026-12-01', today: '2026-12-18', locked_through: null,
+    locations: [{{id: 1, name: 'Central Warehouse', kind: 'warehouse', branch_id: null}}],
+    accounts: [{{code: 'CASH', name: 'Cash', type: 'asset', control: false}},
+               {{code: 'BANK', name: 'Bank', type: 'asset', control: false}}]}},
+}};
+const cashOptions = [['CASH', 'Cash'], ['BANK', 'Bank']];
+const elements = {{}};
+class Node {{
+  constructor(tag) {{
+    this.tag = tag; this.children = []; this.attributes = {{}}; this.listeners = {{}};
+    this.className = ''; this.textContent = ''; this.value = '';
+  }}
+  append(...items) {{ items.forEach(item => {{ if (item?.tag === 'fragment') this.children.push(...item.children); else this.children.push(item); }}); }}
+  replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+  setAttribute(k, v) {{ this.attributes[k] = v; }}
+  addEventListener(k, fn) {{ this.listeners[k] = fn; }}
+  dispatchEvent() {{}}
+  remove() {{}}
+  querySelector(sel) {{
+    const m = sel.match(/\\[name="([^"]+)"\\]/);
+    if (!m) return null;
+    const find = n => {{
+      if (n.name === m[1]) return n;
+      for (const c of (n.children || [])) {{ const found = find(c); if (found) return found; }}
+      return null;
+    }};
+    return find(this);
+  }}
+}}
+const document = {{
+  createElement: tag => new Node(tag),
+  createDocumentFragment: () => new Node('fragment'),
+}};
+function Option(label, value) {{ return {{label, value}}; }}
+function el(id) {{ return elements[id] ||= new Node('div'); }}
+el('location').value = '1';
+const today = () => state.status.today;
+const locations = () => state.status.locations;
+const locationName = v => locations().find(x => String(x.id) === String(v))?.name || String(v);
+const locationOptions = () => locations().map(x => [x.id, x.name]);
+const accountOptions = () => state.status.accounts.map(a => [a.code, a.name]);
+const selectedLocation = () => null;
+const value = (parent, name) => parent.querySelector(`[name="${{name}}"]`).value.trim();
+function dated(row) {{ return field(row, 'date', 'Posting date', 'date', today()); }}
+function exportLinks() {{}}
+const captured = [];
+function openEditor(title, help, path, buildFields, buildPayload, opts = {{}}) {{
+  const row = new Node('div'), fields = new Node('fieldset');
+  const controls = buildFields(row, fields);
+  captured.push({{title, help, path, controls, buildPayload, opts}});
+}}
+{helpers}
+
+// 1. Trial balance renders Debit and Credit columns
+renderStatements({{
+  title: 'Trial balance', kind: 'trial-balance', currency: 'MMK',
+  start: '2026-12-01', end: '2026-12-18',
+  totals: {{debit: '80000.00', credit: '80000.00', difference: '0.00'}},
+  rows: [{{section: 'asset', code: 'CASH', label: 'Cash', amount: '80000.00', debit: '80000.00', credit: '0.00'}}],
+}}, {{start: '2026-12-01', end: '2026-12-18'}});
+const tbCard = elements.results.children[1];
+const tbHeaders = tbCard.children[1].children[0].children[1].children[0].children.map(th => th.textContent);
+const tbRow = tbCard.children[1].children[0].children[2].children[0].children.map(td => td.textContent);
+
+// 2. Period lock does not require a single location and guards future dates
+periodLock();
+const lockCap = captured[captured.length - 1];
+lockCap.controls.through.value = '2026-12-19';
+let futureLockBlocked = false;
+try {{ lockCap.buildPayload(lockCap.controls); }} catch (_) {{ futureLockBlocked = true; }}
+
+// 3. Manual journal accepts blank unused Debit/Credit and comma amounts
+newJournal();
+const jCap = captured[captured.length - 1];
+jCap.controls.memo.value = 'Move cash to bank';
+const [l1, l2] = jCap.controls.lines.children;
+const d1 = l1.querySelector('[name="debit"]'), c1 = l1.querySelector('[name="credit"]');
+const d2 = l2.querySelector('[name="debit"]'), c2 = l2.querySelector('[name="credit"]');
+l1.querySelector('[name="account"]').value = 'BANK';
+d1.value = '12,500.00'; c1.value = '';
+l2.querySelector('[name="account"]').value = 'CASH';
+d2.value = ''; c2.value = '12,500.00';
+const journalPayload = jCap.buildPayload(jCap.controls);
+
+// 4. Asset depreciation blocks exceeding carrying_value - salvage_value
+assetAction({{id: 7, name: 'Printer', carrying_value: '500.00', salvage_value: '100.00'}}, false);
+const depCap = captured[captured.length - 1];
+depCap.controls.amount.value = '450.00';
+let overDeprBlocked = false;
+try {{ depCap.buildPayload(depCap.controls); }} catch (_) {{ overDeprBlocked = true; }}
+depCap.controls.amount.value = '400.00';
+const depPayload = depCap.buildPayload(depCap.controls);
+
+console.log(JSON.stringify({{
+  tbHeaders, tbRow,
+  lockOpts: lockCap.opts, futureLockBlocked,
+  journalRequiredFlags: [d1.required, c1.required],
+  journalPayload,
+  depHelp: depCap.help, overDeprBlocked, depPayload,
+}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['tbHeaders'] == ['Section', 'Account', 'Description', 'Debit', 'Credit']
+    assert out['tbRow'] == ['asset', 'CASH', 'Cash', '80,000.00', '0.00']
+    assert out['lockOpts'] == {'locationRequired': False}
+    assert out['futureLockBlocked'] is True
+    assert out['journalRequiredFlags'] == [False, False]
+    assert out['journalPayload'] == {
+        'date': '2026-12-18',
+        'memo': 'Move cash to bank',
+        'lines': [
+            {'location_id': 1, 'account_code': 'BANK', 'debit': '12500.00', 'credit': '0.00'},
+            {'location_id': 1, 'account_code': 'CASH', 'debit': '0.00', 'credit': '12500.00'},
+        ],
+    }
+    assert 'Remaining depreciable 400.00' in out['depHelp']
+    assert out['overDeprBlocked'] is True
+    assert out['depPayload'] == {'date': '2026-12-18', 'amount': '400.00'}
+
+
+

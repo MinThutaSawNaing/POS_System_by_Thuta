@@ -47,6 +47,7 @@
     !(typeof branchSwitchInFlight !== "undefined" && branchSwitchInFlight);
   const visible = () => root.style.display !== "none" && !root.hidden;
   const today = () => {
+    if (state.status?.today && /^\d{4}-\d{2}-\d{2}$/.test(state.status.today)) return state.status.today;
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
@@ -97,8 +98,8 @@
   }
   function cents(value, label = "Amount") {
     const text = String(value ?? "").trim();
-    if (!/^\d+(\.\d{1,2})?$/.test(text)) throw new Error(`${label} must be a non-negative amount with at most two decimals.`);
-    const [whole, fraction = ""] = text.split(".");
+    if (!/^(\d+|\d{1,3}(,\d{3})*)(\.\d{1,2})?$/.test(text)) throw new Error(`${label} must be a non-negative amount with at most two decimals.`);
+    const [whole, fraction = ""] = text.replace(/,/g, "").split(".");
     return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
   }
   function fromCents(value) {
@@ -136,6 +137,7 @@
   function postingDate(value) {
     date(value);
     if (state.status?.start_date && value < state.status.start_date) throw new Error("Posting date cannot precede the accounting start date.");
+    if (state.status?.today && value > state.status.today) throw new Error(`Posting date cannot be after ${state.status.today}.`);
     if (state.status?.locked_through && value <= state.status.locked_through) throw new Error(`Posting is locked through ${state.status.locked_through}. Choose a later date.`);
     return value;
   }
@@ -222,7 +224,8 @@
     if (type === "money") {
       input.type = "text";
       input.inputMode = "decimal";
-      input.pattern = "[0-9]+([.][0-9]{1,2})?";
+      input.pattern = "([0-9]+|[0-9]{1,3}(,[0-9]{3})*)([.][0-9]{1,2})?";
+      input.title = "Enter a non-negative amount with up to two decimals (e.g. 80000.00 or 80,000.00).";
       input.maxLength = 22;
     }
     input.value = value;
@@ -634,7 +637,7 @@
   function payment(kind, item) {
     const ar = kind === "receivables";
     openEditor(ar ? "Receive customer payment" : "Pay supplier", `${ar ? item.customer_name : item.supplier_name} · ${item.reference || item.sale_id || item.id} · Outstanding ${displayMoney(item.balance)}. This settles the existing record, not a duplicate debt.`,
-      `/${kind}/${id(item.id)}/pay`, row => ({date: dated(row), amount: field(row, "amount", "Payment amount", "money", displayMoney(item.balance)),
+      `/${kind}/${id(item.id)}/pay`, row => ({date: dated(row), amount: field(row, "amount", "Payment amount", "money", money(item.balance)),
         account: field(row, "account", ar ? "Receive into" : "Pay from", "text", "CASH", cashOptions)}), controls => {
         const amount = money(controls.amount.value, true);
         if (cents(amount) > cents(item.balance)) throw new Error("Payment exceeds the displayed outstanding balance. Refresh if it changed.");
@@ -650,26 +653,39 @@
       amount: money(c.amount.value, true), paid_from: c.paid.value, payee: c.payee.value.trim(), description: c.description.value.trim()}));
   }
   function newAsset() {
-    openEditor("Register fixed asset", "Register a purchase or a reviewed opening asset. Opening asset uses opening equity instead of cash/bank. Depreciation is posted manually after review, not on an automatic schedule.", "/assets", row => ({
-      date: dated(row), name: field(row, "name", "Asset name"), category: field(row, "category", "Category"),
-      cost: field(row, "cost", "Cost", "money"), salvage: field(row, "salvage", "Salvage value", "money", "0.00"),
-      life: field(row, "life", "Useful life (months)", "number"),
-      paid: field(row, "paid", "Funding", "text", "CASH", [...cashOptions, ["OPENING_EQUITY", "Opening asset — opening equity (no cash payment)"]]),
-    }), (c, op) => {
-      const cost = money(c.cost.value, true), salvage = money(c.salvage.value);
+    openEditor("Register fixed asset", "Register a purchase or a reviewed opening asset. Opening asset uses opening equity instead of cash/bank. Depreciation is posted manually after review, not on an automatic schedule.", "/assets", row => {
+      const life = field(row, "life", "Useful life (months)", "number");
+      life.max = "1200";
+      return {
+        date: dated(row), name: field(row, "name", "Asset name"), category: field(row, "category", "Category"),
+        cost: field(row, "cost", "Cost", "money"), salvage: field(row, "salvage", "Salvage value", "money", "0.00", null, false),
+        life,
+        paid: field(row, "paid", "Funding", "text", "CASH", [...cashOptions, ["OPENING_EQUITY", "Opening asset — opening equity (no cash payment)"]]),
+      };
+    }, (c, op) => {
+      const cost = money(c.cost.value, true), salvage = money(c.salvage.value || "0");
       if (cents(salvage) > cents(cost)) throw new Error("Salvage value cannot exceed cost.");
       return {date: postingDate(c.date.value), location_id: op.location, name: c.name.value.trim(), category: c.category.value.trim(),
         cost, salvage_value: salvage, life_months: id(c.life.value, "Useful life"), paid_from: c.paid.value};
     });
   }
   function assetAction(item, dispose) {
-    openEditor(dispose ? "Dispose of asset" : "Post reviewed depreciation", `${item.name} · Carrying value ${displayMoney(item.carrying_value)}. ${dispose ? "Disposal removes the asset and records proceeds and gain/loss. It does not delete its history." : "Review the amount and period yourself; no automatic depreciation schedule runs."}`,
+    const depreciable = cents(item.carrying_value) - cents(item.salvage_value);
+    const summary = dispose
+      ? `${item.name} · Carrying value ${displayMoney(item.carrying_value)}. Disposal removes the asset and records proceeds and gain/loss. It does not delete its history.`
+      : `${item.name} · Carrying value ${displayMoney(item.carrying_value)} · Remaining depreciable ${displayMoney(fromCents(depreciable > 0n ? depreciable : 0n))}. Review the amount and period yourself; no automatic depreciation schedule runs.`;
+    openEditor(dispose ? "Dispose of asset" : "Post reviewed depreciation", summary,
       `/assets/${id(item.id)}/${dispose ? "dispose" : "depreciate"}`, (row, fields) => {
-        const controls = {date: dated(row), amount: field(row, "amount", dispose ? "Disposal proceeds (zero allowed)" : "Reviewed depreciation amount", "money", dispose ? "0.00" : "")};
+        const controls = {date: dated(row), amount: field(row, "amount", dispose ? "Disposal proceeds (zero allowed)" : "Reviewed depreciation amount", "money", dispose ? "0.00" : "", null, !dispose)};
         if (dispose) controls.paid = field(row, "paid", "Receive proceeds into", "text", "CASH", cashOptions);
         controls.confirm = check(fields, dispose ? "I confirm disposal and its asset, cash and gain/loss impact." : "I reviewed this depreciation amount and confirm posting it once for this period.");
         return controls;
-      }, c => ({date: postingDate(c.date.value), ...(dispose ? {proceeds: money(c.amount.value), paid_to: c.paid.value} : {amount: money(c.amount.value, true)})}));
+      }, c => {
+        if (dispose) return {date: postingDate(c.date.value), proceeds: money(c.amount.value || "0"), paid_to: c.paid.value};
+        const amount = money(c.amount.value, true);
+        if (cents(amount) > depreciable) throw new Error("Depreciation exceeds the remaining depreciable value (carrying value minus salvage value).");
+        return {date: postingDate(c.date.value), amount};
+      });
   }
   function newBill() {
     openEditor("Add non-stock supplier bill", "Central warehouse only. Stock purchase invoices are posted automatically from Purchases: do not duplicate them here. This form records additional NON-stock expenses owed to a supplier.", "/payables", row => ({
@@ -692,15 +708,15 @@
             debit += d; credit += c;
             const loc = value(line, "location"); byLocation.set(loc, (byLocation.get(loc) || 0n) + d - c);
           });
-          totals.textContent = `Debit ${fromCents(debit)} · Credit ${fromCents(credit)} · Difference ${fromCents(debit - credit)}. ` +
-            [...byLocation].map(([loc, amount]) => `${locationName(loc)} difference: ${fromCents(amount)}`).join("; ");
+          totals.textContent = `Debit ${displayMoney(fromCents(debit))} · Credit ${displayMoney(fromCents(credit))} · Difference ${displayMoney(fromCents(debit - credit))}. ` +
+            [...byLocation].map(([loc, amount]) => `${locationName(loc)} difference: ${displayMoney(fromCents(amount))}`).join("; ");
         } catch (_) { totals.textContent = "Enter valid two-decimal amounts to calculate journal totals."; }
       };
       const add = () => {
         const {row: line} = removableLine(lines, "Journal line");
         field(line, "location", "Location", "text", el("location").value, locationOptions());
         field(line, "account", "Account (non-control)", "text", "", accountOptions());
-        field(line, "debit", "Debit", "money", "0.00"); field(line, "credit", "Credit", "money", "0.00"); update();
+        field(line, "debit", "Debit", "money", "0.00", null, false); field(line, "credit", "Credit", "money", "0.00", null, false); update();
       };
       const lineActions = node("div", null, "d-flex flex-wrap gap-2 mb-3");
       lineActions.append(button("Add journal line", add));
@@ -709,7 +725,7 @@
     }, c => {
       const sums = new Map();
       const lines = [...c.lines.children].map(line => {
-        const location = id(value(line, "location"), "Location"), debit = money(value(line, "debit")), credit = money(value(line, "credit"));
+        const location = id(value(line, "location"), "Location"), debit = money(value(line, "debit") || "0"), credit = money(value(line, "credit") || "0");
         if ((debit !== "0.00") === (credit !== "0.00")) throw new Error("Every journal line needs either a debit or a credit, not both.");
         sums.set(location, (sums.get(location) || 0n) + cents(debit) - cents(credit));
         return {location_id: location, account_code: value(line, "account"), debit, credit};
@@ -847,9 +863,11 @@
       check(fields, "I reviewed and exported the statements and confirm this irreversible ledger-wide lock. There is no unlock."); return {through};
     }, c => {
       const through = date(c.through.value);
-      if (state.status.locked_through && through <= state.status.locked_through) throw new Error("Choose a date after the existing lock.");
+      if (state.status?.start_date && through < state.status.start_date) throw new Error("Lock date cannot precede the accounting start date.");
+      if (state.status?.today && through > state.status.today) throw new Error(`Lock date cannot be after ${state.status.today}.`);
+      if (state.status?.locked_through && through <= state.status.locked_through) throw new Error("Choose a date after the existing lock.");
       return {through};
-    });
+    }, {locationRequired: false});
   }
 
   function navigationURL(path) {
@@ -898,6 +916,12 @@
     const datesRequired = state.tab === "statements";
     el("start-group").hidden = !dates; el("end-group").hidden = !dates;
     el("start").required = datesRequired; el("end").required = datesRequired;
+    if (datesRequired) {
+      const defaultStart = state.status?.start_date || `${today().slice(0, 7)}-01`;
+      const defaultEnd = today();
+      if (!el("start").value || (state.status?.start_date && el("start").value < state.status.start_date)) el("start").value = defaultStart;
+      if (!el("end").value || el("end").value > defaultEnd || el("end").value < el("start").value) el("end").value = defaultEnd;
+    }
     const kinds = state.tab === "statements" ? [["profit-loss", "Profit and loss"], ["balance-sheet", "Balance sheet"], ["trial-balance", "Trial balance"]] :
       state.tab === "invoices" ? [["", "All document types"], ["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] :
       state.tab === "assets" ? [["", "All statuses"], ["active", "Active only"], ["disposed", "Disposed only"]] :
@@ -1036,14 +1060,26 @@
   }
   function renderList(data) {
     const definitions = {
-      journals: [["Date", x => x.date], ["Journal", x => `#${x.id}`], ["Memo", x => x.memo], ["Source", x => sourceBadge(x.source_type)], ["Lines", journalLines],
+      journals: [["Date", x => x.date], ["Journal", x => `#${x.id}`], ["Memo", x => x.memo],
+        ["Source", x => {
+          if (!x.reversed_by) return sourceBadge(x.source_type);
+          const wrap = node("div", null, "d-flex flex-wrap gap-1 align-items-center");
+          wrap.append(sourceBadge(x.source_type), badge(`Reversed (#${x.reversed_by})`, "warning"));
+          return wrap;
+        }], ["Lines", journalLines],
         ["Actions", x => rowActions(x, [
           ["Double Entry", item => openDoubleEntry("journal", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
-          ...(["manual", "expense"].includes(x.source_type)
+          ...(["manual", "expense"].includes(x.source_type) && !x.reversed_by
             ? [["Reverse…", reverseJournal, "btn btn-outline-danger btn-sm", "bi-arrow-counterclockwise"]]
             : []),
         ])]],
-      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code], ["Paid from", x => badge(x.paid_from || "—", "neutral")], ["Amount", x => displayMoney(x.amount), true],
+      expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code],
+        ["Paid from", x => {
+          if (!x.reversed_by) return badge(x.paid_from || "—", "neutral");
+          const wrap = node("div", null, "d-flex flex-wrap gap-1 align-items-center");
+          wrap.append(badge(x.paid_from || "—", "neutral"), badge(`Reversed (#${x.reversed_by})`, "warning"));
+          return wrap;
+        }], ["Amount", x => displayMoney(x.amount), true],
         ["Actions", x => rowActions(x, [
           ["Double Entry", item => openDoubleEntry("expense", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
         ])]],
@@ -1053,7 +1089,7 @@
         ["Actions", x => rowActions(x, [
           ["Double Entry", item => openDoubleEntry("asset", item.id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
           ...(x.status === "disposed" ? [] : [
-            ["Depreciate…", item => assetAction(item, false), "btn btn-outline-secondary btn-sm", "bi-graph-down-arrow"],
+            ...(cents(x.carrying_value) > cents(x.salvage_value) ? [["Depreciate…", item => assetAction(item, false), "btn btn-outline-secondary btn-sm", "bi-graph-down-arrow"]] : []),
             ["Dispose…", item => assetAction(item, true), "btn btn-outline-danger btn-sm", "bi-trash3"],
           ]),
         ])]],
@@ -1113,8 +1149,13 @@
       });
       el("results").append(kpiGrid);
     }
+    const statementColumns = data.kind === "trial-balance"
+      ? [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label],
+         ["Debit", row => displayMoney(row.debit), true], ["Credit", row => displayMoney(row.credit), true]]
+      : [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label],
+         ["Amount", row => displayMoney(row.amount), true]];
     el("results").append(table(`${data.title} · ${scope} · ${data.start || params.start} through ${data.end || params.end} · ${data.currency}`,
-      [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label], ["Amount", row => displayMoney(row.amount), true]], data.rows || []));
+      statementColumns, data.rows || []));
     exportLinks(el("toolbar"), "/statements/export", params);
   }
   function paginate(data) {
@@ -1534,8 +1575,10 @@
           el("opening-payables").replaceChildren();
           message(el("setup-error"), "");
         }
-        if (first || !el("start").value) {
+        if (first || !el("start").value || (status.start_date && el("start").value < status.start_date)) {
           el("start").value = status.start_date || `${today().slice(0, 7)}-01`; el("end").value = today(); configureTab();
+        } else if (!el("end").value || el("end").value > today() || el("end").value < el("start").value) {
+          el("end").value = today();
         }
         updateScope();
       }

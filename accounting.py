@@ -5,7 +5,7 @@ must use post()/document() in their own transaction; neither method commits.
 """
 from collections import defaultdict
 from datetime import date as Date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 import hashlib
 import hmac
@@ -74,6 +74,27 @@ def parse_money(value, allow_negative=False):
     if not re.fullmatch(pattern, value):
         raise AccountingError('Money must have at most twelve whole digits and two decimal places')
     result = int(Decimal(value) * 100)
+    if abs(result) > MAX_MINOR:
+        raise AccountingError('Money is out of range')
+    return result
+
+
+def stored_money(value, allow_negative=False):
+    """Convert a persisted operational float/Decimal/str column to integer minor units."""
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        raise AccountingError('Stored monetary value is invalid')
+    try:
+        dec = Decimal(str(value))
+    except InvalidOperation:
+        raise AccountingError('Stored monetary value is invalid') from None
+    if not dec.is_finite():
+        raise AccountingError('Stored monetary value must be finite')
+    quantized = dec.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if not allow_negative and quantized < 0:
+        raise AccountingError('Stored monetary value cannot be negative')
+    result = int(quantized * 100)
     if abs(result) > MAX_MINOR:
         raise AccountingError('Money is out of range')
     return result
@@ -515,7 +536,7 @@ class AccountingService:
             )
             connection.execute(stmt.execution_options(**opts))
 
-    def ensure_rollups_synced(self):
+    def ensure_rollups_synced(self, commit=True):
         """O(1) single-query watermark check; catches up upgraded or bulk-seeded DBs."""
         row = self.db.session.execute(text(
             'SELECT '
@@ -581,7 +602,7 @@ class AccountingService:
             },
         )
         conn.execute(stmt.execution_options(**opts))
-        if not (self.db.session.new or self.db.session.dirty or self.db.session.deleted):
+        if commit and not (self.db.session.new or self.db.session.dirty or self.db.session.deleted):
             self.db.session.commit()
 
     def _flush(self):
@@ -1021,6 +1042,7 @@ def _register_routes(service):
         config = s.config()
         actor = db.session.get(s.ns['User'], session.get('user_id')) if 'User' in s.ns else None
         return jsonify(configured=config is not None, currency=config.currency if config else s.ns['get_currency_code'](),
+                       today=s.today().isoformat(),
                        start_date=config.start_date.isoformat() if config else None,
                        activated_at=config.activated_at.isoformat() if config else None,
                        locked_through=config.locked_through.isoformat() if config and config.locked_through else None,
@@ -1325,7 +1347,7 @@ def _register_routes(service):
             if end:
                 hq = hq.filter(s.Journal.date <= end)
             if location_id is not None:
-                s.ensure_rollups_synced()
+                s.ensure_rollups_synced(commit=False)
                 hq = hq.join(
                     s.JournalLocation,
                     (s.JournalLocation.journal_id == s.Journal.id)
@@ -1337,7 +1359,7 @@ def _register_routes(service):
             cursor_pair = decode_cursor(('str', 'int'), AccountingError)
             pattern = prefix_pattern(q)
             if location_id is not None:
-                s.ensure_rollups_synced()
+                s.ensure_rollups_synced(commit=False)
 
             def base_prefix():
                 query = db.session.query(*journal_cols)
@@ -1362,7 +1384,7 @@ def _register_routes(service):
         else:
             cursor_pair = decode_cursor(('date', 'int'), AccountingError)
             if location_id is not None:
-                s.ensure_rollups_synced()
+                s.ensure_rollups_synced(commit=False)
 
                 def base_jloc():
                     query = db.session.query(s.JournalLocation.date, s.JournalLocation.journal_id).filter(
@@ -1392,6 +1414,10 @@ def _register_routes(service):
                 next_values = [headers[-1].date, headers[-1].id] if has_more and headers else None
 
         ids = [row.id for row in headers]
+        reversals = dict(
+            db.session.query(s.Journal.reversal_of, s.Journal.id)
+            .filter(s.Journal.reversal_of.in_(ids)).all()
+        ) if ids else {}
         if expenses:
             lines_by_journal = defaultdict(list)
             if ids:
@@ -1414,6 +1440,7 @@ def _register_routes(service):
                     id=row.id, date=row.date.isoformat(), memo=row.memo,
                     source_type=row.source_type, source_key=row.source_key,
                     currency=row.currency, reversal_of=row.reversal_of,
+                    reversed_by=reversals.get(row.id),
                     payee=payee, description=description if separator else '',
                     account_code=expense[1] if expense else None,
                     paid_from=payment[1] if payment else None,
@@ -1450,6 +1477,7 @@ def _register_routes(service):
                 id=row.id, date=row.date.isoformat(), memo=row.memo,
                 source_type=row.source_type, source_key=row.source_key,
                 currency=row.currency, reversal_of=row.reversal_of,
+                reversed_by=reversals.get(row.id),
                 line_count=int(line_counts.get(row.id, 0)),
             )
             if include_lines:
@@ -1661,7 +1689,7 @@ def _register_routes(service):
                 title=f'Receivable #{debt.id} · {customer_name}',
                 subtitle=(
                     f'{f"Sale #{debt.sale_id} · " if getattr(debt, "sale_id", None) else ""}'
-                    f'Original {money(parse_money(str(debt.amount)))} · Balance {money(parse_money(str(debt.balance)))}'
+                    f'Original {money(stored_money(debt.amount))} · Balance {money(stored_money(debt.balance))}'
                 ),
                 date=debt_date_str, currency=currency,
             )
@@ -2095,7 +2123,7 @@ def _register_routes(service):
         query = db.session.query(
             Debt.id, Debt.customer_id, Debt.branch_id, Debt.sale_id,
             Debt.amount, Debt.balance, Debt.due_date,
-        ).filter(Debt.balance > 0)
+        ).filter(Debt.balance >= 0.005)
         if location_id is not None:
             loc = s.require_location(location_id)
             if loc.branch_id is None:
@@ -2124,8 +2152,8 @@ def _register_routes(service):
             dict(id=row.id,
                  customer_name=customers.get(row.customer_id, 'Deleted customer'),
                  branch_id=row.branch_id, sale_id=row.sale_id,
-                 amount=money(parse_money(str(row.amount))),
-                 balance=money(parse_money(str(row.balance))),
+                 amount=money(stored_money(row.amount)),
+                 balance=money(stored_money(row.balance)),
                  due_date=row.due_date.date().isoformat() if isinstance(row.due_date, datetime) else (
                      row.due_date.isoformat() if row.due_date else None))
             for row in rows
@@ -2148,8 +2176,8 @@ def _register_routes(service):
             source_key, ref = 'collection:' + data['key'], f'debt:{debt.id}'
             previous = s.Journal.query.filter_by(source_key=source_key).first()
             if previous:
-                actual = sorted((l.location_id, l.account_code, l.amount_minor, l.reference) for l in previous.lines)
-                expected = sorted(((loc.id, 'AR', -amount, ref), (loc.id, cash, amount, ref)))
+                actual = sorted((l.location_id, l.account_code, l.amount_minor, l.reference or '') for l in previous.lines)
+                expected = sorted(((loc.id, 'AR', -amount, ref), (loc.id, cash, amount, '')))
                 if previous.date != date or actual != expected:
                     raise AccountingError('Collection key was already used for different content', 409)
                 return dict(journal=s.journal_dict(previous), replayed=True)
@@ -2157,7 +2185,7 @@ def _register_routes(service):
             debt_date = debt.date.date() if isinstance(debt.date, datetime) else debt.date
             if debt_date and date < debt_date:
                 raise AccountingError('Collection cannot precede the receivable')
-            balance = parse_money(str(debt.balance))
+            balance = stored_money(debt.balance)
             if amount > balance:
                 raise AccountingError('Collection exceeds the receivable balance')
             payment = DebtPayment(debt_id=debt.id, customer_id=debt.customer_id, amount=float(Decimal(amount) / 100),
@@ -2362,7 +2390,7 @@ def _register_routes(service):
                 raise AccountingError('Accounting periods cannot be unlocked', 409)
             if through < config.start_date or through > s.today():
                 raise AccountingError('Lock date must be between activation and today', 400)
-            s.ensure_rollups_synced()
+            s.ensure_rollups_synced(commit=False)
             balances = db.session.query(
                 s.DailyBalance.location_id, func.sum(s.DailyBalance.net_minor)
             ).filter(s.DailyBalance.date <= through).group_by(s.DailyBalance.location_id).all()

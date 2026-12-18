@@ -1025,6 +1025,154 @@ class AccountingTests(unittest.TestCase):
             'kind': 'trial-balance', 'start': self.today.isoformat(), 'end': self.today.isoformat()}).get_json()
         self.assertEqual(trial['totals']['difference'], '0.00')
 
+    def test_stored_float_noise_on_receivables_does_not_crash(self):
+        app, db, models, service, f = build_app()
+        with app.app_context():
+            noisy = models['Debt'](
+                customer_id=f['customer'].id, branch_id=f['branch'].id,
+                amount=100.1, balance=66.72999999999999, status='partial',
+            )
+            dust = models['Debt'](
+                customer_id=f['customer'].id, branch_id=f['branch'].id,
+                amount=10.3, balance=1e-14, status='partial',
+            )
+            db.session.add_all([noisy, dust])
+            db.session.commit()
+            noisy_id = noisy.id
+            client = app.test_client()
+            with client.session_transaction() as current:
+                current.update(user_id=f['user'].id, username='manager', role='manager', branch_id=f['branch'].id)
+
+            preview = client.get('/api/accounting/opening').get_json()
+            branch_preview = next(item for item in preview['locations'] if item['branch_id'] == f['branch'].id)
+            # Fixture already has one debt of 20.00 + noisy 66.73 (dust 1e-14 rounds to 0.00) = 86.73
+            self.assertEqual(branch_preview['receivables'], '86.73')
+
+            setup_resp = client.post('/api/accounting/setup', json={
+                'key': str(uuid.uuid4()), 'confirm': True, 'stock_costs_reviewed': True,
+                'opening_balances': [], 'payables': [],
+            })
+            self.assertEqual(setup_resp.status_code, 200, setup_resp.get_data(as_text=True))
+
+            receivables = client.get('/api/accounting/receivables').get_json()
+            ids = {item['id']: item for item in receivables['items']}
+            self.assertIn(noisy_id, ids)
+            self.assertNotIn(dust.id, ids)
+            self.assertEqual(ids[noisy_id]['amount'], '100.10')
+            self.assertEqual(ids[noisy_id]['balance'], '66.73')
+
+            de = client.get('/api/accounting/double-entry', query_string={
+                'voucher_type': 'receivable', 'voucher_id': noisy_id,
+            })
+            self.assertEqual(de.status_code, 200)
+            self.assertIn('66.73', de.get_json()['voucher']['subtitle'])
+
+            pay_resp = client.post(f'/api/accounting/receivables/{noisy_id}/pay', json={
+                'key': 'collect-noisy', 'date': service.today().isoformat(),
+                'amount': '66.73', 'paid_to': 'CASH',
+            })
+            self.assertEqual(pay_resp.status_code, 200, pay_resp.get_data(as_text=True))
+            self.assertEqual(pay_resp.get_json()['balance'], '0.00')
+
+    def test_coupon_covering_tax_never_books_negative_sales_or_phantom_tax(self):
+        loc_a = self.service.location(self.f['branch'].id).id
+        # 100% fixed coupon covers both subtotal and pre-coupon tax -> total = 0.00, tax = 5.00
+        free_sale = self.models['Sale'](
+            transaction_id='COUPON-FREE-1', total=0.0, tax=5.0,
+            payment_method='cash', branch_id=self.f['branch'].id,
+        )
+        self.db.session.add(free_sale)
+        self.db.session.flush()
+        self.db.session.add(self.models['SaleItem'](
+            sale_id=free_sale.id, product_id=self.f['product'].id, quantity=1, price=100.0, tax=5.0,
+        ))
+        self.f['product'].stock -= 1
+        self.service.post_sale(free_sale)
+        self.db.session.commit()
+
+        # Partial coupon leaves total = 2.00 < pre-coupon tax = 5.00
+        partial_sale = self.models['Sale'](
+            transaction_id='COUPON-PARTIAL-1', total=2.0, tax=5.0,
+            payment_method='cash', branch_id=self.f['branch'].id,
+        )
+        self.db.session.add(partial_sale)
+        self.db.session.flush()
+        self.db.session.add(self.models['SaleItem'](
+            sale_id=partial_sale.id, product_id=self.f['product'].id, quantity=1, price=100.0, tax=5.0,
+        ))
+        self.f['product'].stock -= 1
+        self.service.post_sale(partial_sale)
+        self.db.session.commit()
+
+        pl = self.client.get('/api/accounting/statements', query_string={
+            'kind': 'profit-loss', 'location_id': loc_a,
+            'start': self.today.isoformat(), 'end': self.today.isoformat(),
+        }).get_json()
+        sales_row = next(row for row in pl['rows'] if row['code'] == 'SALES')
+        self.assertEqual(sales_row['amount'], '0.00')
+
+        bs = self.client.get('/api/accounting/statements', query_string={
+            'kind': 'balance-sheet', 'location_id': loc_a,
+            'start': self.today.isoformat(), 'end': self.today.isoformat(),
+        }).get_json()
+        tax_row = next(row for row in bs['rows'] if row['code'] == 'TAX_PAYABLE')
+        self.assertEqual(tax_row['amount'], '2.00')
+        self.assertEqual(bs['totals']['difference'], '0.00')
+
+    def test_collection_replay_matches_existing_collection_journal(self):
+        debt = self.f['debt']
+        # Simulate a collection already posted via POS Debts workflow with key 'shared-col-key'
+        payment = self.models['DebtPayment'](
+            debt_id=debt.id, customer_id=self.f['customer'].id, amount=10.0, branch_id=self.f['branch'].id,
+        )
+        payment._accounting_key = 'shared-col-key'
+        payment._accounting_date = self.today
+        payment._accounting_account = 'CASH'
+        debt.balance = 10.0
+        debt.status = 'partial'
+        self.db.session.add(payment)
+        self.db.session.flush()
+        self.service.post_collection(payment)
+        self.db.session.commit()
+
+        # Replaying the exact same collection key via Accounting API must replay instead of 409
+        replay = self.post(f'/receivables/{debt.id}/pay', {
+            'key': 'shared-col-key', 'date': self.today.isoformat(), 'amount': '10.00', 'paid_to': 'CASH',
+        })
+        self.assertTrue(replay.get('replayed'))
+
+    def test_zero_cost_stock_adjustment_respects_period_lock_and_status_today_and_reversed_by(self):
+        loc_a = self.service.location(self.f['branch'].id).id
+        status = self.client.get('/api/accounting/status').get_json()
+        self.assertEqual(status['today'], self.today.isoformat())
+
+        exp = self.post('/expenses', {
+            'key': 'exp-rev-1', 'date': self.today.isoformat(), 'location_id': loc_a,
+            'account_code': 'RENT', 'amount': '10.00', 'paid_from': 'CASH',
+            'payee': 'Landlord', 'description': 'Shop rent',
+        })
+        exp_id = exp['journal']['id']
+        rev = self.post(f'/journals/{exp_id}/reverse', {
+            'key': 'rev-exp-1', 'date': self.today.isoformat(),
+        })
+        rev_id = rev['journal']['id']
+
+        journals = self.client.get('/api/accounting/journals').get_json()['items']
+        exp_journal = next(item for item in journals if item['id'] == exp_id)
+        self.assertEqual(exp_journal['reversed_by'], rev_id)
+
+        expenses = self.client.get('/api/accounting/expenses').get_json()['items']
+        exp_row = next(item for item in expenses if item['id'] == exp_id)
+        self.assertEqual(exp_row['reversed_by'], rev_id)
+
+        # Lock today and verify zero-cost stock adjustment is still blocked by period lock
+        self.post('/period-lock', {'key': 'lock-today', 'through': self.today.isoformat()})
+        self.post('/inventory/adjust', {
+            'key': 'adj-zero-locked', 'date': self.today.isoformat(),
+            'location_id': loc_a, 'product_id': self.f['product'].id,
+            'quantity': 1, 'unit_cost': '0.00', 'reason': 'Zero cost promo item',
+        }, status=409)
+
 
 if __name__ == '__main__':
     unittest.main()

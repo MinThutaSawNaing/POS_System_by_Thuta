@@ -12,7 +12,7 @@ from accounting_paging import ACCOUNTING_PAGE_SIZE, encode_cursor, prefix_patter
 
 
 def install_operations(service):
-    from accounting import AccountingError, MAX_MINOR, parse_money
+    from accounting import AccountingError, MAX_MINOR, parse_money, stored_money
 
     db, ns = service.db, service.ns
     Product, Branch, Debt = (ns[name] for name in ('Product', 'Branch', 'Debt'))
@@ -219,7 +219,7 @@ def install_operations(service):
         for bid, balance in db.session.execute(
             select(Debt.branch_id, Debt.balance).where(Debt.balance > 0, Debt.branch_id.isnot(None))
         ).yield_per(2000):
-            ar_totals[bid] += parse_money(str(balance))
+            ar_totals[bid] += stored_money(balance)
 
         for bid, bname in branches:
             qty, val = stock_totals[bid]
@@ -293,7 +293,9 @@ def install_operations(service):
             entries.append(line(central.id, 'INVENTORY', value))
         for debt in Debt.query.filter(Debt.balance > 0).yield_per(500):
             location = service.location(debt.branch_id)
-            entries.append(line(location.id, 'AR', parse_money(str(debt.balance)), f'debt:{debt.id}'))
+            bal = stored_money(debt.balance)
+            if bal:
+                entries.append(line(location.id, 'AR', bal, f'debt:{debt.id}'))
         for item in POLine.query.join(PO).filter(POLine.received_qty > 0,
                 ~PO.id.in_(select(Invoice.purchase_order_id))).yield_per(500):
             entries.append(line(central.id, 'GRNI', -value_for(item.received_qty, item.unit_cost), f'po:{item.purchase_order_id}'))
@@ -499,6 +501,8 @@ def install_operations(service):
             service.post(f'transfer:{transfer.id}', 'transfer', service.today(), f'Warehouse transfer {transfer.id}', [
                 line(source.id, 'INTERBRANCH', total, f'transfer:{transfer.id}'), line(source.id, 'INVENTORY', -total),
                 line(target.id, 'INVENTORY', total), line(target.id, 'INTERBRANCH', -total, f'transfer:{transfer.id}')])
+        else:
+            service.validate_date(service.today())
 
     def sale_cost(sale):
         location, total = service.location(sale.branch_id), 0
@@ -523,27 +527,29 @@ def install_operations(service):
             snapshot['items'] = [{'product_id': row.product_id, 'product_name': db.session.get(Product, row.product_id).name,
                                   'quantity': row.quantity, 'unit_price': str(row.price), 'tax': str(row.tax)}
                                  for row in SaleItem.query.filter_by(sale_id=sale.id).all()]
-        service.document('sales', key, location.id, service.today(), parse_money(str(sale.total)), snapshot)
+        service.document('sales', key, location.id, service.today(), stored_money(sale.total), snapshot)
 
     def post_sale(sale):
         if not service.config() or posted(f'sale:{sale.id}'):
             return
         db.session.flush()
         location = service.location(sale.branch_id)
-        total, tax = parse_money(str(sale.total)), parse_money(str(sale.tax))
+        total, tax = stored_money(sale.total), stored_money(sale.tax)
+        # Coupons can reduce a taxed sale below its pre-coupon tax; never book negative sales or uncollected tax.
+        effective_tax = min(tax, total)
         cost = sale_cost(sale)
-        entries = [line(location.id, 'SALES', -(total - tax)), line(location.id, 'TAX_PAYABLE', -tax),
+        entries = [line(location.id, 'SALES', -(total - effective_tax)), line(location.id, 'TAX_PAYABLE', -effective_tax),
                    line(location.id, 'COGS', cost), line(location.id, 'INVENTORY', -cost)]
         if sale.payment_method == 'debt':
             debts = Debt.query.filter_by(sale_id=sale.id).all()
-            if len(debts) != 1 or parse_money(str(debts[0].balance)) != total:
+            if len(debts) != 1 or stored_money(debts[0].balance) != total:
                 raise AccountingError('The credit invoice must have one matching customer balance', 409)
             entries.append(line(location.id, 'AR', total, f'debt:{debts[0].id}'))
             remember_stock(debt_id=debts[0].id)
         elif sale.payment_method == 'split_payment':
             breakdown = json.loads(sale.payment_breakdown)
             for method, value in breakdown.items():
-                entries.append(line(location.id, 'CASH' if method == 'cash' else 'BANK', parse_money(str(value))))
+                entries.append(line(location.id, 'CASH' if method == 'cash' else 'BANK', stored_money(value)))
         else:
             entries.append(line(location.id, 'CASH' if sale.payment_method == 'cash' else 'BANK', total))
         if any(row['amount_minor'] for row in entries):
@@ -557,7 +563,7 @@ def install_operations(service):
         if posted(key):
             return
         location = service.location(payment.branch_id)
-        amount = parse_money(str(payment.amount))
+        amount = stored_money(payment.amount)
         account = getattr(payment, '_accounting_account', 'CASH')
         if account not in ('CASH', 'BANK'):
             raise AccountingError('Choose cash or bank for the collection')
@@ -575,7 +581,7 @@ def install_operations(service):
         recovered, returned_tax = 0, 0
         rows = ns['ReturnExchangeItem'].query.filter_by(return_exchange_id=workflow.id, movement='return').order_by(ns['ReturnExchangeItem'].id).all()
         for item in rows:
-            returned_tax += parse_money(str(item.line_tax))
+            returned_tax += stored_money(item.line_tax)
             allocations = Allocation.query.filter_by(sale_item_id=item.original_sale_item_id).order_by(Allocation.id).all()
             remaining, value = item.quantity, 0
             if allocations:
@@ -599,10 +605,10 @@ def install_operations(service):
                 value = value_for(item.quantity, raw_cost)
             recovered += value
             add_layer(location.id, item.product_id, item.quantity, value, f'return:{workflow.id}:{item.id}')
-        returned = parse_money(str(workflow.return_total))
+        returned = stored_money(workflow.return_total)
         replacement = db.session.get(Sale, workflow.adjustment_sale_id) if workflow.adjustment_sale_id else None
-        replacement_total = parse_money(str(workflow.exchange_total))
-        replacement_tax = parse_money(str(replacement.tax)) if replacement else 0
+        replacement_total = stored_money(workflow.exchange_total)
+        replacement_tax = stored_money(replacement.tax) if replacement else 0
         replacement_cost = sale_cost(replacement) if replacement else 0
         entries = [line(location.id, 'SALES_RETURNS', returned - returned_tax),
                    line(location.id, 'TAX_PAYABLE', returned_tax - replacement_tax),
@@ -613,7 +619,7 @@ def install_operations(service):
         for credit in credits:
             entries.append(line(location.id, 'AR', -credit['amount_minor'], f'debt:{credit["debt_id"]}'))
             remember_stock(debt_id=credit['debt_id'])
-        settlement = parse_money(str(workflow.collected_amount)) - parse_money(str(workflow.refund_amount))
+        settlement = stored_money(workflow.collected_amount) - stored_money(workflow.refund_amount)
         entries.append(line(location.id, 'CASH' if workflow.settlement_method == 'cash' else 'BANK', settlement))
         if any(row['amount_minor'] for row in entries):
             service.post(f'return:{workflow.id}', 'sales-return', service.today(), f'Return {workflow.workflow_id}', entries)
@@ -642,7 +648,7 @@ def install_operations(service):
         reason = data.get('reason')
         if not isinstance(reason, str) or not 3 <= len(reason.strip()) <= 300:
             raise AccountingError('Enter a stock-adjustment reason (3–300 characters)')
-        date = service.external_date(data.get('date'))
+        date = service.validate_date(data.get('date'))
         if quantity > 0:
             value = value_for(quantity, data.get('unit_cost'))
             add_layer(location.id, product.id, quantity, value, key)
@@ -703,7 +709,7 @@ def install_operations(service):
         paid_to = data.get('paid_to')
         if refund and paid_to not in ('CASH', 'BANK'):
             raise AccountingError('This return exceeds the unpaid bill. Choose CASH or BANK for the supplier refund.', 409)
-        date = service.external_date(data.get('date'))
+        date = service.validate_date(data.get('date'))
         if date < payable.invoice_date:
             raise AccountingError('Purchase return cannot precede the supplier invoice')
         service._mutate(payable, balance_minor=payable.balance_minor - applied)
@@ -868,7 +874,7 @@ def install_operations(service):
                 debt = session.get(Debt, debt_id)
                 balance = session.query(func.coalesce(func.sum(service.Line.amount_minor), 0)).filter_by(
                     account_code='AR', reference=f'debt:{debt_id}').scalar()
-                if debt is None or parse_money(str(debt.balance)) != balance:
+                if debt is None or stored_money(debt.balance) != balance:
                     raise AccountingError('Customer balances must be changed through a posted collection or credit note', 409)
         finally:
             session.info.pop('_accounting_checking', None)
