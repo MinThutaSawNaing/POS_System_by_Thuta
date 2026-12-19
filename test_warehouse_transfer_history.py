@@ -199,3 +199,49 @@ class WarehouseTransferHistoryTests(unittest.TestCase):
                 with self.assertRaises(m.AccountingError):
                     m.db.session.commit()
                 m.db.session.rollback()
+
+    def test_batch_grouping_search_and_batch_print(self):
+        m = self.module
+        with self.app.app_context():
+            second = m.Product(name='Second Product', sku='SKU-SECOND', product_number='PN-SECOND',
+                               price=10, cost=5, stock=0, branch_id=self.a)
+            m.db.session.add(second)
+            m.db.session.flush()
+            m.db.session.add(m.WarehouseInventory(product_id=second.id, quantity=20, batch_number='LOT-B'))
+            m.db.session.commit()
+            second_id = second.id
+
+        r1 = self.transfer(quantity=3, notes='Morning dispatch', idempotency_key='batch-k1', transfer_batch_id='TB-BATCH-001')
+        self.assertEqual(r1.status_code, 200, r1.json)
+        r2 = self.transfer(product_id=second_id, quantity=4, notes='Morning dispatch', idempotency_key='batch-k2', transfer_batch_id='TB-BATCH-001')
+        self.assertEqual(r2.status_code, 200, r2.json)
+        bad = self.transfer(quantity=1, transfer_batch_id='x' * 65)
+        self.assertEqual(bad.status_code, 400)
+
+        client = self.client()
+        listing = client.get('/api/warehouse/transfers').json
+        self.assertEqual(listing['total'], 1)
+        self.assertEqual(len(listing['items']), 1)
+        batch = listing['items'][0]
+        self.assertTrue(batch['is_batch'])
+        self.assertEqual(batch['item_count'], 2)
+        self.assertEqual(batch['total_quantity'], 7)
+        self.assertEqual(batch['id'], r1.json['transfer_id'])
+        self.assertEqual(len(batch['items']), 2)
+
+        # Searching for the second item returns the whole batch with both items.
+        searched = client.get('/api/warehouse/transfers?search=SKU-SECOND').json
+        self.assertEqual(searched['total'], 1)
+        self.assertEqual(len(searched['items'][0]['items']), 2)
+
+        # Printing either item's ID renders the full batch document identically.
+        p1 = client.get(f"/warehouse/transfers/{r1.json['transfer_id']}/print")
+        p2 = client.get(f"/warehouse/transfers/{r2.json['transfer_id']}/print")
+        self.assertEqual(p1.status_code, 200)
+        self.assertEqual(p1.data, p2.data)
+        self.assertIn(b'Warehouse Transfer Record', p1.data)
+        self.assertIn(b'Same name', p1.data)
+        self.assertIn(b'Second Product', p1.data)
+        self.assertIn(b'SKU-SECOND', p1.data)
+        self.assertIn(b'Total (2 products)', p1.data)
+        self.assertIn(b'Morning dispatch', p1.data)

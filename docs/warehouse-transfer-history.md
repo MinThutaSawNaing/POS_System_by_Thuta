@@ -5,21 +5,26 @@ from the shared warehouse to branch stock. This register is shared across branch
 just like the existing warehouse workflow; changing the active branch is not a
 permission boundary for managers.
 
-## Finding and printing a record
+## Finding and printing a batch record
 
-- Browse the paginated register instead of only the latest 50 transfers.
-- Narrow it by destination branch, UTC date range, or transfer
-  reference/product/batch search. History timestamps are displayed in the
-  browser's local time; the printed record explicitly labels UTC. Clear filters
+- Browse the paginated register grouped by transfer batch instead of one row per
+  product. Multi-item bulk transfers appear as a single batch row that expands to
+  show all line items; single-product transfers appear as one-line batches.
+- Narrow the register by destination branch, UTC date range, or transfer
+  reference/batch/product/SKU search. History timestamps are displayed in the
+  browser's local time; the printed document explicitly labels UTC. Clear filters
   to return to the full register.
-- Each accepted transfer has a stable `WT-` reference. Use **Print** on its row to
-  print a physical record or choose the browser's **Save as PDF** destination.
-- The printout identifies the transfer, date, shared warehouse, destination,
-  product and identifiers, category, unit, quantity, batch, operator, and notes.
-  Signature lines allow the dispatching and receiving staff to sign the paper.
-- Reprinting only reads the saved transfer. It never moves stock or posts another
-  accounting transaction. The browser/PWA uses the application's existing hidden
-  print-frame flow.
+- Each accepted transfer batch has a stable `WT-` reference. Use **Print** on its
+  row to print an A4 transfer document or choose the browser's **Save as PDF**
+  destination.
+- The printout uses the branch's configured brand letterhead and includes the
+  transfer reference, UTC date, shared warehouse, destination branch, operator,
+  batch summary, itemized product table (product, category, SKU/code/barcode,
+  lot/batch, quantity, unit, and physical count column), totals, notes, and
+  dispatch/receive/authorization signature lines.
+- Reprinting only reads the saved transfer batch. It never moves stock or posts
+  another accounting transaction. The browser/PWA uses the application's existing
+  hidden print-frame flow.
 
 ## Digital record retention
 

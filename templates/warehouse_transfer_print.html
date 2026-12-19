@@ -1,54 +1,490 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Warehouse transfer {{ transfer.reference }}</title>
-  <style>
-    body { font: 14px/1.5 Arial, sans-serif; color: #111; margin: 32px auto; max-width: 900px; padding: 0 24px; }
-    h1 { font-size: 24px; margin-bottom: 0; }
-    table { width: 100%; border-collapse: collapse; margin: 24px 0; }
-    th, td { padding: 10px; border: 1px solid #bbb; text-align: left; overflow-wrap: anywhere; }
-    th { width: 28%; background: #f5f5f5; }
-    .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .signatures { display: flex; gap: 48px; margin-top: 70px; }
-    .signatures div { flex: 1; border-top: 1px solid #555; padding-top: 8px; }
-    @media print { .controls { display: none; } body { margin: 0; max-width: none; } @page { margin: 16mm; } }
-  </style>
-</head>
-<body>
-  <div class="controls"><button type="button" id="print-button">Print transfer record</button></div>
-  <h1>Warehouse transfer record</h1>
-  <p><strong>{{ transfer.reference }}</strong> &middot; {{ transfer.created_at or 'Unknown timestamp' }} (UTC)</p>
-  <table>
-    <tr><th>Source warehouse</th><td>{{ transfer.source_warehouse }}</td></tr>
-    <tr><th>Destination branch</th><td>{{ transfer.target_branch_name }} (ID {{ transfer.target_branch_id }})</td></tr>
-    <tr><th>Product</th><td>{{ transfer.product_name }}</td></tr>
-    <tr><th>Product IDs</th><td>Source: {{ transfer.product_id or 'Unknown' }} / Destination: {{ transfer.target_product_id or 'Unknown' }}</td></tr>
-    <tr><th>SKU / Product code</th><td>{{ transfer.sku or '—' }} / {{ transfer.product_code or '—' }}</td></tr>
-    <tr><th>Barcode</th><td>{{ transfer.barcode or '—' }}</td></tr>
-    <tr><th>Category</th><td>{{ transfer.category or 'Uncategorized' }}</td></tr>
-    <tr><th>Quantity / Unit</th><td>{{ transfer.quantity }} {{ transfer.unit }}</td></tr>
-    <tr><th>Batch</th><td>{{ transfer.batch_number or '—' }}</td></tr>
-    <tr><th>Operator</th><td>{{ transfer.performed_by or 'Unknown' }}</td></tr>
-    <tr><th>Notes</th><td class="notes">{{ transfer.notes or '—' }}</td></tr>
-  </table>
-  <p>This is a historical stock movement record, not a sales receipt.</p>
-  <div class="signatures"><div>Issued by / date</div><div>Received by / date</div><div>Authorized by / date</div></div>
-  <script>
-    (() => {
-      let printing = false;
-      document.getElementById('print-button').addEventListener('click', async () => {
-        if (printing) return;
-        printing = true;
-        try {
-          if (document.fonts && document.fonts.ready) await document.fonts.ready;
-          window.print();
-        } finally {
-          printing = false;
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="/public/photos/logo.ico" type="image/x-icon" />
+    <title>Warehouse Transfer {{ batch.reference }} · {{ doc.brand_name }}</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #111827;
+        --muted: #475569;
+        --subtle: #64748b;
+        --rule: #cbd5e1;
+        --shade: #f1f5f9;
+        --zebra: #f8fafc;
+        --band: #1e293b;
+        --accent: #0f172a;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: #e9ecef;
+        color: var(--ink);
+        font: 13px/1.45 Arial, "Padauk", "Myanmar Text", sans-serif;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .toolbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        padding: 12px 16px;
+        background: rgba(33, 37, 41, 0.96);
+        color: #fff;
+      }
+      .toolbar button {
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        border-radius: 6px;
+        padding: 9px 16px;
+        background: #fff;
+        color: #212529;
+        font: 600 14px/1 Arial, sans-serif;
+        cursor: pointer;
+      }
+      .toolbar button.primary {
+        background: #0d6efd;
+        border-color: #0d6efd;
+        color: #fff;
+      }
+      .toolbar button:focus-visible {
+        outline: 3px solid #ffc107;
+        outline-offset: 2px;
+      }
+      .print-help {
+        margin: 10px auto 0;
+        max-width: 210mm;
+        padding: 0 12px;
+        text-align: center;
+        color: #495057;
+        font-size: 12.5px;
+      }
+      .sheet {
+        width: 210mm;
+        max-width: calc(100% - 24px);
+        margin: 16px auto 28px;
+        padding: 15mm;
+        background: #fff;
+        box-shadow: 0 8px 30px rgba(0, 0, 0, 0.16);
+      }
+      .letterhead {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 20px;
+        padding-bottom: 12px;
+        border-bottom: 2px solid var(--accent);
+      }
+      .brand-block {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+      .brand-logo {
+        max-width: 34mm;
+        max-height: 16mm;
+        object-fit: contain;
+        flex: 0 0 auto;
+      }
+      .brand-name {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 800;
+        letter-spacing: 0.2px;
+        color: var(--ink);
+      }
+      .brand-contact {
+        margin-top: 3px;
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+      }
+      .doc-title-block {
+        text-align: right;
+        flex: 0 0 auto;
+      }
+      .doc-title {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: 0.8px;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      .doc-ref {
+        margin-top: 4px;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+      }
+      .doc-date {
+        margin-top: 2px;
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        margin-top: 14px;
+      }
+      .panel {
+        background: var(--shade);
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        padding: 10px 12px;
+      }
+      .panel-title {
+        margin: 0 0 7px;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
+        color: var(--band);
+      }
+      .meta-grid {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 10px;
+        font-size: 12px;
+      }
+      .meta-label {
+        font-weight: 700;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .meta-value {
+        color: var(--ink);
+        overflow-wrap: anywhere;
+      }
+      .section-heading {
+        margin: 18px 0 6px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.7px;
+        text-transform: uppercase;
+        color: var(--band);
+      }
+      table.items-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12px;
+      }
+      table.items-table thead {
+        display: table-header-group;
+      }
+      table.items-table th {
+        background: var(--band);
+        color: #fff;
+        font-size: 10.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        padding: 7px 8px;
+        text-align: left;
+        border: 1px solid var(--band);
+      }
+      table.items-table th.num,
+      table.items-table td.num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      table.items-table th.center,
+      table.items-table td.center {
+        text-align: center;
+      }
+      table.items-table tbody tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      table.items-table tbody tr:nth-child(even) {
+        background: var(--zebra);
+      }
+      table.items-table td {
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--rule);
+        vertical-align: top;
+        overflow-wrap: anywhere;
+      }
+      .item-name {
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .item-sub {
+        display: block;
+        font-size: 11px;
+        color: var(--subtle);
+        margin-top: 2px;
+      }
+      .verify-line {
+        display: inline-block;
+        width: 58px;
+        border-bottom: 1px solid #64748b;
+        height: 12px;
+      }
+      table.items-table tfoot td {
+        background: var(--shade);
+        border-top: 1.5px solid var(--band);
+        border-bottom: 1.5px solid var(--band);
+        padding: 8px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .notes-box {
+        margin-top: 14px;
+        padding: 10px 12px;
+        background: var(--zebra);
+        border: 1px solid var(--rule);
+        border-left: 3px solid var(--band);
+        border-radius: 3px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .notes-body {
+        margin: 4px 0 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+        color: var(--ink);
+      }
+      .signatures {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        margin-top: 42px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .sig-col {
+        padding-top: 28px;
+      }
+      .sig-line {
+        border-top: 1px solid #475569;
+        padding-top: 6px;
+        font-size: 11.5px;
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .sig-sub {
+        margin-top: 2px;
+        font-size: 10.5px;
+        color: var(--subtle);
+      }
+      .doc-footer {
+        margin-top: 24px;
+        padding-top: 8px;
+        border-top: 1px solid var(--rule);
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font-size: 10.5px;
+        color: var(--subtle);
+      }
+      @page {
+        size: A4;
+        margin: 14mm;
+      }
+      @media print {
+        html, body {
+          background: #fff;
+          min-height: 0;
         }
-      });
-    })();
-  </script>
-</body>
+        .toolbar, .print-help {
+          display: none !important;
+        }
+        .sheet {
+          width: auto;
+          max-width: none;
+          margin: 0;
+          padding: 0;
+          box-shadow: none;
+        }
+      }
+      @media (max-width: 720px) {
+        .letterhead {
+          flex-direction: column;
+        }
+        .doc-title-block {
+          text-align: left;
+        }
+        .panels {
+          grid-template-columns: 1fr;
+        }
+        .signatures {
+          grid-template-columns: 1fr;
+          gap: 18px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar" aria-label="Transfer document actions">
+      <button type="button" class="primary" id="print-button">Print transfer record</button>
+      <button type="button" onclick="window.close()">Close</button>
+    </div>
+    <p class="print-help">Use A4 or Letter paper, 100% scale, or choose Save as PDF.</p>
+    <main class="sheet">
+      <header class="letterhead">
+        <div class="brand-block">
+          {% if doc.logo_url %}
+            <img class="brand-logo" src="{{ doc.logo_url }}" alt="{{ doc.brand_name }} logo" />
+          {% endif %}
+          <div>
+            <h1 class="brand-name">{{ doc.brand_name }}</h1>
+            {% if doc.tagline %}<div class="brand-contact">{{ doc.tagline }}</div>{% endif %}
+            {% for line in doc.address_lines %}<div class="brand-contact">{{ line }}</div>{% endfor %}
+            {% if doc.phone or doc.email %}
+              <div class="brand-contact">{{ doc.phone }}{% if doc.phone and doc.email %} &middot; {% endif %}{{ doc.email }}</div>
+            {% endif %}
+            {% if doc.website %}<div class="brand-contact">{{ doc.website }}</div>{% endif %}
+            {% if doc.tax_id %}<div class="brand-contact">Tax ID: {{ doc.tax_id }}</div>{% endif %}
+          </div>
+        </div>
+        <div class="doc-title-block">
+          <h2 class="doc-title">Warehouse Transfer Record</h2>
+          <div class="doc-ref">{{ batch.reference }}</div>
+          <div class="doc-date">{{ batch.created_at_display }}</div>
+        </div>
+      </header>
+
+      <section class="panels" aria-label="Transfer metadata">
+        <div class="panel">
+          <h3 class="panel-title">Transfer Details</h3>
+          <div class="meta-grid">
+            <span class="meta-label">Reference:</span>
+            <span class="meta-value"><strong>{{ batch.reference }}</strong></span>
+            <span class="meta-label">Date (UTC):</span>
+            <span class="meta-value">{{ batch.created_at_display }}</span>
+            <span class="meta-label">Source:</span>
+            <span class="meta-value">{{ batch.source_warehouse }}</span>
+            <span class="meta-label">Destination:</span>
+            <span class="meta-value">{{ batch.target_branch_name }} (ID {{ batch.target_branch_id }})</span>
+            <span class="meta-label">Operator:</span>
+            <span class="meta-value">{{ batch.performed_by or 'Unknown' }}</span>
+          </div>
+        </div>
+        <div class="panel">
+          <h3 class="panel-title">Batch Summary</h3>
+          <div class="meta-grid">
+            <span class="meta-label">Transfer Type:</span>
+            <span class="meta-value">{% if batch.item_count > 1 %}Batch Transfer{% else %}Stock Transfer{% endif %}</span>
+            <span class="meta-label">Line Items:</span>
+            <span class="meta-value">{{ batch.item_count }} product{{ '' if batch.item_count == 1 else 's' }}</span>
+            <span class="meta-label">Total Quantity:</span>
+            <span class="meta-value"><strong>{{ batch.total_quantity }} {{ batch.unit }}</strong></span>
+            {% if batch.transfer_batch_id %}
+              <span class="meta-label">Batch ID:</span>
+              <span class="meta-value">{{ batch.transfer_batch_id }}</span>
+            {% endif %}
+            <span class="meta-label">Verification:</span>
+            <span class="meta-value">Compare transferred quantities against physical stock</span>
+          </div>
+        </div>
+      </section>
+
+      <h3 class="section-heading">Transfer Line Items</h3>
+      <table class="items-table">
+        <thead>
+          <tr>
+            <th style="width: 5%;">#</th>
+            <th style="width: 34%;">Product / Category</th>
+            <th style="width: 22%;">SKU / Code / Barcode</th>
+            <th style="width: 13%;">Lot / Batch</th>
+            <th class="num" style="width: 9%;">Qty</th>
+            <th style="width: 7%;">Unit</th>
+            <th class="center" style="width: 10%;">Counted</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in batch['items'] %}
+            <tr>
+              <td class="num">{{ loop.index }}</td>
+              <td>
+                <span class="item-name">{{ item.product_name }}</span>
+                {% if item.category %}<span class="item-sub">{{ item.category }}</span>{% endif %}
+                <span class="item-sub">IDs: Src {{ item.product_id or 'Unknown' }} / Dest {{ item.target_product_id or 'Unknown' }}</span>
+                {% if batch.has_distinct_notes and item.notes %}
+                  <span class="item-sub">Note: {{ item.notes }}</span>
+                {% endif %}
+              </td>
+              <td>
+                <div>SKU: {{ item.sku or '—' }}</div>
+                <div class="item-sub">Code: {{ item.product_code or '—' }}</div>
+                {% if item.barcode %}<div class="item-sub">Barcode: {{ item.barcode }}</div>{% endif %}
+              </td>
+              <td>{{ item.batch_number or '—' }}</td>
+              <td class="num"><strong>{{ item.quantity }}</strong></td>
+              <td>{{ item.unit }}</td>
+              <td class="center"><span class="verify-line" aria-label="Physical count blank"></span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="4">Total ({{ batch.item_count }} product{{ '' if batch.item_count == 1 else 's' }})</td>
+            <td class="num">{{ batch.total_quantity }}</td>
+            <td colspan="2">{{ batch.unit }}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      {% if batch.notes and not batch.has_distinct_notes %}
+        <section class="notes-box" aria-label="Transfer notes">
+          <div class="panel-title" style="margin-bottom: 0;">Transfer Notes</div>
+          <p class="notes-body">{{ batch.notes }}</p>
+        </section>
+      {% endif %}
+
+      <section class="signatures" aria-label="Sign-off signatures">
+        <div class="sig-col">
+          <div class="sig-line">Issued by / date</div>
+          <div class="sig-sub">Warehouse dispatcher</div>
+        </div>
+        <div class="sig-col">
+          <div class="sig-line">Received by / date</div>
+          <div class="sig-sub">Destination branch receiver</div>
+        </div>
+        <div class="sig-col">
+          <div class="sig-line">Authorized by / date</div>
+          <div class="sig-sub">Manager / supervisor</div>
+        </div>
+      </section>
+
+      <footer class="doc-footer">
+        <span>This is a historical stock movement record, not a sales receipt.</span>
+        <span>{{ batch.reference }}</span>
+      </footer>
+    </main>
+
+    <script>
+      (() => {
+        const printButton = document.getElementById('print-button');
+        let printing = false;
+        printButton.addEventListener('click', async () => {
+          if (printing) return;
+          printing = true;
+          try {
+            if (document.fonts && document.fonts.ready) await document.fonts.ready;
+            const logo = document.querySelector('.brand-logo');
+            if (logo && !logo.complete && logo.decode) {
+              try { await logo.decode(); } catch (error) { console.warn('Transfer logo could not be decoded', error); }
+            }
+            window.print();
+          } finally {
+            printing = false;
+          }
+        });
+      })();
+    </script>
+  </body>
 </html>

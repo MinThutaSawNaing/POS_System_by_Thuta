@@ -8639,11 +8639,11 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
-            <p class="small text-muted">Completed transfers from the shared warehouse across all branches. Print any transfer without changing stock.</p>
+            <p class="small text-muted">Completed transfer batches from the shared warehouse across all branches. Print any batch record without changing stock.</p>
             <form id="transfer-history-filters" class="row g-2 mb-3" onsubmit="event.preventDefault(); loadTransferHistory(1)">
               <div class="col-12 col-md-4">
                 <label for="transfer-history-search" class="form-label">Search</label>
-                <input id="transfer-history-search" class="form-control" type="search" placeholder="Reference, product, SKU, batch…" maxlength="200">
+                <input id="transfer-history-search" class="form-control" type="search" placeholder="Reference, batch, product, SKU…" maxlength="200">
               </div>
               <div class="col-12 col-md-3">
                 <label for="transfer-history-branch" class="form-label">Target branch</label>
@@ -8666,10 +8666,10 @@
                 <thead>
                   <tr>
                     <th>Reference / Date</th>
-                    <th>Product</th>
+                    <th>Products in Batch</th>
                     <th>Target Branch</th>
-                    <th>Qty</th>
-                    <th>Batch</th>
+                    <th>Total Qty</th>
+                    <th>Lot / Batch</th>
                     <th>By</th>
                     <th>Notes</th>
                     <th>Action</th>
@@ -30022,8 +30022,9 @@
             }
             const rows = document.getElementById("warehouse-bulk-items").children;
             const notes = document.getElementById("warehouse-bulk-notes").value.trim() || null;
+            const transferBatchId = "TB-" + generateClientTxnId().slice(0, 24);
             const items = warehouseBulkDraft.map((item, i) => ({...item, key: generateClientTxnId(),
-              payload: {...item.payload, quantity: Number(rows[i].querySelector("input").value), target_branch_id: branch, notes}}));
+              payload: {...item.payload, quantity: Number(rows[i].querySelector("input").value), target_branch_id: branch, notes, transfer_batch_id: transferBatchId}}));
             if (!items.every(item => Number.isSafeInteger(item.payload.quantity) && item.payload.quantity > 0 &&
               item.payload.quantity <= item.view.availableQty)) {
               showToast("Every quantity must be a positive whole number within available warehouse stock.", "warning"); return;
@@ -30148,7 +30149,7 @@
           if (!current()) return;
           if (!Array.isArray(data.items) || !Number.isFinite(data.total) || !Number.isInteger(data.page) || !Number.isInteger(data.total_pages)) throw new Error("Invalid history response");
           state.page = data.page;
-          status.textContent = `${data.total} completed transfer${data.total === 1 ? '' : 's'} found.`;
+          status.textContent = `${data.total} completed transfer batch${data.total === 1 ? '' : 'es'} found.`;
           pageLabel.textContent = `Page ${data.page} of ${Math.max(1, data.total_pages)}`;
           prev.disabled = data.page <= 1;
           next.disabled = data.page >= data.total_pages;
@@ -30156,15 +30157,31 @@
             const id = Number(t.id);
             const printable = Number.isSafeInteger(id) && id > 0;
             if (printable) state.ids.add(id);
+            const batchItems = Array.isArray(t.items) && t.items.length ? t.items : [t];
+            const itemCount = Number.isInteger(t.item_count) ? t.item_count : batchItems.length;
+            const totalQty = t.total_quantity !== undefined && t.total_quantity !== null ? t.total_quantity : t.quantity;
+            let productsCell;
+            if (batchItems.length <= 1) {
+              const single = batchItems[0];
+              productsCell = `${escapeHtml(single.product_name || '-')}${single.sku ? `<small class="d-block text-muted">SKU: ${escapeHtml(single.sku)}</small>` : ''}${(single.product_code || single.product_number) ? `<small class="d-block text-muted">Code: ${escapeHtml(single.product_code || single.product_number)}</small>` : ''}`;
+            } else {
+              const summaryName = `${batchItems[0].product_name || '-'} (+${batchItems.length - 1} more)`;
+              const detailLines = batchItems.map(line =>
+                `<li class="mb-1"><strong>${escapeHtml(line.product_name || '-')}</strong> &times; ${escapeHtml(String(line.quantity))} ${escapeHtml(line.unit || '')}${line.sku ? ` <span class="text-muted">(SKU: ${escapeHtml(line.sku)})</span>` : ''}${line.batch_number ? ` <span class="text-muted">[${escapeHtml(line.batch_number)}]</span>` : ''}</li>`
+              ).join('');
+              productsCell = `<details><summary class="fw-semibold" style="cursor:pointer">${escapeHtml(summaryName)}</summary><ul class="list-unstyled small mb-0 mt-1 ps-2 border-start">${detailLines}</ul></details>`;
+            }
+            const refLabel = t.reference || (printable ? `WT-${String(id).padStart(8, '0')}` : '-');
+            const batchBadge = itemCount > 1 ? `<span class="badge bg-secondary-subtle text-dark border mt-1">${itemCount} items</span>` : '';
             return `<tr class="text-break">
-              <td><strong>${escapeHtml(t.reference || (printable ? `WT-${String(id).padStart(8, '0')}` : '-'))}</strong><small class="d-block">${escapeHtml(formatTransferHistoryTimestamp(t.created_at))}</small></td>
-              <td>${escapeHtml(t.product_name || '-')}${t.sku ? `<small class="d-block text-muted">SKU: ${escapeHtml(t.sku)}</small>` : ''}${(t.product_code || t.product_number) ? `<small class="d-block text-muted">Code: ${escapeHtml(t.product_code || t.product_number)}</small>` : ''}</td>
+              <td><strong>${escapeHtml(refLabel)}</strong><small class="d-block">${escapeHtml(formatTransferHistoryTimestamp(t.created_at))}</small>${batchBadge}</td>
+              <td>${productsCell}</td>
               <td>${escapeHtml(t.target_branch_name || '-')}<small class="d-block text-muted">From: ${escapeHtml(t.source_warehouse || 'Shared warehouse')}</small></td>
-              <td>${escapeHtml(String(t.quantity))} ${escapeHtml(t.unit || '')}</td>
+              <td><strong>${escapeHtml(String(totalQty))}</strong> ${escapeHtml(t.unit || '')}${itemCount > 1 ? `<small class="d-block text-muted">${itemCount} lines</small>` : ''}</td>
               <td>${escapeHtml(t.batch_number || '-')}</td>
               <td>${escapeHtml(t.performed_by || '-')}</td>
               <td>${escapeHtml(t.notes || '-')}</td>
-              <td>${printable ? `<button type="button" class="btn btn-outline-primary" style="min-height:44px" onclick="printWarehouseTransfer(${id})" aria-label="Print transfer ${escapeHtml(t.reference || String(id))}"><i class="bi bi-printer" aria-hidden="true"></i> Print</button>` : '-'}</td>
+              <td>${printable ? `<button type="button" class="btn btn-outline-primary" style="min-height:44px" onclick="printWarehouseTransfer(${id})" aria-label="Print transfer batch ${escapeHtml(refLabel)}"><i class="bi bi-printer" aria-hidden="true"></i> Print</button>` : '-'}</td>
             </tr>`;
           }).join('') : '<tr><td colspan="8" class="text-center py-3 text-muted">No transfers match these filters.</td></tr>';
         } catch (error) {

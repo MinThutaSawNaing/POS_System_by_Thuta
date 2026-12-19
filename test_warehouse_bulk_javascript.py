@@ -96,6 +96,7 @@ await confirmWarehouseBulkTransfer();showRestockModal(99,'Other',10,0,'batch');
 assert.equal(requests.length,1);
 mode='success';release();await pending;
 assert.equal(requests.length,2);assert.notEqual(requests[0].idempotency_key,requests[1].idempotency_key);
+assert.ok(requests[0].transfer_batch_id && requests[0].transfer_batch_id===requests[1].transfer_batch_id);
 assert.deepEqual(requests.map(r=>r.quantity),[2,3]);
 assert.ok(requests.every(r=>r.target_branch_id==='2'&&r.notes==='notes'));
 assert.equal(readWarehouseBulkQueue(),null);assert.equal(warehouseSelection.size,0);

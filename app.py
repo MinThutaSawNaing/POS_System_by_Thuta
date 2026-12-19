@@ -2536,6 +2536,7 @@ class WarehouseTransfer(db.Model):
     target_product_id = db.Column(db.Integer)  # Historical destination (may later be deleted).
     resulting_stock = db.Column(db.Integer)
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    transfer_batch_id = db.Column(db.String(64), index=True)
     history_snapshot = db.Column(db.Text)  # Immutable display/identifier evidence, not live catalog data.
     quantity = db.Column(db.Integer, nullable=False)
     from_warehouse = db.Column(db.Boolean, default=True)  # True = warehouse to stock
@@ -2575,12 +2576,82 @@ def snapshot_warehouse_transfer(transfer):
 def serialize_warehouse_transfer(transfer):
     data = dict(snapshot_warehouse_transfer(transfer))
     data.update(id=transfer.id, reference=f'WT-{transfer.id:08d}',
+        transfer_batch_id=transfer.transfer_batch_id,
         product_number=data.get('product_code'), target_product_id=transfer.target_product_id,
         target_branch_id=transfer.branch_id, quantity=transfer.quantity,
         from_warehouse=transfer.from_warehouse, batch_number=transfer.batch_number,
         notes=transfer.notes, created_at=transfer.created_at.isoformat() if transfer.created_at else None,
         print_url=url_for('print_warehouse_transfer', transfer_id=transfer.id))
     return data
+
+
+def _format_transfer_utc(iso_value):
+    if not iso_value:
+        return 'Unknown timestamp'
+    try:
+        parsed = datetime.fromisoformat(str(iso_value).replace('Z', '+00:00'))
+        return parsed.strftime('%Y-%m-%d %H:%M UTC')
+    except ValueError:
+        return f'{iso_value} (UTC)'
+
+
+def serialize_warehouse_transfer_batch(transfers):
+    """Serialize one or more WarehouseTransfer rows as a single batch record."""
+    ordered = sorted(transfers, key=lambda row: row.id)
+    lines = [serialize_warehouse_transfer(row) for row in ordered]
+    primary = ordered[0]
+    first = lines[0]
+    last = lines[-1]
+    item_count = len(lines)
+    total_quantity = sum(int(line.get('quantity') or 0) for line in lines)
+    distinct_notes = []
+    for line in lines:
+        note_text = (line.get('notes') or '').strip()
+        if note_text and note_text not in distinct_notes:
+            distinct_notes.append(note_text)
+    shared_notes = distinct_notes[0] if len(distinct_notes) == 1 else (' | '.join(distinct_notes) if distinct_notes else None)
+    distinct_batches = []
+    for line in lines:
+        b = (line.get('batch_number') or '').strip()
+        if b and b not in distinct_batches:
+            distinct_batches.append(b)
+    units = {line.get('unit') or 'unit' for line in lines}
+    common_unit = next(iter(units)) if len(units) == 1 else 'units'
+    summary_name = (
+        first['product_name'] if item_count == 1
+        else f"{first['product_name']} (+{item_count - 1} more)"
+    )
+    return {
+        'id': primary.id,
+        'reference': f'WT-{primary.id:08d}',
+        'transfer_batch_id': primary.transfer_batch_id,
+        'is_batch': bool(primary.transfer_batch_id) or item_count > 1,
+        'item_count': item_count,
+        'total_quantity': total_quantity,
+        'quantity': total_quantity,
+        'unit': common_unit,
+        'product_id': first.get('product_id') if item_count == 1 else None,
+        'product_name': summary_name,
+        'barcode': first.get('barcode') if item_count == 1 else None,
+        'sku': first.get('sku') if item_count == 1 else None,
+        'product_code': first.get('product_code') if item_count == 1 else None,
+        'product_number': first.get('product_code') if item_count == 1 else None,
+        'category': first.get('category') if item_count == 1 else '',
+        'batch_number': distinct_batches[0] if len(distinct_batches) == 1 else (f'{len(distinct_batches)} lots' if distinct_batches else None),
+        'target_product_id': first.get('target_product_id') if item_count == 1 else None,
+        'target_branch_id': primary.branch_id,
+        'target_branch_name': first.get('target_branch_name') or 'Unknown',
+        'source_warehouse': first.get('source_warehouse') or 'Shared warehouse',
+        'performed_by': first.get('performed_by'),
+        'from_warehouse': primary.from_warehouse,
+        'notes': shared_notes,
+        'has_distinct_notes': len(distinct_notes) > 1,
+        'created_at': first.get('created_at'),
+        'completed_at': last.get('created_at'),
+        'created_at_display': _format_transfer_utc(first.get('created_at')),
+        'print_url': url_for('print_warehouse_transfer', transfer_id=primary.id),
+        'items': lines,
+    }
 
 class DeletedSaleRequest(db.Model):
     """Independent offline-retry tombstone; never replay a deleted sale into stock."""
@@ -3470,8 +3541,11 @@ def _migrate_transfer_history():
                     connection.exec_driver_sql(sql)
             if 'history_snapshot' not in {c[1] for c in columns}:
                 connection.exec_driver_sql('ALTER TABLE warehouse_transfer ADD COLUMN history_snapshot TEXT')
+            if 'transfer_batch_id' not in {c[1] for c in columns}:
+                connection.exec_driver_sql('ALTER TABLE warehouse_transfer ADD COLUMN transfer_batch_id VARCHAR(64)')
             connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS idx_transfer_history_date ON warehouse_transfer (created_at DESC, id DESC)')
             connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS idx_transfer_history_branch_date ON warehouse_transfer (branch_id, created_at DESC, id DESC)')
+            connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS idx_transfer_history_batch ON warehouse_transfer (transfer_batch_id)')
             if set(connection.exec_driver_sql('PRAGMA foreign_key_check').fetchall()) - old_errors:
                 raise RuntimeError('Transfer history migration introduced broken references')
             connection.commit()
@@ -12030,15 +12104,23 @@ def api_warehouse_transfer():
     except (TypeError, ValueError):
         return jsonify(success=False, message='Product, quantity and target must be positive integers'), 400
     batch_number = data.get('batch_number') or None
+    transfer_batch_id = data.get('transfer_batch_id') or None
     notes = data.get('notes') or None
     key = data.get('idempotency_key') or request.headers.get('Idempotency-Key') or None
-    if any(value is not None and not isinstance(value, str) for value in (batch_number, notes, key)):
+    if any(value is not None and not isinstance(value, str) for value in (batch_number, transfer_batch_id, notes, key)):
         return jsonify(success=False, message='Invalid transfer metadata'), 400
     if key and (len(key) > 128 or not key.strip()):
         return jsonify(success=False, message='Invalid idempotency key'), 400
+    if transfer_batch_id is not None:
+        transfer_batch_id = transfer_batch_id.strip()
+        if not transfer_batch_id or len(transfer_batch_id) > 64:
+            return jsonify(success=False, message='Invalid transfer batch ID'), 400
     notes = notes.strip() if notes else None
+    fingerprint_parts = [product_id, quantity, target_branch_id, batch_number, notes, session.get('user_id')]
+    if transfer_batch_id:
+        fingerprint_parts.append(transfer_batch_id)
     fingerprint = hashlib.sha256(json.dumps(
-        [product_id, quantity, target_branch_id, batch_number, notes, session.get('user_id')],
+        fingerprint_parts,
         separators=(',', ':')).encode()).hexdigest()
     try:
         # Discard the read-only authorization transaction before acquiring the
@@ -12152,7 +12234,8 @@ def api_warehouse_transfer():
             {Product.stock: func.coalesce(Product.stock, 0) + quantity}, synchronize_session=False)
         db.session.refresh(target_product)
         transfer = WarehouseTransfer(product_id=product_id, quantity=quantity, from_warehouse=True,
-            batch_number=batch_number, performed_by=session.get('user_id'), branch_id=target_branch_id,
+            batch_number=batch_number, transfer_batch_id=transfer_batch_id,
+            performed_by=session.get('user_id'), branch_id=target_branch_id,
             notes=notes or f'Transferred from warehouse to {target_branch.name}',
             idempotency_key=key, request_fingerprint=fingerprint,
             target_product_id=target_product.id, resulting_stock=target_product.stock)
@@ -12165,7 +12248,8 @@ def api_warehouse_transfer():
                 transfer_id=transfer.id))
         db.accounting.post_transfer(transfer)
         db.session.commit()
-        return jsonify(success=True, transfer_id=transfer.id, target_product_id=target_product.id,
+        return jsonify(success=True, transfer_id=transfer.id, transfer_batch_id=transfer.transfer_batch_id,
+            target_product_id=target_product.id,
             new_main_stock=target_product.stock,
             message=f'Transferred {quantity} units to {target_branch.name}')
     except AccountingError as error:
@@ -12219,7 +12303,8 @@ def api_warehouse_transfers():
         needle = '%' + search.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
         terms = [WarehouseTransfer.history_snapshot.ilike(needle, escape='!'),
                  WarehouseTransfer.notes.ilike(needle, escape='!'),
-                 WarehouseTransfer.batch_number.ilike(needle, escape='!')]
+                 WarehouseTransfer.batch_number.ilike(needle, escape='!'),
+                 WarehouseTransfer.transfer_batch_id.ilike(needle, escape='!')]
         reference = re.fullmatch(r'(?:WT-)?(\d+)', search, flags=re.I)
         if reference:
             reference_id = int(reference.group(1))
@@ -12227,9 +12312,41 @@ def api_warehouse_transfers():
                 return jsonify(error='Transfer reference is out of range'), 400
             terms.append(WarehouseTransfer.id == reference_id)
         query = query.filter(db.or_(*terms))
-    total = query.count()
-    transfers = query.order_by(WarehouseTransfer.created_at.desc(), WarehouseTransfer.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
-    response = jsonify(items=[serialize_warehouse_transfer(t) for t in transfers],
+    batch_key_expr = case(
+        (and_(WarehouseTransfer.transfer_batch_id.isnot(None), WarehouseTransfer.transfer_batch_id != ''),
+         WarehouseTransfer.transfer_batch_id),
+        else_=db.literal('single:') + db.cast(WarehouseTransfer.id, db.String),
+    )
+    grouped = query.with_entities(
+        batch_key_expr.label('batch_key'),
+        func.max(WarehouseTransfer.created_at).label('latest_at'),
+        func.max(WarehouseTransfer.id).label('latest_id'),
+    ).group_by(batch_key_expr)
+    total = db.session.query(func.count()).select_from(grouped.subquery()).scalar() or 0
+    page_batches = (
+        grouped.order_by(db.desc('latest_at'), db.desc('latest_id'))
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+    real_batch_ids = [row.batch_key for row in page_batches if not row.batch_key.startswith('single:')]
+    single_ids = [int(row.batch_key.split(':', 1)[1]) for row in page_batches if row.batch_key.startswith('single:')]
+    grouped_rows = {}
+    if real_batch_ids or single_ids:
+        fetch_terms = []
+        if real_batch_ids:
+            fetch_terms.append(WarehouseTransfer.transfer_batch_id.in_(real_batch_ids))
+        if single_ids:
+            fetch_terms.append(WarehouseTransfer.id.in_(single_ids))
+        for transfer in WarehouseTransfer.query.filter(or_(*fetch_terms)).order_by(WarehouseTransfer.id.asc()).all():
+            key = transfer.transfer_batch_id if transfer.transfer_batch_id else f'single:{transfer.id}'
+            grouped_rows.setdefault(key, []).append(transfer)
+    items = [
+        serialize_warehouse_transfer_batch(grouped_rows[row.batch_key])
+        for row in page_batches
+        if row.batch_key in grouped_rows
+    ]
+    response = jsonify(items=items,
         total=total, page=page, per_page=per_page, total_pages=(total + per_page - 1) // per_page)
     response.headers['Cache-Control'] = 'private, no-store, max-age=0'
     return response
@@ -12242,7 +12359,28 @@ def print_warehouse_transfer(transfer_id):
     if not transfer:
         response = make_response('Transfer not found', 404)
     else:
-        response = make_response(render_template('warehouse_transfer_print.html', transfer=serialize_warehouse_transfer(transfer)))
+        if transfer.transfer_batch_id:
+            batch_rows = (
+                WarehouseTransfer.query.filter_by(transfer_batch_id=transfer.transfer_batch_id)
+                .order_by(WarehouseTransfer.id.asc())
+                .all()
+            )
+        else:
+            batch_rows = [transfer]
+        batch = serialize_warehouse_transfer_batch(batch_rows)
+        branch = db.session.get(Branch, batch.get('target_branch_id')) if batch.get('target_branch_id') else None
+        customization = get_receipt_customization_settings(branch)
+        doc_header = {
+            'brand_name': (customization.get('brand_name') or '').strip() or DEFAULT_RECEIPT_BRAND_NAME,
+            'tagline': (customization.get('tagline') or '').strip(),
+            'address_lines': [line.strip() for line in (customization.get('effective_address') or '').splitlines() if line.strip()],
+            'phone': (customization.get('effective_phone') or '').strip(),
+            'email': (customization.get('effective_email') or '').strip(),
+            'website': (customization.get('website') or '').strip(),
+            'tax_id': (customization.get('tax_id') or '').strip(),
+            'logo_url': customization.get('logo_url') or None,
+        }
+        response = make_response(render_template('warehouse_transfer_print.html', batch=batch, transfer=batch, doc=doc_header))
     response.headers['Cache-Control'] = 'private, no-store, max-age=0'
     response.headers['Pragma'] = 'no-cache'
     return response

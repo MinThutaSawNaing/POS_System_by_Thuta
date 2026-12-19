@@ -4,11 +4,14 @@
 
 - Product category filtering uses existing category relationships and requires no
   catalog rewrite. Selecting a parent includes its descendants.
-- Transfer history adds a `history_snapshot` text column and date/branch indexes.
-  SQLite databases with the original non-null `warehouse_transfer.product_id`
-  are transactionally rebuilt with a nullable link so deleting a catalog product
-  can detach, rather than erase, its transfer history. Existing columns, indexes,
-  triggers, row IDs, and retry records are retained.
+- Transfer history adds a `history_snapshot` text column, a nullable
+  `transfer_batch_id` column for grouping bulk transfers into batch records, and
+  date/branch/batch indexes. SQLite databases with the original non-null
+  `warehouse_transfer.product_id` are transactionally rebuilt with a nullable
+  link so deleting a catalog product can detach, rather than erase, its transfer
+  history. Existing columns, indexes, triggers, row IDs, and retry records are
+  retained. Legacy rows without `transfer_batch_id` remain intact as single-item
+  batches.
 - Existing transfers receive the best currently available labels in bounded
   batches. These cannot recover previously deleted records or original names
   that were changed before the upgrade. New transfers capture their labels in the

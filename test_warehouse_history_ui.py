@@ -26,7 +26,13 @@ function fetch(url){return new Promise(resolve=>requests.push({url,resolve}));}
 function reply(i,items=[],extra={}){requests[i].resolve({ok:true,json:async()=>({items,total:41,page:1,per_page:20,total_pages:3,...extra})});}
 function check(ok,message){if(!ok)throw Error(message);}
 const row={id:42,reference:'WT-00000042',product_name:'Widget <safe>',created_at:'2026-01-01T10:00:00',
- target_branch_name:'Other branch',source_warehouse:'Shared warehouse',quantity:2,unit:'pcs',notes:'<script>bad<\/script>'};
+ target_branch_name:'Other branch',source_warehouse:'Shared warehouse',quantity:2,total_quantity:2,item_count:1,unit:'pcs',notes:'<script>bad<\/script>'};
+const batchRow={id:50,reference:'WT-00000050',product_name:'Item A (+1 more)',created_at:'2026-01-02T10:00:00',
+ target_branch_name:'Other branch',source_warehouse:'Shared warehouse',quantity:7,total_quantity:7,item_count:2,unit:'pcs',
+ batch_number:'2 lots',notes:'Batch note',items:[
+  {id:50,product_name:'Item A <safe>',quantity:3,unit:'pcs',sku:'SKU-A',batch_number:'LOT-1'},
+  {id:51,product_name:'Item B',quantity:4,unit:'pcs',sku:'SKU-B',batch_number:'LOT-2'}
+ ]};
 '''
 
 CASES = r'''
@@ -38,10 +44,14 @@ const opened=showTransferHistoryModal();
 check(requests.length===1,'Initial request');
 let url=new URL(requests[0].url,'http://localhost');
 check(!url.searchParams.has('branch_id') && url.searchParams.get('per_page')==='20','All branch paged contract');
-reply(0,[row]);await opened;
+reply(0,[batchRow,row]);await opened;
 check(document.getElementById('transfer-history-table').innerHTML.includes('WT-00000042'),'Reference visible');
+check(document.getElementById('transfer-history-table').innerHTML.includes('WT-00000050'),'Batch reference visible');
+check(document.getElementById('transfer-history-table').innerHTML.includes('2 items'),'Batch item count badge visible');
+check(document.getElementById('transfer-history-table').innerHTML.includes('<details>') && document.getElementById('transfer-history-table').innerHTML.includes('Item B'),'Expandable batch items rendered');
 check(document.getElementById('transfer-history-table').innerHTML.includes('&lt;safe&gt;'),'Escaped names');
 check(printWarehouseTransfer(42)===true && printed[0]==='/warehouse/transfers/42/print','Canonical hidden frame print');
+check(printWarehouseTransfer(50)===true && printed[1]==='/warehouse/transfers/50/print','Batch print uses canonical frame');
 check(printWarehouseTransfer('42/../9')===false && printWarehouseTransfer(99)===false,'Reject unknown IDs');
 document.getElementById('transfer-history-search').value='Widget';
 document.getElementById('transfer-history-branch').value='2';
