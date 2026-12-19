@@ -687,6 +687,47 @@ class ProductImportTests(unittest.TestCase):
         self.assertEqual(preview['mapping']['name'], 'Product Name')
         self.assertEqual(preview['preview']['summary'], {'create': 0, 'update': 0, 'skip': 1, 'error': 0}, preview)
 
+    def test_catalog_export_uses_batch_path_and_keeps_product_api_fields(self):
+        root = Category(name='Root', branch_id=self.branch.id)
+        middle = Category(name='Middle', branch_id=self.branch.id, parent=root)
+        leaf = Category(name='Leaf', branch_id=self.branch.id, parent=middle)
+        db.session.add_all([root, middle, leaf])
+        db.session.commit()
+        product = self.product(category_id=leaf.id, category='Leaf')
+        before = self.client.get(f'/api/products/{product.id}').get_json()
+        with patch.object(self.m, 'build_product_catalog_report', wraps=self.m.build_product_catalog_report) as build:
+            response = self.client.get('/api/products/export?format=xlsx')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(build.call_args.args[0][0]['category_path'], 'Root / Middle / Leaf')
+        with ZipFile(io.BytesIO(response.data)) as archive:
+            strings = archive.read('xl/sharedStrings.xml').decode('utf-8')
+        self.assertIn('Root / Middle / Leaf', strings)
+        self.assertNotIn('Group / Parent Category', strings)
+        after = self.client.get(f'/api/products/{product.id}').get_json()
+        for key in ('category_id', 'category', 'parent_category', 'category_path'):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual(after['category_id'], leaf.id)
+        self.assertEqual(after['category'], 'Leaf')
+
+    def test_catalog_export_absent_category_roundtrips_as_blank(self):
+        self.product(category=None, category_id=None)
+        response = self.client.get('/api/products/export?format=xlsx')
+        self.assertEqual(response.status_code, 200)
+        with ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertNotIn('Uncategorized', archive.read('xl/sharedStrings.xml').decode('utf-8'))
+
+    def test_real_uncategorized_category_export_keeps_identity(self):
+        category = Category(name='Uncategorized', branch_id=self.branch.id)
+        db.session.add(category)
+        db.session.commit()
+        product = self.product(category_id=category.id, category=category.name)
+        response = self.client.get('/api/products/export?format=xlsx')
+        with ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertIn('Uncategorized', archive.read('xl/sharedStrings.xml').decode('utf-8'))
+        preview = self.post('preview', response.data).get_json()
+        self.assertEqual(preview['preview']['summary']['error'], 0, preview)
+        self.assertEqual(product.category_id, category.id)
+
     def test_export_can_be_limited_to_the_products_selected_in_the_tab(self):
         """The Products tab multi-select exports only the ticked rows."""
         first = self.product(name='Selected', barcode='SEL', catalog_id='cat-sel')

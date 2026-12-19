@@ -97,6 +97,30 @@ on confirmation. Otherwise unknown categories are errors. Units must already exi
 active in **Settings → Units of Measurement**. Importing does not create new
 units or change conversion factors.
 
+## One Category field across the catalog
+
+Products use one **Category** field showing the full path, for example
+`Electronics / Phones / Accessories`. Product management, its Excel/PDF exports,
+and emailed inventory lists use this same path rather than separate category
+and group/parent columns. Unassigned products display **Uncategorized** on screen
+and in PDFs. Their Excel category cells stay blank so re-importing cannot mistake
+a display label for a real category named "Uncategorized".
+
+- In product forms and bulk **Set category**, select the destination by its full
+  path. Different categories with the same final name remain separate choices.
+- In Excel imports, use one `Category` column containing that slash-separated
+  path. Leave the cell blank when no category is being supplied. Missing levels
+  are created only when **Create missing categories** is enabled.
+- In **Categories**, **Under category** controls where a category belongs.
+  **None — top-level category** makes it a root. This organization setting is
+  not another product classification.
+- Supplier lists, details, and category filters also show full category paths.
+  Existing category IDs, parent relationships, and legacy import column aliases
+  remain supported; no category data migration is required.
+- POS category chips keep their short names within the existing drill-down
+  navigation, with the full path as their tooltip. Offline category fallbacks
+  retain that path too.
+
 ## Working with many products at once
 
 The **Products** tab has a checkbox on every row and one in the header:

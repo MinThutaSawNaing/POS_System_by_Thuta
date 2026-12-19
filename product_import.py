@@ -390,6 +390,8 @@ def _table(rows, supplied):
     # footer. Never interpret a client product merely named "Total" as a footer.
     report_tails = (
         ['Product Name', 'Category', 'Price', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
     )

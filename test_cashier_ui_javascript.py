@@ -202,7 +202,7 @@ console.log(JSON.stringify({
 """)
     assert out["rows"] == 3
     assert "padding-left: 0px" in out["html"][0]
-    assert "Top-level Group" in out["html"][0]
+    assert "Top-level category" in out["html"][0]
     assert "padding-left: 18px" in out["html"][1]
     assert "Electronics / iOS" in out["html"][1]
     assert '<span class="text-muted">Electronics</span>' in out["html"][1]
@@ -368,9 +368,22 @@ cachedCatalog = [
 console.log(JSON.stringify(posCategoriesFromCache()));
 """)
     assert out == [
-        {"id": 4, "name": "Bakery", "color": ""},
-        {"id": 3, "name": "Drinks", "color": ""},
+        {"id": 4, "name": "Bakery", "path": "Bakery", "color": ""},
+        {"id": 3, "name": "Drinks", "path": "Drinks", "color": ""},
     ]
+
+
+def test_offline_category_fallback_preserves_full_paths_for_duplicate_leaf_names():
+    out = run_quick_access_js("""
+cachedCatalog = [
+  {category_id: 4, category: 'Accessories', category_path: 'Electronics / Accessories'},
+  {category_id: 3, category: 'Accessories', parent_category: 'Clothing'},
+];
+console.log(JSON.stringify(posCategoriesFromCache()));
+""")
+    assert {row['path'] for row in out} == {
+        'Electronics / Accessories', 'Clothing / Accessories',
+    }
 
 
 SHELF_ROWS = """

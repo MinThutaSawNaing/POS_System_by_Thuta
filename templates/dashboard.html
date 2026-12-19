@@ -2918,8 +2918,7 @@
                     <th data-capability="admin">Cost</th>
                     <th>Stock</th>
                     <th class="d-none d-md-table-cell">Unit</th>
-                    <th class="d-none d-md-table-cell">Group / Parent Category</th>
-                    <th class="d-none d-md-table-cell">Category</th>
+                    <th>Category</th>
                     <th class="d-none d-lg-table-cell">Tax Rate</th>
                     <th data-capability="catalog.write">Actions</th>
                   </tr>
@@ -2927,7 +2926,7 @@
                 <tbody id="products-table">
                   <!-- Products will be loaded here -->
                   <tr>
-                    <td colspan="14" class="text-center py-4">
+                    <td colspan="13" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -3079,7 +3078,7 @@
                   <tr>
                     <th style="width: 50px;">Color</th>
                     <th>Name</th>
-                    <th>Parent Category / Group</th>
+                    <th>Under category</th>
                     <th class="d-none d-md-table-cell">Description</th>
                     <th class="text-center">Products</th>
                     <th data-capability="admin" class="text-center">Suppliers</th>
@@ -6229,15 +6228,16 @@
               </div>
               <input type="hidden" id="add-stock-hidden" value="0" />
               <div class="mb-3">
-                <label class="form-label">Category</label>
+                <label class="form-label" for="add-category">Category</label>
                 <div class="input-group">
                   <select class="form-select searchable-select" id="add-category" data-search-placeholder="Search categories...">
-                    <option value="">Select category</option>
+                    <option value="">Uncategorized</option>
                   </select>
                   <button type="button" class="btn btn-outline-primary" onclick="showSection('categories'); bootstrap.Modal.getInstance(document.getElementById('addProductModal')).hide();" title="Manage Categories">
                     <i class="bi bi-gear"></i>
                   </button>
                 </div>
+                <div class="form-text">Choose where this product belongs. Categories show the full path, such as Electronics / Accessories. Leave blank for Uncategorized.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label">Unit</label>
@@ -6403,15 +6403,16 @@
                 <label class="form-check-label" for="edit-reorder-enabled">Send low-stock reminders for this item</label>
               </div>
               <div class="mb-3">
-                <label class="form-label">Category</label>
+                <label class="form-label" for="edit-product-category">Category</label>
                 <div class="input-group">
                   <select class="form-select searchable-select" id="edit-product-category" data-search-placeholder="Search categories...">
-                    <option value="">Select category</option>
+                    <option value="">Uncategorized</option>
                   </select>
                   <button type="button" class="btn btn-outline-primary" onclick="showSection('categories'); bootstrap.Modal.getInstance(document.getElementById('editProductModal')).hide();" title="Manage Categories">
                     <i class="bi bi-gear"></i>
                   </button>
                 </div>
+                <div class="form-text">Choose where this product belongs. Categories show the full path, such as Electronics / Accessories. Leave blank for Uncategorized.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label">Unit</label>
@@ -7079,9 +7080,9 @@
                 <input type="text" class="form-control" id="add-category-name" required placeholder="e.g., Electronics, Food, Beauty" />
               </div>
               <div class="mb-3">
-                <label class="form-label" for="add-category-parent">Parent category</label>
-                <select class="form-select searchable-select" id="add-category-parent" data-search-placeholder="Search parent category..."><option value="">None (top-level category)</option></select>
-                <div class="form-text">Choose a parent to create a subcategory. The same name can be reused under another parent after you confirm.</div>
+                <label class="form-label" for="add-category-parent">Under category</label>
+                <select class="form-select searchable-select" id="add-category-parent" data-search-placeholder="Search categories..."><option value="">None — top-level category</option></select>
+                <div class="form-text">Choose where this category belongs, or leave it at the top level. The same name can be reused under another category after you confirm.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label">Description</label>
@@ -7132,8 +7133,9 @@
                 <input type="text" class="form-control" id="edit-category-name" required />
               </div>
               <div class="mb-3">
-                <label class="form-label" for="edit-category-parent">Parent category</label>
-                <select class="form-select searchable-select" id="edit-category-parent" data-search-placeholder="Search parent category..."><option value="">None (top-level category)</option></select>
+                <label class="form-label" for="edit-category-parent">Under category</label>
+                <select class="form-select searchable-select" id="edit-category-parent" data-search-placeholder="Search categories..."><option value="">None — top-level category</option></select>
+                <div class="form-text">Choose where this category belongs, or leave it at the top level.</div>
               </div>
               <div class="mb-3">
                 <label class="form-label">Description</label>
@@ -8720,7 +8722,7 @@
             </p>
             <label class="form-label" for="products-bulk-category-select">Category</label>
             <select class="form-select" id="products-bulk-category-select">
-              <option value="">Remove category</option>
+              <option value="">Uncategorized — remove category</option>
             </select>
             <div class="form-text">Subcategories are listed with their full path so the right shelf is easy to pick.</div>
             <div class="alert alert-danger d-none mt-3 mb-0" id="products-bulk-category-error" role="alert"></div>
@@ -8980,11 +8982,11 @@
               <div class="alert alert-warning small mb-3" id="product-import-category-checklist" role="note">
                 <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Before you import &mdash; Excel Category Checklist</div>
                 <ul class="mb-0 ps-3">
-                  <li><strong>Use <code>/</code> with spaces for Groups &amp; Sub-Categories:</strong> e.g. <code>Drinks / Cold Drinks / Soda</code> (recommended: one space before and after <code>/</code>; missing spaces like <code>Drinks/Soda</code> are checked and flagged in Preview).</li>
-                  <li><strong>Do not use <code>\</code>, <code>&gt;</code>, <code>&rarr;</code>, or <code>|</code>:</strong> only <code>/</code> creates nested groups.</li>
+                  <li><strong>Use one Category column with the full path:</strong> e.g. <code>Drinks / Cold Drinks / Soda</code> (recommended: one space before and after <code>/</code>; missing spaces like <code>Drinks/Soda</code> are checked and flagged in Preview).</li>
+                  <li><strong>Do not use <code>\</code>, <code>&gt;</code>, <code>&rarr;</code>, or <code>|</code>:</strong> only <code>/</code> separates category levels.</li>
                   <li><strong>No empty slashes or extra double spaces:</strong> avoid <code>//</code>, leading <code>/</code>, trailing <code>/</code>, or double spaces inside names (max 50 characters per level).</li>
-                  <li><strong>Same sub-category name in two groups:</strong> always write the full path (e.g. <code>Electronics / Phones / iPhone / 256GB</code>).</li>
-                  <li><strong>Creating new groups or updating products:</strong> tick <strong>Create missing categories</strong> to auto-create new paths, and pick <strong>Update existing products</strong> (with Barcode or SKU) to update existing items.</li>
+                  <li><strong>Same category name in different paths:</strong> always write the full path (e.g. <code>Electronics / Phones / iPhone / 256GB</code>).</li>
+                  <li><strong>Creating categories or updating products:</strong> tick <strong>Create missing categories</strong> to auto-create new paths, and pick <strong>Update existing products</strong> (with Barcode or SKU) to update existing items.</li>
                 </ul>
               </div>
               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -18111,7 +18113,7 @@
           const id = Number(product.category_id);
           const name = String(product.category || "").trim();
           if (!id || !name || categories.has(id)) return;
-          categories.set(id, { id: id, name: name, color: "" });
+          categories.set(id, { id: id, name: name, path: product.category_path || [product.parent_category, name].filter(Boolean).join(" / "), color: "" });
         });
         return Array.from(categories.values()).sort((a, b) => a.name.localeCompare(b.name));
       }
@@ -20521,7 +20523,7 @@
                 product.sku,
                 product.product_code || product.product_number,
                 product.barcode,
-                product.category,
+                product.category_path || [product.parent_category, product.category].filter(Boolean).join(" / "),
               ].filter(Boolean).join(" ").toLocaleLowerCase();
               row.innerHTML = `
                           <td><input type="checkbox" class="product-checkbox" data-id="${
@@ -20897,7 +20899,7 @@
                 ${depth > 0 && cat.path ? `<div class="small text-muted">${escapeHtml(cat.path)}</div>` : ''}
               </div>
             </td>
-            <td>${parentLabel ? `<span class="text-muted">${escapeHtml(parentLabel)}</span>` : '<span class="badge bg-light text-dark border">Top-level Group</span>'}</td>
+            <td class="text-break">${parentLabel ? `<span class="text-muted">${escapeHtml(parentLabel)}</span>` : '<span class="badge bg-light text-dark border">Top-level category</span>'}</td>
             <td class="d-none d-md-table-cell">${escapeHtml(cat.description || '-')}</td>
             <td class="text-center"><span class="badge bg-primary">${cat.product_count || 0}</span></td>
             <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"} class="text-center"><span class="badge bg-info">${cat.supplier_count || 0}</span></td>
@@ -21002,7 +21004,7 @@
             const parentSelect = document.getElementById("edit-category-parent");
             if (parentSelect && cat.parent_id &&
                 !Array.from(parentSelect.options).some((option) => option.value === String(cat.parent_id))) {
-              parentSelect.add(new Option(cat.parent_name || "Current parent", String(cat.parent_id)));
+              parentSelect.add(new Option(cat.parent_path || cat.parent_name || "Current category", String(cat.parent_id)));
             }
             if (parentSelect) parentSelect.value = cat.parent_id || "";
             document.getElementById("edit-category-id").value = cat.id;
@@ -21131,7 +21133,7 @@
           blocked.add(Number(excludeId));
           categoryDescendantIds(rows, excludeId).forEach((value) => blocked.add(Number(value)));
         }
-        select.innerHTML = '<option value="">None (top-level category)</option>';
+        select.innerHTML = '<option value="">None — top-level category</option>';
         categoryTreeOrder(rows).forEach((cat) => {
           if (blocked.has(Number(cat.id))) return;
           const option = document.createElement("option");
@@ -21172,8 +21174,7 @@
           const select = document.getElementById(id);
           if (select && select.tagName === "SELECT") {
             const currentValue = select.value;
-            // Use "All Categories" for filter dropdowns, "Select category" for form dropdowns
-            const defaultOption = id.includes("filter") ? "All Categories" : "Select category";
+            const defaultOption = id.includes("filter") ? "All Categories" : id.includes("supplier") ? "Select category" : "Uncategorized";
             select.innerHTML = `<option value="">${defaultOption}</option>`;
             // Deep categories keep their full shelf path (indented for depth) so
             // two similar names under different parents stay distinguishable.
@@ -21694,7 +21695,7 @@
           const rows = (categories || []).filter((category) => category.is_active !== false);
           const byId = new Map(rows.map((category) => [Number(category.id), category]));
           const current = select.value;
-          select.innerHTML = '<option value="">Remove category</option>';
+          select.innerHTML = '<option value="">Uncategorized — remove category</option>';
           categoryTreeOrder(rows).forEach((category) => {
             const option = document.createElement("option");
             option.value = category.id;
@@ -21950,7 +21951,7 @@
         if (!data.items || data.items.length === 0) {
           productsTable.innerHTML = `
                                   <tr>
-                                      <td colspan="14" class="text-center py-4 text-muted">No products found.</td>
+                                      <td colspan="13" class="text-center py-4 text-muted">No products found.</td>
                                   </tr>
                               `;
           syncProductSelectionUi();
@@ -21996,7 +21997,7 @@
           const costText = product.cost !== null && product.cost !== undefined && product.cost !== ""
             ? formatMoneyCell(product.cost)
             : "—";
-          const parentCategoryText = product.parent_category || "—";
+          const categoryText = product.category_path || [product.parent_category, product.category].filter(Boolean).join(" / ") || "Uncategorized";
           const taxRateText = `${Number(product.tax_rate || 0).toFixed(2)}%`;
           row.innerHTML = `
                                   <td class="products-select-cell">${selection}</td>
@@ -22009,8 +22010,7 @@
                                   <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"}>${escapeHtml(costText)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
                                   <td class="d-none d-md-table-cell">${product.unit_symbol ? escapeHtml(product.unit_symbol) : "—"}</td>
-                                  <td class="d-none d-md-table-cell">${escapeHtml(parentCategoryText)}</td>
-                                  <td class="d-none d-md-table-cell">${escapeHtml(product.category || "N/A")}</td>
+                                  <td class="text-break">${escapeHtml(categoryText)}</td>
                                   <td class="d-none d-lg-table-cell">${escapeHtml(taxRateText)}</td>
                                   <td ${hasCapability("catalog.write") ? "" : "hidden"}>${actions}</td>
                               `;
@@ -22053,7 +22053,7 @@
         const productsTable = document.getElementById("products-table");
         productsTable.innerHTML = `
                       <tr>
-                          <td colspan="14" class="text-center py-4">
+                                  <td colspan="13" class="text-center py-4">
                               <div class="spinner-border text-primary" role="status">
                                   <span class="visually-hidden">Loading...</span>
                               </div>
@@ -22105,7 +22105,7 @@
             }
             productsTable.innerHTML = `
                               <tr>
-                                  <td colspan="14" class="text-center py-4 text-danger">Failed to load products.</td>
+                                  <td colspan="13" class="text-center py-4 text-danger">Failed to load products.</td>
                               </tr>
                           `;
             if (!request) renderPagination("products", "products-pagination", 1, loadProducts);
@@ -26863,8 +26863,8 @@
             if (!filter) return;
             const selected = filter.value;
             filter.innerHTML = '<option value="">All Categories</option>';
-            [...new Set(categories.map((category) => category.name))].sort().forEach((name) =>
-              filter.add(new Option(name, name))
+            [...new Set(categories.map((category) => category.path || category.name))].sort().forEach((path) =>
+              filter.add(new Option(path, path))
             );
             if (selected) filter.value = selected;
           })
@@ -26924,7 +26924,7 @@
               const row = document.createElement("tr");
               row.innerHTML = `
                 <td><strong>${supplier.name}</strong></td>
-                <td>${supplier.category || '-'}</td>
+                <td class="text-break">${escapeHtml(supplier.category_path || supplier.category || 'Uncategorized')}</td>
                 <td>${supplier.contact_person || "-"}</td>
                 <td>${supplier.phone || "-"}</td>
                 <td>
@@ -27088,7 +27088,7 @@
             <div class="row mb-3">
               <div class="col-md-4">
                 <h6 class="text-muted">Category</h6>
-                <p>${supplier.category || '-'}</p>
+                <p class="text-break">${escapeHtml(supplier.category_path || supplier.category || 'Uncategorized')}</p>
               </div>
               <div class="col-md-4">
                 <h6 class="text-muted">Lead Time</h6>
@@ -27307,7 +27307,7 @@
             document.getElementById("edit-supplier-address").value = supplier.address || "";
             const categorySelect = document.getElementById("edit-supplier-category");
             if (supplier.category_id && !Array.from(categorySelect.options).some((option) => option.value === String(supplier.category_id))) {
-              categorySelect.add(new Option(supplier.category || "Current category", String(supplier.category_id)));
+              categorySelect.add(new Option(supplier.category_path || supplier.category || "Current category", String(supplier.category_id)));
             }
             categorySelect.value = supplier.category_id || "";
             document.getElementById("edit-supplier-tax-id").value = supplier.tax_id || "";

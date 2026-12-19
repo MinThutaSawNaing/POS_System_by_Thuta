@@ -36,6 +36,16 @@ def test_every_category_dropdown_uses_the_searchable_select():
     assert 'initSearchableSelects();' in SOURCE
 
 
+def test_category_organization_and_supplier_views_use_consistent_paths_and_labels():
+    for select_id in ('add-category-parent', 'edit-category-parent'):
+        assert f'for="{select_id}">Under category</label>' in SOURCE
+    assert 'None — top-level category' in _function(SOURCE, 'fillCategoryParents')
+    assert 'Top-level Group' not in SOURCE
+    assert 'category.path || category.name' in _function(SOURCE, 'loadSupplierCategoryFilter')
+    for name in ('loadSuppliers', 'viewSupplierDetails', 'editSupplier'):
+        assert 'supplier.category_path || supplier.category' in _function(SOURCE, name)
+
+
 def test_category_search_supports_filtering_and_keyboard_picks():
     # Typing narrows the list, and the highlighted row stays visible.
     assert 'searchable-select-input' in SOURCE

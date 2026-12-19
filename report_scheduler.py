@@ -77,6 +77,17 @@ class ReportDeliveryError(Exception):
 # Report data collection
 # ---------------------------------------------------------------------------
 
+def _product_category_path(product):
+    """Resolve the category relationship for scheduled exports, not API output."""
+    node = getattr(product, 'category_ref', None)
+    parts, seen = [], set()
+    while node is not None and node.id not in seen and len(parts) < 64:
+        seen.add(node.id)
+        parts.append(node.name)
+        node = node.parent
+    return ' / '.join(reversed(parts)) if parts else product.category
+
+
 def low_stock_records(Product, branch_id):
     """Reorder list in the shape ``reports.build_low_stock_report`` expects."""
     items = []
@@ -93,6 +104,7 @@ def low_stock_records(Product, branch_id):
             'product_code': getattr(product, 'product_number', None),
             'product_number': getattr(product, 'product_number', None),
             'category': product.category,
+            'category_path': _product_category_path(product),
             'current_stock': current,
             'reorder_point': point,
             'suggested_reorder_qty': suggested,
@@ -110,6 +122,7 @@ def inventory_records(Product, branch_id):
         'product_number': getattr(product, 'product_number', None),
         'product_name': product.name,
         'category': product.category,
+        'category_path': _product_category_path(product),
         'price': float(product.price or 0),
         'stock': int(product.stock or 0),
         'unit': getattr(product, 'unit', None),

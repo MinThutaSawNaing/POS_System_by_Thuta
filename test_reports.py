@@ -393,17 +393,36 @@ class ProductCatalogReportTests(unittest.TestCase):
         self.assertEqual(report['totals']['stock'], 5)
         self.assertEqual([entry['key'] for entry in report['columns']],
                           ['barcode', 'sku', 'product_number', 'product_name',
-                           'parent_category', 'category', 'price', 'stock', 'unit', 'tax_rate'])
+                           'category', 'price', 'stock', 'unit', 'tax_rate'])
         labels = {entry['key']: entry['label'] for entry in report['columns']}
-        self.assertEqual(labels['parent_category'], 'Group / Parent Category')
+        self.assertEqual(labels['category'], 'Category')
         self.assertEqual(labels['price'], 'Selling Price')
         self.assertEqual(report['rows'][0]['barcode'], '1234567890123')
         self.assertEqual(report['rows'][0]['sku'], 'COFFEE-001')
         self.assertEqual(report['rows'][0]['parent_category'], 'Beverages / Hot')
+        self.assertEqual(report['rows'][0]['category'], 'Beverages / Hot / Espresso')
+        self.assertEqual(report['rows'][1]['category'], 'Uncategorized')
         self.assertIsNone(report['rows'][1]['sku'])
         self.assertNotIn('cost', report['rows'][0])
         self.assertTrue(reports.build_report_pdf(report).startswith(b'%PDF'))
         self.assertTrue(reports.build_report_xlsx(report).startswith(b'PK'))
+
+    def test_category_path_precedence_and_legacy_inputs(self):
+        records = [
+            {'category_path': 'Root / Middle / Leaf', 'parent_category': 'Wrong', 'category': 'Leaf'},
+            {'parent_category': 'Root / Middle', 'category': 'Root / Middle / Leaf'},
+            {'parent_category': 'Root', 'category': 'Root'},
+            {'category': 'Leaf'},
+            {'category_path': '', 'category': None},
+            {'parent_category': 'Root', 'category': '   '},
+        ]
+        expected = ['Root / Middle / Leaf', 'Root / Middle / Leaf', 'Root', 'Leaf',
+                    'Uncategorized', 'Uncategorized']
+        for builder in (reports.build_product_catalog_report, reports.build_low_stock_report):
+            report = builder(records)
+            self.assertEqual([row['category'] for row in report['rows']], expected)
+            self.assertEqual([c['label'] for c in report['columns']].count('Category'), 1)
+        self.assertNotIn('category_path', records[-1])
 
     def test_catalog_includes_cost_column_when_requested_for_admin_export(self):
         report = reports.build_product_catalog_report([
@@ -414,6 +433,22 @@ class ProductCatalogReportTests(unittest.TestCase):
         self.assertIn('cost', [entry['key'] for entry in report['columns']])
         self.assertEqual(report['rows'][0]['cost'], 7.25)
         self.assertTrue(reports.build_report_xlsx(report).startswith(b'PK'))
+
+    def test_category_absence_is_display_only_not_an_editable_xlsx_value(self):
+        report = reports.build_product_catalog_report([
+            {'product_name': 'Absent'},
+            {'product_name': 'Named', 'category': 'Uncategorized'},
+        ])
+        self.assertEqual([r['category'] for r in report['rows']],
+                         ['Uncategorized', 'Uncategorized'])
+        self.assertEqual([r['_category_absent'] for r in report['rows']], [True, False])
+        with zipfile.ZipFile(io.BytesIO(reports.build_report_xlsx(report))) as archive:
+            strings = archive.read('xl/sharedStrings.xml').decode('utf-8')
+            self.assertIn('Uncategorized', strings)
+        absent_only = reports.build_product_catalog_report([{'product_name': 'Absent'}])
+        with zipfile.ZipFile(io.BytesIO(reports.build_report_xlsx(absent_only))) as archive:
+            self.assertNotIn('Uncategorized', archive.read('xl/sharedStrings.xml').decode('utf-8'))
+        self.assertTrue(reports.build_report_pdf(absent_only).startswith(b'%PDF'))
 
 
 class SkuReportTests(unittest.TestCase):

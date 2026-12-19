@@ -159,6 +159,29 @@ def test_low_stock_report_lists_only_products_at_or_below_reorder_point(world):
     assert report['summary'][0] == {'label': 'Products to reorder', 'value': '1'}
 
 
+def test_scheduled_inventory_and_low_stock_use_full_category_paths(world):
+    with world.app.app_context():
+        m = world.m
+        root = m.Category(name='Food', branch_id=world.ids['branch'])
+        parent = m.Category(name='Drinks', branch_id=world.ids['branch'], parent=root)
+        leaf = m.Category(name='Cola', branch_id=world.ids['branch'], parent=parent)
+        m.db.session.add_all([root, parent, leaf])
+        cola = m.Product.query.filter_by(name='Cola').one()
+        cola.category_ref = leaf
+        m.db.session.commit()
+        for collector, builder in (
+            (report_scheduler.inventory_records, reports.build_product_catalog_report),
+            (report_scheduler.low_stock_records, reports.build_low_stock_report),
+        ):
+            records = collector(m.Product, world.ids['branch'])
+            record = next(row for row in records if row.get('name', row.get('product_name')) == 'Cola')
+            assert record['category_path'] == 'Food / Drinks / Cola'
+            report = builder(records)
+            assert next(row for row in report['rows'] if row['product_name'] == 'Cola')['category'] == 'Food / Drinks / Cola'
+        assert cola.category == 'Drinks'
+        assert cola.category_id == leaf.id
+
+
 def test_report_renders_real_excel_and_pdf_bytes(world):
     with world.app.app_context():
         records = report_scheduler.low_stock_records(world.m.Product, world.ids['branch'])

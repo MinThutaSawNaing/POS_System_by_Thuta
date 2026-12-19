@@ -7091,6 +7091,7 @@ def export_product_catalog():
         'product_number': product.product_number,
         'product_name': product.name,
         'parent_category': path_map.get(product.category_id, (None, None))[1] if product.category_id else None,
+        'category_path': path_map.get(product.category_id, (None, None))[0] if product.category_id else None,
         'category': product.category_ref.name if product.category_ref else product.category,
         'price': product.price,
         'cost': product.cost if include_cost else None,
@@ -11343,15 +11344,19 @@ def api_suppliers():
         
         if category_id_filter:
             try:
-                category = db.session.get(Category, int(category_id_filter))
-                if category:
-                    query = query.filter(Supplier.category == category.name)
+                query = query.filter(Supplier.category_id == int(category_id_filter))
             except ValueError:
                 pass  # Invalid category_id, ignore filter
         elif category_filter:
-            query = query.filter(Supplier.category == category_filter)
+            paths = category_paths(Category.query.all())
+            matching_ids = [cid for cid, (path, _) in paths.items() if path == category_filter]
+            query = query.filter(or_(
+                Supplier.category == category_filter,
+                Supplier.category_id.in_(matching_ids),
+            ))
 
         suppliers = query.order_by(Supplier.name.asc()).all()
+        path_map = category_paths_for_products(suppliers)
         return jsonify([{
             'id': s.id,
             'name': s.name,
@@ -11364,6 +11369,8 @@ def api_suppliers():
             'is_active': bool(s.is_active),
             'notes': s.notes,
             'category': s.category_ref.name if s.category_ref else s.category,
+            'category_path': path_map.get(s.category_id, (s.category, None))[0],
+            'parent_category': path_map.get(s.category_id, (None, None))[1],
             'category_id': s.category_id,
             'tax_id': s.tax_id,
             'website': s.website,
@@ -11454,6 +11461,8 @@ def api_single_supplier(supplier_id):
         total_orders = supplier.total_orders or 0
         on_time = supplier.on_time_deliveries or 0
         on_time_rate = round((on_time / total_orders) * 100, 1) if total_orders > 0 else 0
+        category_path, parent_category = category_paths_for_products([supplier]).get(
+            supplier.category_id, (supplier.category, None))
         
         return jsonify({
             'id': supplier.id,
@@ -11467,6 +11476,8 @@ def api_single_supplier(supplier_id):
             'is_active': bool(supplier.is_active),
             'notes': supplier.notes,
             'category': supplier.category_ref.name if supplier.category_ref else supplier.category,
+            'category_path': category_path,
+            'parent_category': parent_category,
             'category_id': supplier.category_id,
             'tax_id': supplier.tax_id,
             'website': supplier.website,

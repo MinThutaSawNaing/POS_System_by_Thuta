@@ -487,6 +487,23 @@ def build_warehouse_stock_report(
     )
 
 
+def category_display(record: Mapping[str, Any]) -> str:
+    """Report-only category label, including compatibility with split inputs."""
+    path = str(record.get("category_path") or "").strip()
+    if path:
+        return path
+    category = str(record.get("category") or "").strip()
+    if not category:
+        return "Uncategorized"
+    parent = str(record.get("parent_category") or "").strip()
+    # Some callers already supply the full path in the legacy category field.
+    parts = [part.strip() for part in category.split("/")]
+    parents = [part.strip() for part in parent.split("/")] if parent else []
+    if parents and parts[:len(parents)] != parents:
+        return f"{parent} / {category}"
+    return category
+
+
 def build_product_catalog_report(
     records: Iterable[Mapping[str, Any]],
     *,
@@ -510,7 +527,9 @@ def build_product_catalog_report(
             "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
             "product_name": str(record.get("product_name") or ""),
             "parent_category": record.get("parent_category"),
-            "category": record.get("category"),
+            "category": category_display(record),
+            "_category_absent": not (str(record.get("category_path") or "").strip()
+                                     or str(record.get("category") or "").strip()),
             "price": round_money_value(record.get("price")),
             "stock": int(round(number_value(record.get("stock")))),
             "unit": record.get("unit"),
@@ -532,8 +551,7 @@ def build_product_catalog_report(
             column("sku", "SKU", width=18),
             column("product_number", "Product Code", width=18),
             column("product_name", "Product Name", width=32),
-            column("parent_category", "Group / Parent Category", width=22),
-            column("category", "Category", width=18),
+            column("category", "Category", width=32),
             column("price", "Selling Price", width=14, align="right", kind="money"),
             *((column("cost", "Cost", width=13, align="right", kind="money"),)
               if include_cost else ()),
@@ -654,7 +672,9 @@ def build_low_stock_report(
             "barcode": record.get("barcode"),
             "sku": record.get("sku"),
             "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
-            "category": record.get("category"),
+            "category": category_display(record),
+            "_category_absent": not (str(record.get("category_path") or "").strip()
+                                     or str(record.get("category") or "").strip()),
             "current_stock": current,
             "reorder_point": int(round(number_value(record.get("reorder_point")))),
             "suggested_qty": suggested,
@@ -1313,7 +1333,11 @@ def _write_worksheet(
             align = str(entry.get("align") or "left")
             cell_format = number_formats[(align, kind)]
             value = row.get(entry.get("key"))
-            if entry.get("key") in ("sku", "product_number", "product_code"):
+            if entry.get("key") == "category" and row.get("_category_absent"):
+                # Editable exports retain absence; a real category named
+                # Uncategorized must never be mistaken for a placeholder.
+                worksheet.write_string(excel_row, index, "", cell_format)
+            elif entry.get("key") in ("sku", "product_number", "product_code"):
                 # Optional SKU and Product Code must round-trip as blank, not a display placeholder.
                 # Write identifiers as text to retain leading zeros and avoid formulas.
                 worksheet.write_string(excel_row, index, str(value) if value is not None else "", cell_format)
