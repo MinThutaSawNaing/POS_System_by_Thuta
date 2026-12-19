@@ -8970,9 +8970,19 @@
             </ul>
 
             <div id="product-import-pane-import">
-              <div class="alert alert-info small">
+              <div class="alert alert-info small mb-2">
                 <strong>Stock is protected.</strong> This updates catalog fields (name, barcode, SKU, product code, price, cost, category, unit, tax rate, photo) and deletes safely. Existing stock is kept and new products start at zero.
                 Blank spreadsheet cells never erase existing values.
+              </div>
+              <div class="alert alert-warning small mb-3" id="product-import-category-checklist" role="note">
+                <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>Before you import &mdash; Excel Category Checklist</div>
+                <ul class="mb-0 ps-3">
+                  <li><strong>Use <code>/</code> with spaces for Groups &amp; Sub-Categories:</strong> e.g. <code>Drinks / Cold Drinks / Soda</code> (recommended: one space before and after <code>/</code>; missing spaces like <code>Drinks/Soda</code> are checked and flagged in Preview).</li>
+                  <li><strong>Do not use <code>\</code>, <code>&gt;</code>, <code>&rarr;</code>, or <code>|</code>:</strong> only <code>/</code> creates nested groups.</li>
+                  <li><strong>No empty slashes or extra double spaces:</strong> avoid <code>//</code>, leading <code>/</code>, trailing <code>/</code>, or double spaces inside names (max 50 characters per level).</li>
+                  <li><strong>Same sub-category name in two groups:</strong> always write the full path (e.g. <code>Electronics / Phones / iPhone / 256GB</code>).</li>
+                  <li><strong>Creating new groups or updating products:</strong> tick <strong>Create missing categories</strong> to auto-create new paths, and pick <strong>Update existing products</strong> (with Barcode or SKU) to update existing items.</li>
+                </ul>
               </div>
               <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 <button type="button" class="btn btn-sm btn-outline-success" id="product-import-prefill-btn">
@@ -9007,7 +9017,7 @@
                   <div class="form-check">
                     <input class="form-check-input" type="checkbox" id="product-import-create-categories">
                     <label class="form-check-label" for="product-import-create-categories">Create missing categories in destination branches</label>
-                    <div class="form-text">Use / for nested categories, e.g. Shirt/Man/Streets/Tshirt/Green (max 50 chars per level).</div>
+                    <div class="form-text">Use <code>/</code> for nested groups &amp; categories, e.g. <code>Drinks / Cold Drinks / Soda</code> (max 50 chars per level). Preview runs a syntax check on spacing and separators.</div>
                   </div>
                   <div class="form-check mt-2">
                     <input class="form-check-input" type="checkbox" id="product-import-auto-codes">
@@ -9033,7 +9043,10 @@
                     <label class="form-check-label" for="product-import-changes-only">Show changes, deletes &amp; errors only</label>
                   </div>
                 </div>
-                <ul id="product-import-warnings" class="small text-muted"></ul>
+                <div id="product-import-warnings-box" class="alert alert-warning py-2 px-3 small d-none mb-2" role="alert">
+                  <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Import &amp; Syntax Check Warnings</div>
+                  <ul id="product-import-warnings" class="mb-0 ps-3"></ul>
+                </div>
                 <p class="small">Review the actions below. Fix all error rows in Excel and upload again before importing. Duplicate rows within the file are never silently applied.</p>
                 <div class="table-responsive" style="max-height: 22rem;">
                   <table class="table table-sm table-striped align-middle">

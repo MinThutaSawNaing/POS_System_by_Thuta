@@ -567,6 +567,44 @@ class ProductImportTests(unittest.TestCase):
         self.assertEqual(Product.query.one().category_ref.parent_id, root.id)
         self.assertEqual(Category.query.filter_by(branch_id=self.other.id).count(), 1)
 
+    def test_category_syntax_checker_warns_on_spacing_and_wrong_separators(self):
+        # 1. Missing spaces around "/" triggers a syntax check warning but still allows import.
+        _, preview = self.preview(
+            [['Name', 'Price', 'Category'], ['Cola', 1500, 'Drinks/Cold Drinks/Soda']],
+            create_categories='true',
+        )
+        self.assertEqual(preview['preview']['summary']['error'], 0)
+        self.assertTrue(
+            any('Category syntax check:' in w and 'missing or uneven spaces around "/"' in w
+                for w in preview['warnings']),
+            preview['warnings'],
+        )
+        self.assertIn('Category syntax check:', preview['preview']['rows'][0]['message'])
+
+        # 2. Properly spaced "Drinks / Cold Drinks / Soda" produces NO syntax check warning.
+        _, clean = self.preview(
+            [['Name', 'Price', 'Category'], ['Sprite', 1500, 'Drinks / Cold Drinks / Soda']],
+            create_categories='true',
+        )
+        self.assertEqual(clean['preview']['summary']['error'], 0)
+        self.assertFalse(
+            any('Category syntax check:' in w for w in clean['warnings']),
+            clean['warnings'],
+        )
+
+        # 3. Non-slash separators like ">" or "\\" trigger a separator syntax warning.
+        _, wrong_sep = self.preview(
+            [['Name', 'Price', 'Category'],
+             ['Juice', 2000, 'Drinks > Cold Drinks'],
+             ['Tea', 1800, 'Drinks \\ Hot Drinks'],
+             ['Coffee', 2500, 'Hot  Drinks']],
+            create_categories='true',
+        )
+        self.assertEqual(wrong_sep['preview']['summary']['error'], 0)
+        self.assertTrue(any('uses ">" instead of "/"' in w for w in wrong_sep['warnings']), wrong_sep['warnings'])
+        self.assertTrue(any('uses "\\" instead of "/"' in w for w in wrong_sep['warnings']), wrong_sep['warnings'])
+        self.assertTrue(any('contains double spaces' in w for w in wrong_sep['warnings']), wrong_sep['warnings'])
+
     def test_invalid_unit_numeric_values_and_mapped_formulas(self):
         for field, value in [('Unit', 'missing'), ('Price', 'NaN'), ('Price', 'Infinity'), ('Price', '-1'), ('Tax Rate', 101), ('Cost', -1), ('Name', '=1+1')]:
             with self.subTest(field=field, value=value):

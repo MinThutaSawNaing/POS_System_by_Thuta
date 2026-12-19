@@ -449,12 +449,56 @@ def _category_parts(value):
     """Slash-delimited paths use the same 64-level bound as category displays."""
     parts = [part.strip() for part in value.split('/')]
     if any(not part for part in parts):
-        raise ValueError('Category path contains an empty level')
+        raise ValueError('Category path contains an empty level (remove "//", leading "/", or trailing "/")')
     if any(len(part) > 50 for part in parts):
         raise ValueError('Category name is too long (maximum 50 characters per level)')
     if len(parts) > 64:
         raise ValueError('Category path must not exceed 64 levels')
     return parts
+
+
+def _check_category_syntax(raw_value, resolved_path=''):
+    """Inspect Excel category path syntax and return human-readable warnings.
+
+    Does not block valid imports: it warns when spaces around "/" are missing or
+    uneven (e.g. ``Drinks/Soda`` vs ``Drinks / Soda``), when a non-slash
+    separator like ``\\``, ``>``, ``→``, or ``|`` is used, or when double spaces
+    appear inside a level name.
+    """
+    raw = str(raw_value or '').strip()
+    if not raw:
+        return []
+    notices = []
+    if '/' in raw:
+        parts = [part.strip() for part in raw.split('/')]
+        if all(parts):
+            canonical = ' / '.join(parts)
+            if raw != canonical:
+                notices.append(
+                    f'Category syntax check: "{raw}" has missing or uneven spaces around "/" — '
+                    f'auto-formatted as "{resolved_path or canonical}" '
+                    f'(recommended format: one space before and after "/", e.g. "Drinks / Cold Drinks").'
+                )
+            if any('  ' in part for part in parts):
+                notices.append(
+                    f'Category syntax check: "{raw}" contains double spaces inside a category name — '
+                    'check spacing in Excel to avoid creating duplicate categories.'
+                )
+    else:
+        for sep in ('\\', '>', '→', '|'):
+            if sep in raw:
+                suggested = ' / '.join(part.strip() for part in raw.split(sep) if part.strip())
+                notices.append(
+                    f'Category syntax check: "{raw}" uses "{sep}" instead of "/". '
+                    f'Only "/" creates nested groups (e.g. "{suggested or "Group / Category"}").'
+                )
+                break
+        if '  ' in raw:
+            notices.append(
+                f'Category syntax check: "{raw}" contains double spaces — '
+                'check spacing in Excel to avoid creating duplicate categories.'
+            )
+    return notices
 
 
 def _resolve_category(value, cats, children, create_categories):
@@ -855,7 +899,9 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
         if action == 'create' and 'price' not in changes:
             errors.append('Price is required for new products; map a price column')
         category_name = values.get('category', '')
+        raw_category_name = category_name
         category = None
+        category_syntax_warnings = []
         if category_name:
             # Keep untouched legacy (category_id=None) or inactive categories on
             # existing products when the manager downloads and edits other rows.
@@ -870,6 +916,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
             if not existing_cat_unchanged:
                 try:
                     category, category_name = _resolve_category(category_name, cats, children, create_categories)
+                    category_syntax_warnings = _check_category_syntax(raw_category_name, category_name)
                 except ValueError as error:
                     errors.append(str(error))
                 changes['category'] = category_name
@@ -981,6 +1028,10 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
             if category_name and category is None and action != 'skip' and 'category' in effective_changes:
                 row['message'] += '; create active category: ' + category_name
                 warnings.append('Will create active category: ' + category_name)
+            if category_syntax_warnings and action != 'skip':
+                for syntax_notice in category_syntax_warnings:
+                    warnings.append(syntax_notice)
+                row['message'] += '; ' + '; '.join(category_syntax_warnings)
             if action != 'skip':
                 row['changes'] = effective_changes.copy()
                 if field_diffs:

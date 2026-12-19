@@ -449,7 +449,10 @@
       el("product-import-summary").textContent =
         `${summary.create} new · ${summary.update} update${deletePart} · ${summary.skip} skip · ${summary.error} error(s)`;
       const notices = el("product-import-warnings"); notices.replaceChildren();
-      (state.preview.warnings || []).forEach(warning => {
+      const warningsList = state.preview.warnings || [];
+      const warningsBox = el("product-import-warnings-box");
+      if (warningsBox) warningsBox.classList.toggle("d-none", warningsList.length === 0);
+      warningsList.forEach(warning => {
         const line = doc.createElement("li"); line.textContent = warning; notices.appendChild(line);
       });
       renderImportRows(state.preview);
