@@ -178,3 +178,24 @@ class WarehouseTransferHistoryTests(unittest.TestCase):
             self.assertNotIn('warehouse_transfer_history_new', inspect(m.db.engine).get_table_names())
             m.db.session.commit()
             m._migrate_transfer_history()
+
+    def test_legacy_migration_backfill_with_accounting_enabled(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        m = self.module
+        with self.app.app_context():
+            self.legacy_table()
+            with patch.object(m.accounting, 'config', return_value=SimpleNamespace(currency=m.get_currency_code())):
+                m._migrate_transfer_history()
+                t = m.db.session.get(m.WarehouseTransfer, 42)
+                self.assertEqual(json.loads(t.history_snapshot)['product_name'], 'Same name')
+                # Financial fields and already-captured snapshots remain immutable.
+                t.quantity = 999
+                with self.assertRaises(m.AccountingError):
+                    m.db.session.commit()
+                m.db.session.rollback()
+                t = m.db.session.get(m.WarehouseTransfer, 42)
+                t.history_snapshot = '{"tampered": true}'
+                with self.assertRaises(m.AccountingError):
+                    m.db.session.commit()
+                m.db.session.rollback()

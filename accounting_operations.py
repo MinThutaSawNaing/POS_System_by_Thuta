@@ -785,6 +785,14 @@ def install_operations(service):
             return changed <= {'quantity', 'updated_at'}
         if name in ('PurchaseOrder', 'PurchaseOrderItem') and id(obj) in session.info.get('_accounting_receiving_changes', {}):
             return changed <= session.info['_accounting_receiving_changes'][id(obj)]
+        if name == 'WarehouseTransfer' and changed and changed <= {'history_snapshot', 'product_id', 'product'}:
+            if 'history_snapshot' in changed:
+                prev = inspect(obj).attrs['history_snapshot'].history.deleted
+                if prev and any(v is not None for v in prev):
+                    return False
+            if ('product_id' in changed or 'product' in changed) and obj.product_id is not None:
+                return False
+            return True
         return False
 
     def before_flush(session, context, instances):

@@ -3487,8 +3487,9 @@ def _migrate_transfer_history():
         transfers = WarehouseTransfer.query.filter(WarehouseTransfer.history_snapshot.is_(None)).limit(250).all()
         if not transfers:
             break
-        for transfer in transfers:
-            snapshot_warehouse_transfer(transfer)
+        with db.session.no_autoflush:
+            for transfer in transfers:
+                snapshot_warehouse_transfer(transfer)
         db.session.commit()
         db.session.expire_all()
 
