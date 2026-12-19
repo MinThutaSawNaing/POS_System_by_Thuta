@@ -41,6 +41,7 @@ def test_print_frame_is_hidden_and_cleaned_up_after_printing():
 @pytest.mark.parametrize('name', [
     'openReceiptWindow', 'openReturnExchangeReceipt', 'printDeliverySlip',
     'printDebtReceipt', 'printPurchaseOrderDirect', 'printBranchInventory',
+    'printWarehouseTransfer',
 ])
 def test_document_print_actions_use_hidden_frames_not_popups(name):
     block = _function(DASHBOARD, name)
@@ -72,6 +73,7 @@ def test_parent_owns_autoprint_to_avoid_duplicate_dialogs():
 
 @pytest.mark.parametrize('template', [
     'receipt.html', 'exchange_receipt.html', 'delivery_slip.html', 'barcode_labels.html',
+    'warehouse_transfer_print.html',
 ])
 def test_direct_document_print_buttons_ignore_repeated_clicks(template):
     source = (Path('templates') / template).read_text(encoding='utf-8')

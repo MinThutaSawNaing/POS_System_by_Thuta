@@ -2823,7 +2823,7 @@
 
         <div class="card">
           <div class="card-body">
-            <p class="mb-3" role="status" aria-live="polite">Total Current Products: <strong id="products-total-count">—</strong></p>
+            <p class="mb-3" role="status" aria-live="polite">Total Current Products: <strong id="products-total-count">—</strong> <small class="text-muted">(total catalog, before search/category filters)</small></p>
             <div class="row g-3 mb-3">
               <div class="col-12 col-lg">
                 <label for="products-search" class="form-label mb-1">Search products</label>
@@ -2862,6 +2862,14 @@
                 </button>
               </div>
             </div>
+            <fieldset class="mb-3" id="products-category-filter">
+              <legend class="fs-6 mb-1">Category (includes all descendants)</legend>
+              <div class="d-flex flex-wrap gap-2 align-items-center">
+                <div id="products-category-levels" class="d-flex flex-wrap gap-2"></div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" onclick="clearProductsCategoryFilter()">Clear all categories</button>
+              </div>
+              <small id="products-category-status" class="text-muted" role="status" aria-live="polite">All categories</small>
+            </fieldset>
             <div
               id="products-bulk-bar"
               class="products-bulk-bar d-none"
@@ -4133,7 +4141,7 @@
               </button>
             </div>
             <button class="btn btn-outline-info" onclick="showTransferHistoryModal()">
-              <i class="bi bi-clock-history"></i> <span class="d-none d-sm-inline">History</span>
+              <i class="bi bi-clock-history"></i> <span>Transfer History</span>
             </button>
           </div>
         </div>
@@ -8623,32 +8631,60 @@
     </div>
 
     <!-- Transfer History Modal -->
-    <div class="modal fade" id="transferHistoryModal" tabindex="-1" aria-hidden="true">
-      <div class="modal-dialog modal-lg">
+    <div class="modal fade" id="transferHistoryModal" tabindex="-1" aria-labelledby="transferHistoryTitle" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title">Transfer History</h5>
+            <h5 class="modal-title" id="transferHistoryTitle">Transfer History</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
           </div>
           <div class="modal-body">
+            <p class="small text-muted">Completed transfers from the shared warehouse across all branches. Print any transfer without changing stock.</p>
+            <form id="transfer-history-filters" class="row g-2 mb-3" onsubmit="event.preventDefault(); loadTransferHistory(1)">
+              <div class="col-12 col-md-4">
+                <label for="transfer-history-search" class="form-label">Search</label>
+                <input id="transfer-history-search" class="form-control" type="search" placeholder="Reference, product, SKU, batch…" maxlength="200">
+              </div>
+              <div class="col-12 col-md-3">
+                <label for="transfer-history-branch" class="form-label">Target branch</label>
+                <select id="transfer-history-branch" class="form-select"><option value="">All branches</option></select>
+              </div>
+              <div class="col-6 col-md-2">
+                <label for="transfer-history-from" class="form-label">From date (UTC)</label>
+                <input id="transfer-history-from" class="form-control" type="date">
+              </div>
+              <div class="col-6 col-md-2">
+                <label for="transfer-history-to" class="form-label">To date (UTC)</label>
+                <input id="transfer-history-to" class="form-control" type="date">
+              </div>
+              <div class="col-12 col-md-1 d-flex align-items-end"><button type="submit" class="btn btn-primary w-100" style="min-height:44px">Apply</button></div>
+              <div class="col-12"><button type="button" class="btn btn-outline-secondary" style="min-height:44px" onclick="document.getElementById('transfer-history-filters').reset(); loadTransferHistory(1)">Clear filters</button></div>
+            </form>
+            <div id="transfer-history-status" role="status" aria-live="polite" class="small mb-2"></div>
             <div class="table-responsive">
-              <table class="table table-sm table-striped">
+              <table class="table table-sm table-striped align-middle" style="min-width:900px; table-layout:fixed">
                 <thead>
                   <tr>
-                    <th>Date</th>
+                    <th>Reference / Date</th>
                     <th>Product</th>
                     <th>Target Branch</th>
                     <th>Qty</th>
                     <th>Batch</th>
                     <th>By</th>
                     <th>Notes</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody id="transfer-history-table">
-                  <tr><td colspan="7" class="text-center py-3">Loading...</td></tr>
+                  <tr><td colspan="8" class="text-center py-3">Loading...</td></tr>
                 </tbody>
               </table>
             </div>
+            <nav class="d-flex flex-wrap align-items-center gap-2 mt-3" aria-label="Transfer history pages">
+              <button type="button" id="transfer-history-prev" class="btn btn-outline-primary" style="min-height:44px" disabled onclick="loadTransferHistory(transferHistoryState.page - 1)">Previous</button>
+              <span id="transfer-history-page" class="small" aria-live="polite"></span>
+              <button type="button" id="transfer-history-next" class="btn btn-outline-primary" style="min-height:44px" disabled onclick="loadTransferHistory(transferHistoryState.page + 1)">Next</button>
+            </nav>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
@@ -21543,6 +21579,116 @@
       });
 
       // Product management functions
+      const productsCategoryFilter = {branchId: null, rows: [], path: [], uncategorized: false, request: 0};
+
+      function resetProductsCategoryContext() {
+        const state = productsCategoryFilter;
+        const branchId = currentBranch?.id;
+        const all = document.getElementById("products-catalog-scope")?.value === "all";
+        if (state.branchId !== branchId || all) {
+          state.path = [];
+          state.uncategorized = false;
+          if (state.branchId !== branchId) state.rows = [];
+          state.branchId = branchId;
+        }
+        return all;
+      }
+
+      function renderProductsCategoryFilter() {
+        const all = resetProductsCategoryContext();
+        const host = document.getElementById("products-category-levels");
+        const status = document.getElementById("products-category-status");
+        if (!host || !status) return;
+        host.replaceChildren();
+        const state = productsCategoryFilter;
+        if (all) {
+          status.textContent = "Category filtering is disabled for all active branches. Choose Current branch to filter branch-local categories.";
+          return;
+        }
+        let parentId = null;
+        const visited = new Set();
+        for (let level = 0; level <= state.path.length; level++) {
+          const children = state.rows.filter(row => (row.parent_id == null ? null : Number(row.parent_id)) === parentId);
+          if (level && (!children.length || state.uncategorized)) break;
+          const select = document.createElement("select");
+          select.className = "form-select form-select-sm w-auto";
+          select.style.maxWidth = "100%";
+          select.setAttribute("aria-label", level ? `Category level ${level + 1}` : "Root category");
+          select.add(new Option(level ? "All descendants" : "All categories", ""));
+          if (!level) select.add(new Option("Uncategorized", "uncategorized"));
+          children.forEach(row => select.add(new Option(row.name, String(row.id))));
+          select.value = !level && state.uncategorized ? "uncategorized" : String(state.path[level] || "");
+          select.onchange = () => changeProductsCategoryLevel(level, select.value);
+          host.appendChild(select);
+          const selected = state.path[level];
+          if (!selected || visited.has(selected)) break;
+          visited.add(selected);
+          parentId = selected;
+        }
+        const names = state.path.map(id => state.rows.find(row => Number(row.id) === id)?.name).filter(Boolean);
+        status.textContent = state.uncategorized ? "Uncategorized products only" : names.length ? `${names.join(" / ")} — includes all descendants` : "All categories";
+      }
+
+      function changeProductsCategoryLevel(level, value) {
+        const state = productsCategoryFilter;
+        state.path = state.path.slice(0, level);
+        state.uncategorized = value === "uncategorized";
+        if (value && !state.uncategorized) state.path.push(Number(value));
+        clearProductSelection();
+        pageState.products = 1;
+        renderProductsCategoryFilter();
+        return loadProducts();
+      }
+
+      function clearProductsCategoryFilter() {
+        return changeProductsCategoryLevel(0, "");
+      }
+
+      async function refreshProductsCategoryFilter() {
+        const all = resetProductsCategoryContext();
+        const state = productsCategoryFilter;
+        const branchId = currentBranch?.id;
+        const token = ++state.request;
+        if (all) { renderProductsCategoryFilter(); return true; }
+        try {
+          const params = new URLSearchParams({counts: "false", branch_id: String(branchId)});
+          const response = await fetch(`/api/categories?${params}`, {cache: "no-store"});
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const rows = await response.json();
+          if (token !== state.request || currentBranch?.id !== branchId) return false;
+          state.rows = rows;
+          // Rebuild the chain after moves, and clear deleted/stale categories.
+          const selected = state.path[state.path.length - 1];
+          const chain = [];
+          let node = rows.find(row => Number(row.id) === selected);
+          const seen = new Set();
+          while (node && !seen.has(Number(node.id))) {
+            seen.add(Number(node.id));
+            chain.unshift(Number(node.id));
+            node = rows.find(row => Number(row.id) === Number(node.parent_id));
+          }
+          if (selected && !chain.length) { clearProductSelection(); pageState.products = 1; }
+          state.path = chain;
+          renderProductsCategoryFilter();
+          return true;
+        } catch (error) {
+          if (token !== state.request || currentBranch?.id !== branchId) return false;
+          renderProductsCategoryFilter();
+          const status = document.getElementById("products-category-status");
+          if (status) status.textContent += " — category refresh unavailable; existing filter retained.";
+          return true;
+        }
+      }
+
+      function applyProductsCategoryParams(params) {
+        const all = resetProductsCategoryContext();
+        if (currentBranch?.id) params.set("branch_id", String(currentBranch.id));
+        if (all) return;
+        const state = productsCategoryFilter;
+        const value = state.uncategorized ? "uncategorized" : state.path[state.path.length - 1];
+        if (value) params.set("category_id", String(value));
+      }
+
       // Offline product cache helpers
       function saveProductsCache(payload) {
         if (!currentBranch?.id) return;
@@ -21666,6 +21812,10 @@
         const params = new URLSearchParams();
         params.set("format", format === "xlsx" ? "xlsx" : "pdf");
         params.set("ids", Array.from(productSelection.keys()).join(","));
+        if (typeof applyProductsCategoryParams === "function") applyProductsCategoryParams(params);
+        if (typeof document !== "undefined" && document.getElementById("products-catalog-scope")?.value === "all") params.set("catalog_scope", "all");
+        const search = (typeof document !== "undefined" ? document.getElementById("products-search")?.value || "" : "").trim();
+        if (search) { params.set("q", search); params.set("search_mode", "prefix"); }
         return openReportDownload(`/api/products/export?${params.toString()}`);
       }
 
@@ -21880,6 +22030,7 @@
         document.getElementById("products-shared-hint").classList.toggle("d-none", !sharedProductCatalog);
         clearProductSelection();
         pageState.products = 1;
+        if (typeof renderProductsCategoryFilter === "function") renderProductsCategoryFilter();
         return loadProducts();
       }
 
@@ -22049,7 +22200,8 @@
         }
       }
 
-      function loadProducts() {
+      async function loadProducts() {
+        if (typeof refreshProductsCategoryFilter === "function" && !(await refreshProductsCategoryFilter())) return;
         const productsTable = document.getElementById("products-table");
         productsTable.innerHTML = `
                       <tr>
@@ -22073,6 +22225,7 @@
         } else params.set("page", String(pageState.products));
         params.set("per_page", String(pageSize.products));
         if (query) params.set("q", query);
+        if (typeof applyProductsCategoryParams === "function") applyProductsCategoryParams(params);
         const request = cursorPaging
           ? beginInventoryPage("products", params, "products-pagination", loadProducts) : null;
         if (request && typeof loadProductTotal === "function") {
@@ -22090,14 +22243,14 @@
             if (request && !request.current()) return;
             if (request) request.accept(payload);
             // Do not reuse an unrelated filter/page's offline snapshot.
-            if (!request) saveProductsCache(payload);
+            if (!request && !params.has("category_id") && !query) saveProductsCache(payload);
             renderProductsResponse(payload);
           })
           .catch((error) => {
             if (request && !request.current()) return;
             if (request) request.fail();
             console.error("Error loading products:", error);
-            const cached = request ? null : getProductsCache();
+            const cached = request || params.has("category_id") || query ? null : getProductsCache();
             if (cached) {
               showToast("Offline — showing cached products", "warning");
               renderProductsResponse(cached.data);
@@ -22114,6 +22267,7 @@
 
       function exportProductList(format) {
         const params = new URLSearchParams();
+        if (typeof applyProductsCategoryParams === "function") applyProductsCategoryParams(params);
         params.set("format", format === "xlsx" ? "xlsx" : "pdf");
         if (document.getElementById("products-catalog-scope")?.value === "all") params.set("catalog_scope", "all");
         const search = (document.getElementById("products-search")?.value || "").trim();
@@ -29924,38 +30078,114 @@
       }
       // ===== END WAREHOUSE BULK TRANSFER =====
 
-      function showTransferHistoryModal() {
-        const table = document.getElementById("transfer-history-table");
-        table.innerHTML = '<tr><td colspan="7" class="text-center py-3">Loading...</td></tr>';
+      // ===== WAREHOUSE TRANSFER HISTORY =====
+      const transferHistoryState = {request: 0, page: 1, filters: null, identity: null, ids: new Set()};
 
-        fetch("/api/warehouse/transfers")
-          .then((r) => r.json())
-          .then((data) => {
-            const transfers = data.items || data;
-            if (!transfers || transfers.length === 0) {
-              table.innerHTML = '<tr><td colspan="7" class="text-center py-3 text-muted">No transfer history.</td></tr>';
-              return;
-            }
-
-            table.innerHTML = transfers.slice(0, 50).map((t) => `
-              <tr>
-                <td><small>${new Date(t.created_at).toLocaleString()}</small></td>
-                <td>${escapeHtml(t.product_name)}${t.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(t.sku)}</small>` : ""}${(t.product_code || t.product_number) ? `<small class="d-block text-muted text-break">Code: ${escapeHtml(t.product_code || t.product_number)}</small>` : ""}</td>
-                <td>${escapeHtml(t.target_branch_name || '-')}</td>
-                <td><span class="badge bg-success">${t.quantity}</span></td>
-                <td><small>${escapeHtml(t.batch_number || '-')}</small></td>
-                <td><small>${escapeHtml(t.performed_by || '-')}</small></td>
-                <td><small>${escapeHtml(t.notes || '-')}</small></td>
-              </tr>
-            `).join("");
-          })
-          .catch((e) => {
-            console.error("Error loading transfer history", e);
-            table.innerHTML = '<tr><td colspan="7" class="text-center py-3 text-danger">Failed to load history.</td></tr>';
-          });
-
-        new bootstrap.Modal(document.getElementById("transferHistoryModal")).show();
+      function formatTransferHistoryTimestamp(value) {
+        // Historical API timestamps without an offset represent UTC, not browser-local time.
+        const timestamp = String(value || '').trim();
+        if (!timestamp) return '-';
+        const zoned = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(timestamp) ? timestamp : `${timestamp}Z`;
+        const date = new Date(zoned);
+        return Number.isNaN(date.getTime()) ? '-' : date.toLocaleString();
       }
+
+      function showTransferHistoryModal() {
+        if (!requireCapability("admin") || !warehouseTransferAllowed()) return;
+        const modal = document.getElementById("transferHistoryModal");
+        // Invalidate pending work when closed, including a response from a previous opening.
+        if (!modal.dataset.historyBound) {
+          modal.addEventListener("hide.bs.modal", () => {
+            transferHistoryState.request++;
+            transferHistoryState.ids.clear();
+          });
+          modal.dataset.historyBound = "1";
+        }
+        const select = document.getElementById("transfer-history-branch");
+        const selected = select.value;
+        select.innerHTML = '<option value="">All branches</option>' + branchesList.map(branch =>
+          `<option value="${escapeHtml(String(branch.id))}">${escapeHtml(branch.name)}${branch.is_active === false ? ' (inactive)' : ''}</option>`).join("");
+        select.value = selected;
+        bootstrap.Modal.getOrCreateInstance(modal).show();
+        return loadTransferHistory(1);
+      }
+
+      async function loadTransferHistory(page = 1) {
+        if (!requireCapability("admin") || !warehouseTransferAllowed()) return;
+        const state = transferHistoryState;
+        const request = ++state.request, identity = inventoryIdentity();
+        const table = document.getElementById("transfer-history-table");
+        const status = document.getElementById("transfer-history-status");
+        const prev = document.getElementById("transfer-history-prev");
+        const next = document.getElementById("transfer-history-next");
+        const pageLabel = document.getElementById("transfer-history-page");
+        state.ids.clear(); state.identity = identity;
+        prev.disabled = next.disabled = true;
+        pageLabel.textContent = "";
+        if (page === 1 || !state.filters) {
+          state.filters = {
+            search: document.getElementById("transfer-history-search").value.trim(),
+            branch_id: document.getElementById("transfer-history-branch").value,
+            date_from: document.getElementById("transfer-history-from").value,
+            date_to: document.getElementById("transfer-history-to").value
+          };
+        }
+        const filters = state.filters;
+        if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) {
+          status.textContent = "From date must be on or before To date.";
+          table.innerHTML = '<tr><td colspan="8" class="text-center py-3">Check the date range and apply filters again.</td></tr>';
+          return;
+        }
+        status.textContent = "Loading transfer history…";
+        table.innerHTML = '<tr><td colspan="8" class="text-center py-3">Loading…</td></tr>';
+        const params = new URLSearchParams({page: String(Math.max(1, page)), per_page: "20"});
+        Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
+        const current = () => request === state.request && identity === inventoryIdentity() && warehouseTransferAllowed();
+        try {
+          const response = await fetch(`/api/warehouse/transfers?${params}`);
+          if (!response.ok) throw new Error("History request failed");
+          const data = await response.json();
+          if (!current()) return;
+          if (!Array.isArray(data.items) || !Number.isFinite(data.total) || !Number.isInteger(data.page) || !Number.isInteger(data.total_pages)) throw new Error("Invalid history response");
+          state.page = data.page;
+          status.textContent = `${data.total} completed transfer${data.total === 1 ? '' : 's'} found.`;
+          pageLabel.textContent = `Page ${data.page} of ${Math.max(1, data.total_pages)}`;
+          prev.disabled = data.page <= 1;
+          next.disabled = data.page >= data.total_pages;
+          table.innerHTML = data.items.length ? data.items.map(t => {
+            const id = Number(t.id);
+            const printable = Number.isSafeInteger(id) && id > 0;
+            if (printable) state.ids.add(id);
+            return `<tr class="text-break">
+              <td><strong>${escapeHtml(t.reference || (printable ? `WT-${String(id).padStart(8, '0')}` : '-'))}</strong><small class="d-block">${escapeHtml(formatTransferHistoryTimestamp(t.created_at))}</small></td>
+              <td>${escapeHtml(t.product_name || '-')}${t.sku ? `<small class="d-block text-muted">SKU: ${escapeHtml(t.sku)}</small>` : ''}${(t.product_code || t.product_number) ? `<small class="d-block text-muted">Code: ${escapeHtml(t.product_code || t.product_number)}</small>` : ''}</td>
+              <td>${escapeHtml(t.target_branch_name || '-')}<small class="d-block text-muted">From: ${escapeHtml(t.source_warehouse || 'Shared warehouse')}</small></td>
+              <td>${escapeHtml(String(t.quantity))} ${escapeHtml(t.unit || '')}</td>
+              <td>${escapeHtml(t.batch_number || '-')}</td>
+              <td>${escapeHtml(t.performed_by || '-')}</td>
+              <td>${escapeHtml(t.notes || '-')}</td>
+              <td>${printable ? `<button type="button" class="btn btn-outline-primary" style="min-height:44px" onclick="printWarehouseTransfer(${id})" aria-label="Print transfer ${escapeHtml(t.reference || String(id))}"><i class="bi bi-printer" aria-hidden="true"></i> Print</button>` : '-'}</td>
+            </tr>`;
+          }).join('') : '<tr><td colspan="8" class="text-center py-3 text-muted">No transfers match these filters.</td></tr>';
+        } catch (error) {
+          if (!current()) return;
+          state.ids.clear();
+          prev.disabled = next.disabled = true;
+          pageLabel.textContent = "";
+          status.textContent = "Failed to load transfer history. Apply filters again to retry.";
+          table.innerHTML = '<tr><td colspan="8" class="text-center py-3 text-danger">History unavailable. No stock has been changed.</td></tr>';
+        }
+      }
+
+      function printWarehouseTransfer(id) {
+        if (!requireCapability("admin") || !warehouseTransferAllowed()) return false;
+        const normalizedId = Number(id);
+        if (transferHistoryState.identity !== inventoryIdentity() || !transferHistoryState.ids.has(normalizedId) ||
+            !Number.isSafeInteger(normalizedId) || normalizedId <= 0) return false;
+        // The standard hidden-frame loader binds dashboard navigation identity and rejects stale tabs.
+        return loadUrlInPrintFrame(`/warehouse/transfers/${encodeURIComponent(normalizedId)}/print`);
+      }
+      // ===== END WAREHOUSE TRANSFER HISTORY =====
 
       // Utility functions
       function getProductPhotoHtml(photoUrl, productName, className = "product-thumb") {

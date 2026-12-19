@@ -1,0 +1,77 @@
+"""Branch-local hierarchical Products filters, paging and report scope."""
+from unittest.mock import patch
+
+import pytest
+
+from test_inventory_scalability import world, client
+
+
+@pytest.fixture(scope='module')
+def tree(world):
+    m = world
+    with m.app.app_context():
+        root = m.Category(name='Filter root', branch_id=m.scale['branch'])
+        foreign = m.Category(name='Filter root', branch_id=m.scale['foreign'])
+        m.db.session.add_all([root, foreign])
+        m.db.session.flush()
+        child = m.Category(name='Filter child', parent_id=root.id, branch_id=root.branch_id)
+        m.db.session.add(child)
+        m.db.session.flush()
+        leaf = m.Category(name='Filter leaf', parent_id=child.id, branch_id=root.branch_id)
+        m.db.session.add(leaf)
+        m.db.session.flush()
+        ids = m.scale['products'][:4]
+        for product_id, category in zip(ids, [root, child, leaf, None]):
+            product = m.db.session.get(m.Product, product_id)
+            product.category_id = category.id if category else None
+            product.category = category.name if category else None
+        m.db.session.commit()
+        return dict(root=root.id, child=child.id, leaf=leaf.id, foreign=foreign.id, ids=ids)
+
+
+def test_subtree_management_cursor_and_legacy(world, tree):
+    c = client(world)
+    base = f"/api/products?view=management&per_page=1&category_id={tree['root']}"
+    found = []
+    url = base
+    while True:
+        response = c.get(url)
+        assert response.status_code == 200
+        data = response.get_json()
+        found.extend(item['id'] for item in data['items'])
+        if not data['has_more']:
+            break
+        url = base + '&cursor=' + str(data['next_cursor'])
+    assert set(found) == set(tree['ids'][:3])
+    legacy = c.get(f"/api/products?page=1&per_page=30&category_id={tree['child']}").get_json()
+    assert {row['id'] for row in legacy['items']} == set(tree['ids'][1:3])
+    uncategorized = c.get('/api/products?view=management&category_id=uncategorized').get_json()
+    assert tree['ids'][3] in {row['id'] for row in uncategorized['items']}
+    assert c.get(base + '&q=NoSuchFilterProduct').get_json()['items'] == []
+
+
+@pytest.mark.parametrize('category', ['foreign', '999999999', '9999999999999999999999', 'bad', '-1'])
+def test_reject_stale_or_foreign_filters(world, tree, category):
+    value = tree.get(category, category)
+    c = client(world)
+    for endpoint in ['/api/products?view=management', '/api/products?page=1&per_page=10', '/api/products/export?format=xlsx']:
+        assert c.get(f'{endpoint}&category_id={value}').status_code == 400
+
+
+def test_exports_intersect_selection_and_category_and_reject_all_branch_scope(world, tree):
+    c = client(world)
+    records = []
+
+    def report(rows, **kwargs):
+        records.extend(rows)
+        assert 'Filter root' in kwargs['filters_text']
+        return {'file_stem': 'filter-test'}
+
+    with patch.object(world, 'build_product_catalog_report', report), patch.object(world, 'build_report_xlsx', return_value=b'x'):
+        response = c.get(f"/api/products/export?format=xlsx&category_id={tree['root']}&ids=" + ','.join(map(str, tree['ids'])))
+    assert response.status_code == 200
+    assert len(records) == 3
+    assert {row['category'] for row in records} == {'Filter root', 'Filter child', 'Filter leaf'}
+    for endpoint in ['/api/products?view=management', '/api/products/export?format=xlsx']:
+        assert c.get(f"{endpoint}&catalog_scope=all&category_id={tree['root']}").status_code == 400
+    assert c.get(f"/api/products/export?category_id={tree['root']}&branch_id={world.scale['foreign']}").status_code == 409

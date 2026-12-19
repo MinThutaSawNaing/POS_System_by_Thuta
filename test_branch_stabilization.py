@@ -234,7 +234,8 @@ class BranchStabilizationTests(unittest.TestCase):
         deleted = self.client().delete(f'/api/products/{self.product}?force=1&cascade=1')
         self.assertEqual(deleted.status_code, 200, deleted.get_json())
         with self.app.app_context():
-            self.assertEqual(m.WarehouseTransfer.query.count(), 0)
+            self.assertEqual(m.WarehouseTransfer.query.count(), 1)
+            self.assertIsNone(m.WarehouseTransfer.query.one().product_id)
             self.assertIsNotNone(m.db.session.get(m.TransferRequest, 'permanent-retry'))
         # A replay must succeed even before the deleted source is recreated.
         replay = self.transfer(quantity=10, idempotency_key='permanent-retry')
@@ -254,7 +255,8 @@ class BranchStabilizationTests(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(m.WarehouseInventory.query.one().quantity, 50)
             self.assertEqual(m.db.session.get(m.Product, result['target_product_id']).stock, 10)
-            self.assertEqual(m.WarehouseTransfer.query.count(), 0)
+            self.assertEqual(m.WarehouseTransfer.query.count(), 1)
+            self.assertIsNone(m.WarehouseTransfer.query.one().product_id)
 
     def test_concurrent_transfers_never_oversell_or_lose_credits(self):
         clients = [self.client(), self.client()]

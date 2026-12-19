@@ -1705,7 +1705,8 @@ def enforce_dashboard_session_identity():
             response.headers['Cache-Control'] = 'private, no-store, max-age=0'
             return response
 
-    if not (request.path.startswith('/api/') or request.path == '/delivery-report'):
+    if not (request.path.startswith('/api/') or request.path == '/delivery-report'
+            or request.endpoint == 'print_warehouse_transfer'):
         return None
     pairs = []
     for values, user_key, role_key in (
@@ -1728,7 +1729,7 @@ def enforce_dashboard_session_identity():
 @app.before_request
 def enforce_dashboard_branch_identity():
     """Reject requests from an open dashboard tab after another tab switches branch."""
-    if not request.path.startswith('/api/') or 'user_id' not in session:
+    if not (request.path.startswith('/api/') or request.endpoint == 'print_warehouse_transfer') or 'user_id' not in session:
         return None
     if get_current_branch_id() is None:
         return jsonify(success=False, message='Your branch is inactive or unavailable. Sign in again.'), 403
@@ -1744,7 +1745,8 @@ def enforce_dashboard_branch_identity():
 
 @app.after_request
 def prevent_api_response_storage(response):
-    if request.path.startswith('/api/') or request.path == '/login' or request.path.startswith('/login/'):
+    if (request.path.startswith('/api/') or request.path == '/login'
+            or request.path.startswith('/login/') or request.endpoint == 'print_warehouse_transfer'):
         # Keep stronger route-specific directives used by receipts/audit exports.
         if 'no-store' not in response.headers.get('Cache-Control', '').lower():
             response.headers['Cache-Control'] = 'no-store'
@@ -2533,7 +2535,8 @@ class WarehouseTransfer(db.Model):
     request_fingerprint = db.Column(db.String(64))
     target_product_id = db.Column(db.Integer)  # Historical destination (may later be deleted).
     resulting_stock = db.Column(db.Integer)
-    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True)
+    history_snapshot = db.Column(db.Text)  # Immutable display/identifier evidence, not live catalog data.
     quantity = db.Column(db.Integer, nullable=False)
     from_warehouse = db.Column(db.Boolean, default=True)  # True = warehouse to stock
     batch_number = db.Column(db.String(50))  # Reference to warehouse batch
@@ -2544,6 +2547,40 @@ class WarehouseTransfer(db.Model):
     
     product = db.relationship('Product', backref='transfers')
     performer = db.relationship('User', backref='warehouse_transfers')
+
+
+def snapshot_warehouse_transfer(transfer):
+    """Capture once, including empty values; later catalog edits must not leak in."""
+    if transfer.history_snapshot:
+        return json.loads(transfer.history_snapshot)
+    product = transfer.product or (db.session.get(Product, transfer.product_id) if transfer.product_id else None)
+    branch = db.session.get(Branch, transfer.branch_id) if transfer.branch_id else None
+    performer = transfer.performer or (db.session.get(User, transfer.performed_by) if transfer.performed_by else None)
+    data = {
+        'product_id': transfer.product_id,
+        'product_name': product.name if product else 'Unknown',
+        'barcode': product.barcode if product else None,
+        'sku': product.sku if product else None,
+        'product_code': product.product_number if product else None,
+        'category': category_paths_for_products([product]).get(product.category_id, (product.category or '', None))[0] if product else '',
+        'unit': product.unit_ref.symbol if product and product.unit_ref else 'unit',
+        'target_branch_name': branch.name if branch else 'Unknown',
+        'performed_by': performer.username if performer else None,
+        'source_warehouse': 'Shared warehouse',
+    }
+    transfer.history_snapshot = json.dumps(data, ensure_ascii=False)
+    return data
+
+
+def serialize_warehouse_transfer(transfer):
+    data = dict(snapshot_warehouse_transfer(transfer))
+    data.update(id=transfer.id, reference=f'WT-{transfer.id:08d}',
+        product_number=data.get('product_code'), target_product_id=transfer.target_product_id,
+        target_branch_id=transfer.branch_id, quantity=transfer.quantity,
+        from_warehouse=transfer.from_warehouse, batch_number=transfer.batch_number,
+        notes=transfer.notes, created_at=transfer.created_at.isoformat() if transfer.created_at else None,
+        print_url=url_for('print_warehouse_transfer', transfer_id=transfer.id))
+    return data
 
 class DeletedSaleRequest(db.Model):
     """Independent offline-retry tombstone; never replay a deleted sale into stock."""
@@ -3402,6 +3439,60 @@ def _branch_upgrade_backup():
                 os.remove(temporary)
 
 
+def _migrate_transfer_history():
+    """SQLite nullable-link upgrade, preserving unknown columns, indexes and triggers.
+
+    The original FK is retained; only NOT NULL is removed. Rebuild and snapshot
+    backfill are transactional, with enforcement restored even on failure.
+    """
+    db.session.commit()
+    with db.engine.connect() as connection:
+        enabled = connection.exec_driver_sql('PRAGMA foreign_keys').scalar()
+        connection.commit()
+        connection.exec_driver_sql('PRAGMA foreign_keys=OFF')
+        connection.commit()
+        try:
+            connection.exec_driver_sql('BEGIN IMMEDIATE')
+            old_errors = set(connection.exec_driver_sql('PRAGMA foreign_key_check').fetchall())
+            columns = connection.exec_driver_sql('PRAGMA table_info(warehouse_transfer)').fetchall()
+            if any(c[1] == 'product_id' and c[3] for c in columns):
+                schema = connection.exec_driver_sql("SELECT sql FROM sqlite_master WHERE type='table' AND name='warehouse_transfer'").scalar()
+                schema, count = re.subn(r'(\bproduct_id\s+INTEGER)\s+NOT\s+NULL\b', r'\1', schema, count=1, flags=re.I)
+                if count != 1:
+                    raise RuntimeError('Unsupported warehouse_transfer schema; nullable history link migration needs manual review')
+                saved = connection.exec_driver_sql("SELECT sql FROM sqlite_master WHERE tbl_name='warehouse_transfer' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+                schema = re.sub(r'^CREATE TABLE\s+(?:"warehouse_transfer"|warehouse_transfer)', 'CREATE TABLE warehouse_transfer_history_new', schema, count=1, flags=re.I)
+                connection.exec_driver_sql(schema)
+                connection.exec_driver_sql('INSERT INTO warehouse_transfer_history_new SELECT * FROM warehouse_transfer')
+                connection.exec_driver_sql('DROP TABLE warehouse_transfer')
+                connection.exec_driver_sql('ALTER TABLE warehouse_transfer_history_new RENAME TO warehouse_transfer')
+                for (sql,) in saved:
+                    connection.exec_driver_sql(sql)
+            if 'history_snapshot' not in {c[1] for c in columns}:
+                connection.exec_driver_sql('ALTER TABLE warehouse_transfer ADD COLUMN history_snapshot TEXT')
+            connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS idx_transfer_history_date ON warehouse_transfer (created_at DESC, id DESC)')
+            connection.exec_driver_sql('CREATE INDEX IF NOT EXISTS idx_transfer_history_branch_date ON warehouse_transfer (branch_id, created_at DESC, id DESC)')
+            if set(connection.exec_driver_sql('PRAGMA foreign_key_check').fetchall()) - old_errors:
+                raise RuntimeError('Transfer history migration introduced broken references')
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.exec_driver_sql(f'PRAGMA foreign_keys={int(enabled)}')
+            connection.commit()
+    # Capture the best available legacy evidence once, never refresh on restart.
+    # Pages avoid loading an unbounded history into memory.
+    while True:
+        transfers = WarehouseTransfer.query.filter(WarehouseTransfer.history_snapshot.is_(None)).limit(250).all()
+        if not transfers:
+            break
+        for transfer in transfers:
+            snapshot_warehouse_transfer(transfer)
+        db.session.commit()
+        db.session.expire_all()
+
+
 def _migrate_branch_unique(table, column):
     """Replace only legacy global uniqueness, preserving all columns/indexes/triggers.
 
@@ -3923,6 +4014,8 @@ with app.app_context():
         '''))
     db.session.execute(text('CREATE TABLE IF NOT EXISTS schema_migration (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)'))
     db.session.commit()
+
+    _migrate_transfer_history()
 
     supplier_columns = [col['name'] for col in inspector.get_columns('supplier')]
     supplier_migrations = [
@@ -6526,6 +6619,28 @@ def begin_product_accounting_write():
     return accounting.config() is not None
 
 
+def filter_product_category(query, branch_id, all_branches=False):
+    """Validate branch-local filter IDs before applying a whole subtree."""
+    raw = (request.args.get('category_id') or '').strip()
+    if not raw:
+        return query
+    if all_branches:
+        raise InventoryQueryError('Category filtering requires a single branch')
+    if raw == 'uncategorized':
+        return query.filter(Product.category_id.is_(None))
+    try:
+        category_id = int(raw)
+    except ValueError:
+        raise InventoryQueryError('Invalid category filter')
+    if not 1 <= category_id <= 2147483647:
+        raise InventoryQueryError('Invalid category filter')
+    category = Category.query.filter_by(id=category_id, branch_id=branch_id).first()
+    if category is None:
+        raise InventoryQueryError('Category filter is stale or belongs to another branch')
+    return query.filter(Product.category_id.in_(
+        [category_id] + category_descendant_ids(category_id, branch_id)))
+
+
 @app.route('/api/products', methods=['GET', 'POST'])
 def api_products():
     if 'user_id' not in session:
@@ -6650,6 +6765,7 @@ def api_products():
                 if session.get('role') not in ('manager', 'boss'):
                     return jsonify(message='Manager access required'), 403
                 shared = Product.query.join(Branch, Product.branch_id == Branch.id).filter(Branch.is_active.is_(True))
+                shared = filter_product_category(shared, branch_id, all_branches=True)
                 if q:
                     shared = shared.filter(Product.id.in_(product_prefix_ids(q, include_category=True,
                         page_bound=True, base=shared)))
@@ -6658,11 +6774,13 @@ def api_products():
                 path_map = category_paths_for_products([product for product, _, _ in rows])
                 return jsonify(items=[dict(serialize_product(product, category_path_map=path_map), branch_name=branch_name)
                                       for product, branch_name, _ in rows], **paging)
+            query = filter_product_category(query, branch_id)
             if q:
                 query = query.filter(Product.id.in_(product_prefix_ids(q, branch_id, include_category=True, page_bound=True)))
             rows, paging = cursor_rows(query, Product.id)
             path_map = category_paths_for_products(rows)
             return jsonify(items=[serialize_product(row, category_path_map=path_map) for row in rows], **paging)
+        query = filter_product_category(query, branch_id)
         if q:
             like_q = f'%{q}%'
             query = query.filter(
@@ -7044,6 +7162,9 @@ def export_product_catalog():
         branch_names = {row.id: (row.name, row.code) for row in db.session.query(Branch.id, Branch.name, Branch.code)
                         .filter(Branch.is_active.is_(True))}
     query = Product.query.filter(Product.branch_id.in_(branch_names))
+    if get_requested_branch_id(default_to_current=True) != branch_id:
+        return jsonify(success=False, message='Active branch changed. Reload the page'), 409
+    query = filter_product_category(query, branch_id, all_branches=all_branches)
     # The Products tab can export a multi-selection: only those ids are included.
     selected_ids = []
     raw_ids = (request.args.get('ids') or '').strip()
@@ -7109,6 +7230,10 @@ def export_product_catalog():
         generated_by=session.get('username') or '',
         filters_text=describe_filters({
             'Search': search,
+            'Category': ('Uncategorized' if request.args.get('category_id', '').strip() == 'uncategorized'
+                         else ' / '.join(row.name for row in category_chain(
+                             db.session.get(Category, int(request.args['category_id']))))
+                         if request.args.get('category_id', '').strip() else ''),
             'Selected': f'{len(selected_ids)} product(s)' if selected_ids else '',
         }),
         currency_suffix=get_currency_suffix(),
@@ -7172,8 +7297,8 @@ def get_product_dependency_summary(product):
               (f'Transfer the remaining {warehouse_quantity} unit(s) from the shared warehouse first'
                if warehouse_quantity > 0 else 'Empty warehouse batches will be removed'),
               quantity=warehouse_quantity)
-    add_group('warehouse_transfers', 'Warehouse transfers', transfers, 'delete',
-              'warehouse transfer history for this product will be removed')
+    add_group('warehouse_transfers', 'Warehouse transfers', transfers, 'keep',
+              'kept as historical snapshots; only the live product link is removed')
     add_group('promotions', 'Promotions', promotions, 'delete',
               'promotion records for this product will be removed')
     add_group('supplier_price_agreements', 'Supplier price agreements', agreements,
@@ -7211,11 +7336,13 @@ def remove_product_catalog_records(product):
     Purchase orders stay, but the totals of the orders that lost a line are
     recalculated from their remaining lines exactly like order creation does.
     """
+    for transfer in WarehouseTransfer.query.filter_by(product_id=product.id).all():
+        snapshot_warehouse_transfer(transfer)
+        transfer.product = None
     removed = {
         'warehouse_inventory': WarehouseInventory.query.filter_by(
             product_id=product.id).delete(synchronize_session=False),
-        'warehouse_transfers': WarehouseTransfer.query.filter_by(
-            product_id=product.id).delete(synchronize_session=False),
+        'warehouse_transfers': 0,  # Durable history is detached, never cascaded.
         'promotions': Promotion.query.filter_by(
             product_id=product.id).delete(synchronize_session=False),
         'supplier_price_agreements': SupplierPriceAgreement.query.filter_by(
@@ -12029,6 +12156,7 @@ def api_warehouse_transfer():
             idempotency_key=key, request_fingerprint=fingerprint,
             target_product_id=target_product.id, resulting_stock=target_product.stock)
         db.session.add(transfer)
+        snapshot_warehouse_transfer(transfer)
         db.session.flush()
         if key:
             db.session.add(TransferRequest(key=key, fingerprint=fingerprint,
@@ -12053,39 +12181,70 @@ def api_warehouse_transfer():
 @app.route('/api/warehouse/transfers', methods=['GET'])
 @manager_required
 def api_warehouse_transfers():
-    """Get transfer history"""
-    page = bounded_integer('page', 1, 100)
-    per_page = bounded_integer('per_page', 50, 100)
-    
-    query = WarehouseTransfer.query.options(joinedload(WarehouseTransfer.product), joinedload(WarehouseTransfer.performer))
-    transfers = query.order_by(WarehouseTransfer.created_at.desc()).offset((page - 1) * per_page).limit(per_page).all()
-    # The tab only requests the latest transfers; avoid a history-wide count.
-    # Explicit numbered clients remain supported for bounded shallow browsing.
-    total = query.order_by(None).count() if 'page' in request.args else len(transfers)
-    branch_names = {branch.id: branch.name for branch in Branch.query.all()}
-    
-    return jsonify({
-        'items': [{
-            'id': t.id,
-            'product_id': t.product_id,
-            'product_name': t.product.name if t.product else 'Unknown',
-            'target_branch_name': branch_names.get(t.branch_id, 'Unknown'),
-            'barcode': t.product.barcode if t.product else None,
-            'sku': t.product.sku if t.product else None,
-            'product_code': t.product.product_number if t.product else None,
-            'product_number': t.product.product_number if t.product else None,
-            'quantity': t.quantity,
-            'from_warehouse': t.from_warehouse,
-            'batch_number': t.batch_number,
-            'performed_by': t.performer.username if t.performer else None,
-            'notes': t.notes,
-            'created_at': t.created_at.isoformat()
-        } for t in transfers],
-        'total': total,
-        'page': page,
-        'per_page': per_page,
-        'total_pages': (total + per_page - 1) // per_page
-    })
+    """Bounded shared-warehouse history; filters apply before count/pagination."""
+    try:
+        page = int(request.args.get('page', 1))
+        per_page = int(request.args.get('per_page', 50))
+        if page < 1 or page > 1000000 or per_page < 1:
+            raise ValueError()
+        per_page = min(per_page, 100)
+        branch = request.args.get('branch_id', '').strip()
+        if branch and (not branch.isdigit() or not 1 <= int(branch) <= 2147483647):
+            raise ValueError()
+        dates = {}
+        for key in ('date_from', 'date_to'):
+            value = request.args.get(key, '').strip()
+            if value:
+                if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+                    raise ValueError()
+                dates[key] = datetime.strptime(value, '%Y-%m-%d')
+        if dates.get('date_from', datetime.min) > dates.get('date_to', datetime.max):
+            raise ValueError()
+        end = dates['date_to'] + timedelta(days=1) if 'date_to' in dates else None
+    except (ValueError, OverflowError):
+        return jsonify(error='Invalid pagination, branch or date filter'), 400
+    query = WarehouseTransfer.query
+    if branch:
+        query = query.filter_by(branch_id=int(branch))
+    if 'date_from' in dates:
+        query = query.filter(WarehouseTransfer.created_at >= dates['date_from'])
+    if end:
+        query = query.filter(WarehouseTransfer.created_at < end)
+    search = request.args.get('search', '').strip()
+    if len(search) > 200:
+        return jsonify(error='Search must be at most 200 characters'), 400
+    if search:
+        # Escape LIKE wildcards; snapshot JSON is also the durable search source.
+        needle = '%' + search.replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
+        terms = [WarehouseTransfer.history_snapshot.ilike(needle, escape='!'),
+                 WarehouseTransfer.notes.ilike(needle, escape='!'),
+                 WarehouseTransfer.batch_number.ilike(needle, escape='!')]
+        reference = re.fullmatch(r'(?:WT-)?(\d+)', search, flags=re.I)
+        if reference:
+            reference_id = int(reference.group(1))
+            if reference_id > 9223372036854775807:
+                return jsonify(error='Transfer reference is out of range'), 400
+            terms.append(WarehouseTransfer.id == reference_id)
+        query = query.filter(db.or_(*terms))
+    total = query.count()
+    transfers = query.order_by(WarehouseTransfer.created_at.desc(), WarehouseTransfer.id.desc()).offset((page - 1) * per_page).limit(per_page).all()
+    response = jsonify(items=[serialize_warehouse_transfer(t) for t in transfers],
+        total=total, page=page, per_page=per_page, total_pages=(total + per_page - 1) // per_page)
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    return response
+
+
+@app.route('/warehouse/transfers/<int:transfer_id>/print', methods=['GET'])
+@manager_required
+def print_warehouse_transfer(transfer_id):
+    transfer = db.session.get(WarehouseTransfer, transfer_id)
+    if not transfer:
+        response = make_response('Transfer not found', 404)
+    else:
+        response = make_response(render_template('warehouse_transfer_print.html', transfer=serialize_warehouse_transfer(transfer)))
+    response.headers['Cache-Control'] = 'private, no-store, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    return response
 
 @app.route('/api/customers/<int:customer_id>', methods=['GET', 'PUT', 'DELETE'])
 @manager_required

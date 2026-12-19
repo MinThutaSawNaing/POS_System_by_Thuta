@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Warehouse transfer {{ transfer.reference }}</title>
+  <style>
+    body { font: 14px/1.5 Arial, sans-serif; color: #111; margin: 32px auto; max-width: 900px; padding: 0 24px; }
+    h1 { font-size: 24px; margin-bottom: 0; }
+    table { width: 100%; border-collapse: collapse; margin: 24px 0; }
+    th, td { padding: 10px; border: 1px solid #bbb; text-align: left; overflow-wrap: anywhere; }
+    th { width: 28%; background: #f5f5f5; }
+    .notes { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .signatures { display: flex; gap: 48px; margin-top: 70px; }
+    .signatures div { flex: 1; border-top: 1px solid #555; padding-top: 8px; }
+    @media print { .controls { display: none; } body { margin: 0; max-width: none; } @page { margin: 16mm; } }
+  </style>
+</head>
+<body>
+  <div class="controls"><button type="button" id="print-button">Print transfer record</button></div>
+  <h1>Warehouse transfer record</h1>
+  <p><strong>{{ transfer.reference }}</strong> &middot; {{ transfer.created_at or 'Unknown timestamp' }} (UTC)</p>
+  <table>
+    <tr><th>Source warehouse</th><td>{{ transfer.source_warehouse }}</td></tr>
+    <tr><th>Destination branch</th><td>{{ transfer.target_branch_name }} (ID {{ transfer.target_branch_id }})</td></tr>
+    <tr><th>Product</th><td>{{ transfer.product_name }}</td></tr>
+    <tr><th>Product IDs</th><td>Source: {{ transfer.product_id or 'Unknown' }} / Destination: {{ transfer.target_product_id or 'Unknown' }}</td></tr>
+    <tr><th>SKU / Product code</th><td>{{ transfer.sku or '—' }} / {{ transfer.product_code or '—' }}</td></tr>
+    <tr><th>Barcode</th><td>{{ transfer.barcode or '—' }}</td></tr>
+    <tr><th>Category</th><td>{{ transfer.category or 'Uncategorized' }}</td></tr>
+    <tr><th>Quantity / Unit</th><td>{{ transfer.quantity }} {{ transfer.unit }}</td></tr>
+    <tr><th>Batch</th><td>{{ transfer.batch_number or '—' }}</td></tr>
+    <tr><th>Operator</th><td>{{ transfer.performed_by or 'Unknown' }}</td></tr>
+    <tr><th>Notes</th><td class="notes">{{ transfer.notes or '—' }}</td></tr>
+  </table>
+  <p>This is a historical stock movement record, not a sales receipt.</p>
+  <div class="signatures"><div>Issued by / date</div><div>Received by / date</div><div>Authorized by / date</div></div>
+  <script>
+    (() => {
+      let printing = false;
+      document.getElementById('print-button').addEventListener('click', async () => {
+        if (printing) return;
+        printing = true;
+        try {
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+          window.print();
+        } finally {
+          printing = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

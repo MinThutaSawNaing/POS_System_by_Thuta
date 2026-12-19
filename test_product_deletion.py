@@ -281,7 +281,7 @@ class ProductDeletionTests(unittest.TestCase):
         body = response.get_json()
         actions = {group['key']: group['action'] for group in body['groups']}
         self.assertEqual(actions['warehouse_inventory'], 'delete')
-        self.assertEqual(actions['warehouse_transfers'], 'delete')
+        self.assertEqual(actions['warehouse_transfers'], 'keep')
         self.assertEqual(actions['promotions'], 'delete')
         self.assertEqual(actions['supplier_price_agreements'], 'delete')
         self.assertEqual(actions['purchase_order_items'], 'delete')
@@ -334,7 +334,7 @@ class ProductDeletionTests(unittest.TestCase):
         self.assertTrue(body['success'])
         self.assertEqual(body['cleaned_up']['promotions'], 1)
         self.assertEqual(body['cleaned_up']['warehouse_inventory'], 1)
-        self.assertEqual(body['cleaned_up']['warehouse_transfers'], 1)
+        self.assertEqual(body['cleaned_up']['warehouse_transfers'], 0)
         self.assertEqual(body['cleaned_up']['supplier_price_agreements'], 1)
         self.assertEqual(body['cleaned_up']['purchase_order_items'], 1)
         self.assertIsNone(db.session.get(Product, product.id))

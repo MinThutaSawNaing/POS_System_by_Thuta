@@ -1,5 +1,27 @@
 # Migration notes
 
+## Hierarchical product filters and durable warehouse transfer history
+
+- Product category filtering uses existing category relationships and requires no
+  catalog rewrite. Selecting a parent includes its descendants.
+- Transfer history adds a `history_snapshot` text column and date/branch indexes.
+  SQLite databases with the original non-null `warehouse_transfer.product_id`
+  are transactionally rebuilt with a nullable link so deleting a catalog product
+  can detach, rather than erase, its transfer history. Existing columns, indexes,
+  triggers, row IDs, and retry records are retained.
+- Existing transfers receive the best currently available labels in bounded
+  batches. These cannot recover previously deleted records or original names
+  that were changed before the upgrade. New transfers capture their labels in the
+  stock-transfer transaction.
+- Before production rollout, take a verified independent database/uploads backup,
+  stop writers, and rehearse startup twice on a staging copy with one worker.
+  Check transfer counts/references, stock totals, accounting links, retries,
+  history filters, and a representative printed transfer. Roll all writers
+  forward together; old code may still delete history when deleting products.
+- This change does not deploy production or restore historical data. Prefer a
+  forward fix after new writes. Restoring a backup discards all post-backup writes
+  and requires reconciliation before reopening.
+
 ## Branch Inventory and cross-branch catalog lookup
 
 No schema migration, backfill, or maintenance window is required for this change.

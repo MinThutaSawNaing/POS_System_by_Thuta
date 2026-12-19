@@ -123,6 +123,24 @@ a display label for a real category named "Uncategorized".
 
 ## Working with many products at once
 
+### Filter by category, from top level down
+
+In the **Products** tab, use the category filters beside the product search:
+
+1. Choose a top-level category. Products assigned directly to it or anywhere
+   below it are included.
+2. Choose the next subcategory to narrow the list further. More levels appear
+   as needed; there is no two-level limit in the interface.
+3. Choose **Uncategorized** to find products with no category assignment, or
+   **Clear all categories** to return to the whole catalog.
+
+Category filtering combines with product search. Changing a level resets paging;
+Excel/PDF exports use the same category filter, including when selected products
+are exported. Switching branches clears branch-specific category choices so an
+ID from another branch cannot accidentally filter the new catalog. Categories
+are branch-local: switch from **All active branches** to the current branch to
+use the hierarchy filter.
+
 The **Products** tab has a checkbox on every row and one in the header:
 
 - The header checkbox selects every product on the current page; ticking rows
