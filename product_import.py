@@ -388,17 +388,23 @@ def _table(rows, supplied):
     body = [(n, c) for n, c in rows if n > header[0] and any(x[0].strip() or x[1] for x in c)]
     # Our own report has a fixed heading, column layout and a stock-only TOTAL
     # footer. Never interpret a client product merely named "Total" as a footer.
-    report_columns = ['Barcode', 'Product Name', 'Category', 'Price', 'Stock', 'Unit', 'Tax rate']
+    report_tails = (
+        ['Product Name', 'Category', 'Price', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
+    )
+    report_prefixes = (
+        ['Barcode'],
+        ['Barcode', 'SKU'],
+        ['Barcode', 'SKU', 'Product Code'],
+        ['Barcode', 'SKU', 'Product Number'],
+        ['Branch Code', 'Branch', 'Barcode', 'SKU'],
+        ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Code'],
+        ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Number'],
+    )
+    own_report_layouts = {tuple(prefix + tail) for prefix in report_prefixes for tail in report_tails}
     own_report = (header[0] == 4 and rows[0][1][0][0] == 'Product List'
-                  and columns in (
-                      report_columns,
-                      ['Barcode', 'SKU', *report_columns[1:]],
-                      ['Barcode', 'SKU', 'Product Code', *report_columns[1:]],
-                      ['Barcode', 'SKU', 'Product Number', *report_columns[1:]],
-                      ['Branch Code', 'Branch', 'Barcode', 'SKU', *report_columns[1:]],
-                      ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Code', *report_columns[1:]],
-                      ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Number', *report_columns[1:]],
-                  ))
+                  and tuple(columns) in own_report_layouts)
     if own_report:
         if body:
             _, last = body[-1]
@@ -409,7 +415,8 @@ def _table(rows, supplied):
         cleaned = []
         optional_columns = {
             columns.index(c)
-            for c in ('Barcode', 'SKU', 'Product Code', 'Product Number', 'Category', 'Unit')
+            for c in ('Barcode', 'SKU', 'Product Code', 'Product Number',
+                      'Group / Parent Category', 'Category', 'Cost', 'Unit')
             if c in columns
         }
         for n, cells in body:

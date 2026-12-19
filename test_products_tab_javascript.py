@@ -161,3 +161,64 @@ async function fetch(url) {
 })().catch(error => { console.error(error); process.exit(1); });
 """)
     assert result['passed']
+
+
+def test_product_management_headers_and_modals_label_selling_price_cost_and_parent_category():
+    section = SOURCE.split('<!-- Products Section -->', 1)[1].split('<!-- Branch Inventory Section -->', 1)[0]
+    assert '<th>Selling Price</th>' in section
+    assert '<th data-capability="admin">Cost</th>' in section
+    assert '<th class="d-none d-md-table-cell">Group / Parent Category</th>' in section
+    add_modal = SOURCE.split('id="addProductModal"', 1)[1].split('id="editProductModal"', 1)[0]
+    edit_modal = SOURCE.split('id="editProductModal"', 1)[1].split('<!-- Add Category Modal', 1)[0]
+    assert 'Selling Price <span class="text-danger">*</span>' in add_modal
+    assert 'Selling Price <span class="text-danger">*</span>' in edit_modal
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='Node.js is required')
+def test_products_table_renders_selling_price_cost_and_parent_category():
+    functions = '\n'.join(_function(SOURCE, name) for name in (
+        'parsePagedResponse', 'renderProductsResponse', 'syncProductSelectionUi',
+        'getProductPageCheckboxes',
+    ))
+    result = run_products_script(r"""
+const assert = require('node:assert/strict');
+const table = {rows: [], set innerHTML(value) { this.rows = []; },
+  appendChild(row) { this.rows.push(row); }};
+const document = {
+  getElementById(id) { return {'products-table': table}[id]; },
+  createElement() { return {innerHTML: ''}; },
+};
+const productSelection = new Map();
+const pageSize = {products: 30};
+let admin = true;
+function hasManagerOrBossAccess() { return admin; }
+function hasCapability(cap) { return cap === 'admin' ? admin : true; }
+function escapeHtml(value) { return String(value); }
+function getProductPhotoHtml() { return ''; }
+function loadProducts() {}
+function renderPagination() {}
+""" + functions + r"""
+renderProductsResponse({
+  items: [
+    {id: 1, name: 'iPhone 18', price: 1200, cost: 950, stock: 5, tax_rate: 5,
+     parent_category: 'Electronics / iOS', category: 'iPhones'},
+    {id: 2, name: 'Charger', price: 25, stock: 12, tax_rate: 0,
+     parent_category: null, category: 'Accessories'},
+  ],
+  total_pages: 1,
+});
+assert.ok(table.rows[0].innerHTML.includes('$1200.00'));
+assert.ok(table.rows[0].innerHTML.includes('$950.00'));
+assert.ok(table.rows[0].innerHTML.includes('Electronics / iOS'));
+assert.ok(table.rows[0].innerHTML.includes('iPhones'));
+assert.ok(table.rows[0].innerHTML.includes('5.00%'));
+assert.ok(table.rows[1].innerHTML.includes('—'));
+admin = false;
+renderProductsResponse({
+  items: [{id: 3, name: 'Cable', price: 10, stock: 2, tax_rate: 0, parent_category: 'Electronics', category: 'Cables'}],
+  total_pages: 1,
+});
+assert.ok(table.rows[0].innerHTML.includes('data-capability="admin" hidden'));
+console.log(JSON.stringify({passed: true}));
+""")
+    assert result['passed']

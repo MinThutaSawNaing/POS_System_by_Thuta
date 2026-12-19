@@ -386,17 +386,33 @@ class ProductCatalogReportTests(unittest.TestCase):
     def test_catalog_has_public_columns_and_stock_totals(self):
         report = reports.build_product_catalog_report([
             {'barcode': '1234567890123', 'sku': 'COFFEE-001', 'product_name': 'Coffee',
+             'parent_category': 'Beverages / Hot', 'category': 'Espresso',
              'price': 12.50, 'stock': 3, 'tax_rate': 5, 'cost': 7.25},
             {'product_name': 'Tea', 'price': 4, 'stock': 2},
         ], branch_name='Downtown')
         self.assertEqual(report['totals']['stock'], 5)
         self.assertEqual([entry['key'] for entry in report['columns']],
-                          ['barcode', 'sku', 'product_number', 'product_name', 'category', 'price', 'stock', 'unit', 'tax_rate'])
+                          ['barcode', 'sku', 'product_number', 'product_name',
+                           'parent_category', 'category', 'price', 'stock', 'unit', 'tax_rate'])
+        labels = {entry['key']: entry['label'] for entry in report['columns']}
+        self.assertEqual(labels['parent_category'], 'Group / Parent Category')
+        self.assertEqual(labels['price'], 'Selling Price')
         self.assertEqual(report['rows'][0]['barcode'], '1234567890123')
         self.assertEqual(report['rows'][0]['sku'], 'COFFEE-001')
+        self.assertEqual(report['rows'][0]['parent_category'], 'Beverages / Hot')
         self.assertIsNone(report['rows'][1]['sku'])
         self.assertNotIn('cost', report['rows'][0])
         self.assertTrue(reports.build_report_pdf(report).startswith(b'%PDF'))
+        self.assertTrue(reports.build_report_xlsx(report).startswith(b'PK'))
+
+    def test_catalog_includes_cost_column_when_requested_for_admin_export(self):
+        report = reports.build_product_catalog_report([
+            {'barcode': '1234567890123', 'sku': 'COFFEE-001', 'product_name': 'Coffee',
+             'parent_category': 'Beverages', 'category': 'Espresso',
+             'price': 12.50, 'cost': 7.25, 'stock': 3, 'tax_rate': 5},
+        ], branch_name='Downtown', include_cost=True)
+        self.assertIn('cost', [entry['key'] for entry in report['columns']])
+        self.assertEqual(report['rows'][0]['cost'], 7.25)
         self.assertTrue(reports.build_report_xlsx(report).startswith(b'PK'))
 
 

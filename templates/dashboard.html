@@ -2914,9 +2914,11 @@
                     <th>SKU</th>
                     <th>Product Code</th>
                     <th>Name</th>
-                    <th>Price</th>
+                    <th>Selling Price</th>
+                    <th data-capability="admin">Cost</th>
                     <th>Stock</th>
                     <th class="d-none d-md-table-cell">Unit</th>
+                    <th class="d-none d-md-table-cell">Group / Parent Category</th>
                     <th class="d-none d-md-table-cell">Category</th>
                     <th class="d-none d-lg-table-cell">Tax Rate</th>
                     <th data-capability="catalog.write">Actions</th>
@@ -2925,7 +2927,7 @@
                 <tbody id="products-table">
                   <!-- Products will be loaded here -->
                   <tr>
-                    <td colspan="12" class="text-center py-4">
+                    <td colspan="14" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -3077,6 +3079,7 @@
                   <tr>
                     <th style="width: 50px;">Color</th>
                     <th>Name</th>
+                    <th>Parent Category / Group</th>
                     <th class="d-none d-md-table-cell">Description</th>
                     <th class="text-center">Products</th>
                     <th data-capability="admin" class="text-center">Suppliers</th>
@@ -3086,7 +3089,7 @@
                 </thead>
                 <tbody id="categories-table">
                   <tr>
-                    <td colspan="7" class="text-center py-4">
+                    <td colspan="8" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -6158,7 +6161,7 @@
               <div class="row">
                 <div class="col-12 col-sm-6 mb-3">
                   <label class="form-label"
-                    >Price <span class="text-danger">*</span></label
+                    >Selling Price <span class="text-danger">*</span></label
                   >
                   <div class="input-group">
                     <span class="input-group-text">$</span>
@@ -6335,7 +6338,7 @@
               <div class="row">
                 <div class="col-12 col-sm-6 mb-3">
                   <label class="form-label"
-                    >Price <span class="text-danger">*</span></label
+                    >Selling Price <span class="text-danger">*</span></label
                   >
                   <div class="input-group">
                     <span class="input-group-text">$</span>
@@ -20735,7 +20738,7 @@
         const table = document.getElementById("categories-table");
         table.innerHTML = `
           <tr>
-            <td colspan="7" class="text-center py-4">
+            <td colspan="8" class="text-center py-4">
               <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
               </div>
@@ -20768,7 +20771,7 @@
             }
             table.innerHTML = `
               <tr>
-                <td colspan="7" class="text-center py-4 text-danger">Failed to load categories.</td>
+                <td colspan="8" class="text-center py-4 text-danger">Failed to load categories.</td>
               </tr>
             `;
           });
@@ -20871,7 +20874,7 @@
         if (filtered.length === 0) {
           table.innerHTML = `
             <tr>
-              <td colspan="7" class="text-center py-4 text-muted">No categories found.</td>
+              <td colspan="8" class="text-center py-4 text-muted">No categories found.</td>
             </tr>
           `;
           return;
@@ -20880,6 +20883,10 @@
         const byId = new Map((categories || []).map((cat) => [Number(cat.id), cat]));
         categoryTreeOrder(filtered).forEach((cat) => {
           const depth = categoryDepthOf(cat, byId);
+          const parentLabel = cat.parent_path
+            || (depth > 0 && cat.path && cat.path.includes(" / ") ? cat.path.slice(0, cat.path.lastIndexOf(" / ")) : "")
+            || cat.parent_name
+            || (cat.parent_id && byId.get(Number(cat.parent_id)) ? byId.get(Number(cat.parent_id)).name : "");
           const row = document.createElement("tr");
           row.innerHTML = `
             <td><span class="badge" style="background-color: ${cat.color || '#6c757d'}; width: 30px; height: 30px; border-radius: 4px; display: inline-block;">&nbsp;</span></td>
@@ -20890,6 +20897,7 @@
                 ${depth > 0 && cat.path ? `<div class="small text-muted">${escapeHtml(cat.path)}</div>` : ''}
               </div>
             </td>
+            <td>${parentLabel ? `<span class="text-muted">${escapeHtml(parentLabel)}</span>` : '<span class="badge bg-light text-dark border">Top-level Group</span>'}</td>
             <td class="d-none d-md-table-cell">${escapeHtml(cat.description || '-')}</td>
             <td class="text-center"><span class="badge bg-primary">${cat.product_count || 0}</span></td>
             <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"} class="text-center"><span class="badge bg-info">${cat.supplier_count || 0}</span></td>
@@ -21942,7 +21950,7 @@
         if (!data.items || data.items.length === 0) {
           productsTable.innerHTML = `
                                   <tr>
-                                      <td colspan="12" class="text-center py-4 text-muted">No products found.</td>
+                                      <td colspan="14" class="text-center py-4 text-muted">No products found.</td>
                                   </tr>
                               `;
           syncProductSelectionUi();
@@ -21980,6 +21988,16 @@
           const lowStockBadge = Number.isFinite(moq) && remindersOn && Number(product.stock) <= moq
             ? ` <span class="badge bg-warning text-dark" title="At or below MOQ (${moq})">MOQ</span>`
             : "";
+          const formatMoneyCell = (value) => (
+            typeof formatCurrency === "function"
+              ? formatCurrency(Number(value || 0))
+              : `$${Number(value || 0).toFixed(2)}`
+          );
+          const costText = product.cost !== null && product.cost !== undefined && product.cost !== ""
+            ? formatMoneyCell(product.cost)
+            : "—";
+          const parentCategoryText = product.parent_category || "—";
+          const taxRateText = `${Number(product.tax_rate || 0).toFixed(2)}%`;
           row.innerHTML = `
                                   <td class="products-select-cell">${selection}</td>
                                   <td>${getProductPhotoHtml(product.photo_url, product.name, "product-thumb")}</td>
@@ -21987,10 +22005,13 @@
                                   <td class="text-break">${escapeHtml(product.sku || "—")}</td>
                                   <td class="text-break">${escapeHtml(product.product_code || product.product_number || "—")}</td>
                                   <td>${escapeHtml(product.name)}${branchLabel}</td>
-                                  <td>$${product.price.toFixed(2)}</td>
+                                  <td>${escapeHtml(formatMoneyCell(product.price))}</td>
+                                  <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"}>${escapeHtml(costText)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
                                   <td class="d-none d-md-table-cell">${product.unit_symbol ? escapeHtml(product.unit_symbol) : "—"}</td>
-                                  <td>${escapeHtml(product.category || "N/A")}</td>
+                                  <td class="d-none d-md-table-cell">${escapeHtml(parentCategoryText)}</td>
+                                  <td class="d-none d-md-table-cell">${escapeHtml(product.category || "N/A")}</td>
+                                  <td class="d-none d-lg-table-cell">${escapeHtml(taxRateText)}</td>
                                   <td ${hasCapability("catalog.write") ? "" : "hidden"}>${actions}</td>
                               `;
           productsTable.appendChild(row);
@@ -22032,7 +22053,7 @@
         const productsTable = document.getElementById("products-table");
         productsTable.innerHTML = `
                       <tr>
-                          <td colspan="12" class="text-center py-4">
+                          <td colspan="14" class="text-center py-4">
                               <div class="spinner-border text-primary" role="status">
                                   <span class="visually-hidden">Loading...</span>
                               </div>
@@ -22084,7 +22105,7 @@
             }
             productsTable.innerHTML = `
                               <tr>
-                                  <td colspan="12" class="text-center py-4 text-danger">Failed to load products.</td>
+                                  <td colspan="14" class="text-center py-4 text-danger">Failed to load products.</td>
                               </tr>
                           `;
             if (!request) renderPagination("products", "products-pagination", 1, loadProducts);
@@ -25310,7 +25331,7 @@
         if (!table) return;
         table.innerHTML = `
           <tr>
-            <td colspan="7" class="text-center py-4">
+            <td colspan="8" class="text-center py-4">
               <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
               </div>

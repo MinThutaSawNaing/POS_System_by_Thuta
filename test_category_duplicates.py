@@ -3,7 +3,7 @@
 import unittest
 import uuid
 
-from app import app, db, Branch, Category, User
+from app import app, db, Branch, Category, Product, User
 
 
 class CategoryDuplicateNameTests(unittest.TestCase):
@@ -22,6 +22,9 @@ class CategoryDuplicateNameTests(unittest.TestCase):
         self.category_ids = []
 
     def tearDown(self):
+        for product in Product.query.filter_by(branch_id=self.branch.id).all():
+            db.session.delete(product)
+        db.session.commit()
         # Children before parents so the self-referencing foreign key stays happy.
         for category_id in reversed(self.category_ids):
             category = db.session.get(Category, category_id)
@@ -116,6 +119,38 @@ class CategoryDuplicateNameTests(unittest.TestCase):
             'name': '256GB', 'parent_id': huawei['id'], 'confirm_duplicate': 'true'})
         self.assertEqual(confirmed.status_code, 200, confirmed.get_json())
         self.assertEqual(db.session.get(Category, other['id']).name, '256GB')
+
+    def test_products_and_categories_expose_parent_category_paths(self):
+        client = self._client()
+        electronics = self._category(client, 'Electronics')
+        ios = self._category(client, 'IOS', electronics['id'])
+        iphones = self._category(client, 'iPhones', ios['id'])
+
+        cats = {row['id']: row for row in client.get('/api/categories').get_json()}
+        self.assertIsNone(cats[electronics['id']]['parent_path'])
+        self.assertEqual(cats[ios['id']]['parent_path'], 'Electronics')
+        self.assertEqual(cats[iphones['id']]['parent_path'], 'Electronics / IOS')
+
+        created = client.post('/api/products', json={
+            'name': 'iPhone 18', 'price': 1200, 'cost': 950, 'stock': 0,
+            'category_id': iphones['id'],
+        })
+        self.assertEqual(created.status_code, 201, created.get_json())
+        root_prod = client.post('/api/products', json={
+            'name': 'Power Bank', 'price': 45, 'cost': 20, 'stock': 0,
+            'category_id': electronics['id'],
+        })
+        self.assertEqual(root_prod.status_code, 201, root_prod.get_json())
+
+        items = {row['name']: row for row in client.get(
+            '/api/products?view=management').get_json()['items']}
+        self.assertEqual(items['iPhone 18']['category'], 'iPhones')
+        self.assertEqual(items['iPhone 18']['parent_category'], 'Electronics / IOS')
+        self.assertEqual(items['iPhone 18']['category_path'], 'Electronics / IOS / iPhones')
+        self.assertEqual(items['iPhone 18']['price'], 1200)
+        self.assertEqual(items['iPhone 18']['cost'], 950)
+        self.assertEqual(items['Power Bank']['category'], 'Electronics')
+        self.assertIsNone(items['Power Bank']['parent_category'])
 
 
 if __name__ == '__main__':

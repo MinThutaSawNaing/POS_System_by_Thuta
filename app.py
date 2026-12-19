@@ -1347,7 +1347,58 @@ def validated_product_code(value, branch_id, product_id=None):
 
 validated_product_number = validated_product_code
 
-def serialize_product(product):
+def category_paths_for_products(products):
+    """Build {category_id: (full_path, parent_path)} for a batch of products in bounded queries."""
+    pending_ids = {p.category_id for p in products if getattr(p, 'category_id', None)}
+    if not pending_ids:
+        return {}
+    names, parents = {}, {}
+    seen = set()
+    hops = 0
+    while pending_ids and hops < 64:
+        hops += 1
+        batch = pending_ids - seen
+        if not batch:
+            break
+        seen.update(batch)
+        rows = db.session.query(Category.id, Category.name, Category.parent_id).filter(
+            Category.id.in_(batch)).all()
+        next_ids = set()
+        for cid, cname, pid in rows:
+            names[cid] = cname
+            parents[cid] = pid
+            if pid and pid not in seen:
+                next_ids.add(pid)
+        pending_ids = next_ids
+    result = {}
+    for cid in names:
+        parts, visited, node = [], set(), cid
+        while node and node not in visited and len(parts) < 64:
+            visited.add(node)
+            if names.get(node):
+                parts.append(names[node])
+            node = parents.get(node)
+        parts.reverse()
+        full_path = ' / '.join(parts) if parts else names.get(cid)
+        parent_path = ' / '.join(parts[:-1]) if len(parts) > 1 else None
+        result[cid] = (full_path, parent_path)
+    return result
+
+
+def serialize_product(product, category_path_map=None):
+    category_path = None
+    parent_category = None
+    if product.category_id:
+        if category_path_map is not None and product.category_id in category_path_map:
+            category_path, parent_category = category_path_map[product.category_id]
+        elif product.category_ref is not None:
+            chain = category_chain(product.category_ref)
+            if chain:
+                category_path = ' / '.join(node.name for node in chain)
+                parent_category = ' / '.join(node.name for node in chain[:-1]) if len(chain) > 1 else None
+    elif product.category:
+        category_path = product.category
+
     data = {
         'id': product.id,
         'sku': product.sku,
@@ -1359,6 +1410,8 @@ def serialize_product(product):
         'cost': product.cost,
         'stock': product.stock,
         'category': product.category_ref.name if product.category_ref else product.category,
+        'parent_category': parent_category,
+        'category_path': category_path,
         'category_id': product.category_id,
         'unit_id': product.unit_id,
         'unit_name': product.unit_ref.name if product.unit_ref else None,
@@ -1377,8 +1430,8 @@ def serialize_product(product):
     return data
 
 
-def serialize_offline_product(product):
-    data = serialize_product(product)
+def serialize_offline_product(product, category_path_map=None):
+    data = serialize_product(product, category_path_map=category_path_map)
     data['promotions'] = [{
         'id': promotion.id,
         'discount_type': promotion.discount_type,
@@ -2244,6 +2297,7 @@ class Category(db.Model):
             'branch_id': self.branch_id,
             'parent_id': self.parent_id,
             'parent_name': self.parent.name if self.parent else None,
+            'parent_path': ' / '.join(node.name for node in chain[:-1]) if len(chain) > 1 else None,
             # Full shelf path and nesting depth, so the dashboard can indent
             # trees and the POS can explain a deep subcategory on hover.
             'path': ' / '.join(node.name for node in chain) if chain else self.name,
@@ -5954,7 +6008,9 @@ def api_categories():
         # Enrich path/depth from the rows already in memory (no per-row queries).
         paths = category_paths(categories)
         for row in rows:
-            row['path'], row['depth'] = paths.get(row['id'], (row['name'], 0))
+            path, depth = paths.get(row['id'], (row['name'], 0))
+            row['path'], row['depth'] = path, depth
+            row['parent_path'] = path.rsplit(' / ', 1)[0] if depth > 0 and ' / ' in path else None
         if request.args.get('counts', 'true').lower() != 'false':
             category_ids = [c.id for c in categories]
             product_counts = dict(db.session.query(Product.category_id, func.count(Product.id))
@@ -6517,7 +6573,8 @@ def api_products():
         if request.args.get('view') == 'offline':
             query = Product.query.options(joinedload(Product.category_ref), joinedload(Product.unit_ref), selectinload(Product.promotions)).filter_by(branch_id=branch_id)
             rows, paging = cursor_rows(query, Product.id)
-            response = jsonify(items=[serialize_offline_product(row) for row in rows], **paging)
+            path_map = category_paths_for_products(rows)
+            response = jsonify(items=[serialize_offline_product(row, category_path_map=path_map) for row in rows], **paging)
             response.headers['Cache-Control'] = 'no-store'
             return response
 
@@ -6586,7 +6643,8 @@ def api_products():
                 query = query.filter(Product.id.in_(product_lookup_candidates(q, branch_id)))
             rows = query.order_by(Product.name.collate('NOCASE'), Product.id).limit(
                 bounded_integer('limit', 30, 50)).all()
-            return jsonify([serialize_product(row) for row in rows])
+            path_map = category_paths_for_products(rows)
+            return jsonify([serialize_product(row, category_path_map=path_map) for row in rows])
         if request.args.get('view') == 'management':
             if request.args.get('catalog_scope') == 'all':
                 if session.get('role') not in ('manager', 'boss'):
@@ -6597,12 +6655,14 @@ def api_products():
                         page_bound=True, base=shared)))
                 rows, paging = cursor_rows(shared.add_columns(Branch.name.label('branch_name'), Product.id)
                     .options(joinedload(Product.category_ref), joinedload(Product.unit_ref)), Product.id)
-                return jsonify(items=[dict(serialize_product(product), branch_name=branch_name)
+                path_map = category_paths_for_products([product for product, _, _ in rows])
+                return jsonify(items=[dict(serialize_product(product, category_path_map=path_map), branch_name=branch_name)
                                       for product, branch_name, _ in rows], **paging)
             if q:
                 query = query.filter(Product.id.in_(product_prefix_ids(q, branch_id, include_category=True, page_bound=True)))
             rows, paging = cursor_rows(query, Product.id)
-            return jsonify(items=[serialize_product(row) for row in rows], **paging)
+            path_map = category_paths_for_products(rows)
+            return jsonify(items=[serialize_product(row, category_path_map=path_map) for row in rows], **paging)
         if q:
             like_q = f'%{q}%'
             query = query.filter(
@@ -6620,8 +6680,9 @@ def api_products():
                 raise InventoryQueryError('Deep numbered pages are disabled; use cursor pagination')
             safe_per_page = max(1, min(per_page, 100))
             pagination = query.paginate(page=page, per_page=safe_per_page, error_out=False)
+            path_map = category_paths_for_products(pagination.items)
             return jsonify({
-                'items': [serialize_product(p) for p in pagination.items],
+                'items': [serialize_product(p, category_path_map=path_map) for p in pagination.items],
                 'page': pagination.page,
                 'per_page': safe_per_page,
                 'total': pagination.total,
@@ -6629,7 +6690,8 @@ def api_products():
             })
 
         products = query.limit(100).all()
-        return jsonify([serialize_product(p) for p in products])
+        path_map = category_paths_for_products(products)
+        return jsonify([serialize_product(p, category_path_map=path_map) for p in products])
 
     elif request.method == 'POST':
         is_multipart = request.content_type and 'multipart/form-data' in request.content_type.lower()
@@ -7018,6 +7080,8 @@ def export_product_catalog():
     products = export_rows(query, Product.id).options(
         joinedload(Product.category_ref), joinedload(Product.unit_ref)
     ).order_by(Product.name.asc(), Product.id.asc()).all()
+    path_map = category_paths_for_products(products)
+    include_cost = session.get('role') in ADMIN_ROLES
     records = [{
         'branch': branch_names[product.branch_id][0],
         'branch_code': branch_names[product.branch_id][1],
@@ -7026,8 +7090,10 @@ def export_product_catalog():
         'product_code': product.product_number,
         'product_number': product.product_number,
         'product_name': product.name,
+        'parent_category': path_map.get(product.category_id, (None, None))[1] if product.category_id else None,
         'category': product.category_ref.name if product.category_ref else product.category,
         'price': product.price,
+        'cost': product.cost if include_cost else None,
         'stock': product.stock,
         'unit': product.unit_ref.symbol if product.unit_ref else None,
         'tax_rate': product.tax_rate,
@@ -7038,6 +7104,7 @@ def export_product_catalog():
         brand=get_receipt_identity(branch),
         branch_name='All active branches' if all_branches else branch.name,
         include_branch=all_branches,
+        include_cost=include_cost,
         generated_by=session.get('username') or '',
         filters_text=describe_filters({
             'Search': search,

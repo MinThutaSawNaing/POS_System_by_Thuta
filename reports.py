@@ -497,21 +497,29 @@ def build_product_catalog_report(
     currency_suffix: str = "$",
     generated_at: Any = None,
     include_branch: bool = False,
+    include_cost: bool = False,
 ) -> dict[str, Any]:
     """Build a simple catalog list for checking products outside the dashboard."""
-    rows = [{
-        "branch": record.get("branch"),
-        "branch_code": record.get("branch_code"),
-        "barcode": record.get("barcode"),
-        "sku": record.get("sku"),
-        "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
-        "product_name": str(record.get("product_name") or ""),
-        "category": record.get("category"),
-        "price": round_money_value(record.get("price")),
-        "stock": int(round(number_value(record.get("stock")))),
-        "unit": record.get("unit"),
-        "tax_rate": number_value(record.get("tax_rate")),
-    } for record in records]
+    rows = []
+    for record in records:
+        row = {
+            "branch": record.get("branch"),
+            "branch_code": record.get("branch_code"),
+            "barcode": record.get("barcode"),
+            "sku": record.get("sku"),
+            "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
+            "product_name": str(record.get("product_name") or ""),
+            "parent_category": record.get("parent_category"),
+            "category": record.get("category"),
+            "price": round_money_value(record.get("price")),
+            "stock": int(round(number_value(record.get("stock")))),
+            "unit": record.get("unit"),
+            "tax_rate": number_value(record.get("tax_rate")),
+        }
+        if include_cost:
+            raw_cost = record.get("cost")
+            row["cost"] = round_money_value(raw_cost) if raw_cost is not None else None
+        rows.append(row)
     return _common_report_fields(
         title="Product List",
         subtitle="Product catalog for reference",
@@ -524,8 +532,11 @@ def build_product_catalog_report(
             column("sku", "SKU", width=18),
             column("product_number", "Product Code", width=18),
             column("product_name", "Product Name", width=32),
+            column("parent_category", "Group / Parent Category", width=22),
             column("category", "Category", width=18),
-            column("price", "Price", width=13, align="right", kind="money"),
+            column("price", "Selling Price", width=14, align="right", kind="money"),
+            *((column("cost", "Cost", width=13, align="right", kind="money"),)
+              if include_cost else ()),
             column("stock", "Stock", width=10, align="right", kind="int"),
             column("unit", "Unit", width=10, align="center"),
             column("tax_rate", "Tax rate", width=10, align="right", kind="percent"),

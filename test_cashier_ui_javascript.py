@@ -202,10 +202,13 @@ console.log(JSON.stringify({
 """)
     assert out["rows"] == 3
     assert "padding-left: 0px" in out["html"][0]
+    assert "Top-level Group" in out["html"][0]
     assert "padding-left: 18px" in out["html"][1]
     assert "Electronics / iOS" in out["html"][1]
+    assert '<span class="text-muted">Electronics</span>' in out["html"][1]
     assert "padding-left: 36px" in out["html"][2]
     assert "Electronics / iOS / iPhones" in out["html"][2]
+    assert '<span class="text-muted">Electronics / iOS</span>' in out["html"][2]
     assert out["total"] == 3
     assert out["products"] == 4
 
