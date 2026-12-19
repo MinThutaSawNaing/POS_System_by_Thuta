@@ -112,16 +112,20 @@ def compare_catalogs(rows, branch_ids):
             summary['missing_from_target'] += target in missing
             summary['missing_from_comparisons'] += target in present and bool(missing)
         representative = next((row for row in group if row.branch_id == target), group[0])
+        product_code_val = ', '.join(dict.fromkeys(
+            getattr(row, 'product_number', None) for row in group if getattr(row, 'product_number', None)))
         differences.append(dict(
             name=representative.name,
             barcode=', '.join(barcodes),
             sku=', '.join(dict.fromkeys(row.sku for row in group if row.sku)),
-            product_number=', '.join(dict.fromkeys(
-                getattr(row, 'product_number', None) for row in group if getattr(row, 'product_number', None))),
+            product_code=product_code_val,
+            product_number=product_code_val,
             present=list(present), missing=missing, duplicates=duplicates,
             conflict=conflict, unverified=unverified,
             records=[dict(branch_id=row.branch_id, name=row.name, barcode=row.barcode,
-                          sku=row.sku, product_number=getattr(row, 'product_number', None))
+                          sku=row.sku,
+                          product_code=getattr(row, 'product_number', None),
+                          product_number=getattr(row, 'product_number', None))
                      for row in group] if conflict or duplicates else [],
         ))
     differences.sort(key=lambda item: (item['name'].casefold(), item['barcode'], item['sku'], item['product_number']))

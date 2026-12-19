@@ -4,11 +4,13 @@ const {createImporter, createVersionHistory} = require('./product-import.js');
 
 function harness() {
   const h = {file: {name: 'products.xlsx'}, scope: 'manager:branch-1',
-    mapping: {}, mode: 'skip', createCategories: false, requests: [], renders: [], confirmations: [], saved: 0};
+    mapping: {}, mode: 'skip', createCategories: false, autoGenerateCodes: false,
+    requests: [], renders: [], confirmations: [], saved: 0};
   h.importer = createImporter({
     file: () => h.file, scope: () => h.scope, mapping: () => h.mapping,
     duplicateMode: () => h.mode,
     createCategories: () => h.createCategories,
+    autoGenerateCodes: () => h.autoGenerateCodes,
     confirm: text => { h.confirmations.push(text); return h.confirmed !== false; },
     render: state => h.renders.push(state), committed: () => { h.saved++; },
     request: async (path, payload) => {
@@ -45,7 +47,8 @@ test('a valid preview never saves until explicit confirmation', async () => {
 test('changing file, mapping, duplicate mode or branch invalidates confirmation', async () => {
   for (const change of [h => { h.file = {name: 'other.xlsx'}; },
     h => { h.mapping = {price: 'Cost'}; }, h => { h.mode = 'update'; },
-    h => { h.scope = 'manager:branch-2'; }, h => { h.createCategories = true; }]) {
+    h => { h.scope = 'manager:branch-2'; }, h => { h.createCategories = true; },
+    h => { h.autoGenerateCodes = true; }]) {
     const h = harness(); await h.importer.preview(); change(h);
     await h.importer.commit();
     assert.equal(h.requests.length, 1);

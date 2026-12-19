@@ -57,7 +57,7 @@ class WarehouseReportBuilderTests(unittest.TestCase):
         report = self._report()
         self.assertEqual(
             [entry["label"] for entry in report["columns"]],
-            ["Product Name", "Catalog Branch", "Barcode", "SKU", "Product No.", "Location", "Batch", "Qty", "Unit cost",
+            ["Product Name", "Catalog Branch", "Barcode", "SKU", "Product Code", "Location", "Batch", "Qty", "Unit cost",
              "Stock value", "Shop stock", "Received", "Expiry"],
         )
         first = report["rows"][0]

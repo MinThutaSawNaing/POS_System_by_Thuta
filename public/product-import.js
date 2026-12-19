@@ -12,12 +12,14 @@
     let revision = 0;
     const settings = () => ({file: env.file(), scope: env.scope(),
       mapping: JSON.stringify(env.mapping()), duplicate_mode: env.duplicateMode(),
-      create_categories: env.createCategories?.() === true});
+      create_categories: env.createCategories?.() === true,
+      auto_generate_codes: env.autoGenerateCodes?.() === true});
     const unchanged = saved => {
       const current = settings();
       return saved && current.file === saved.file && current.scope === saved.scope &&
         current.mapping === saved.mapping && current.duplicate_mode === saved.duplicate_mode &&
-        current.create_categories === saved.create_categories;
+        current.create_categories === saved.create_categories &&
+        current.auto_generate_codes === saved.auto_generate_codes;
     };
     const canCommit = () => !busy && !confirming && !!token && unchanged(snapshot) &&
       !preview?.summary?.error && affectedCount(preview?.summary) > 0;
@@ -30,6 +32,7 @@
     function payload(saved) {
       return {file: saved.file, mapping: JSON.parse(saved.mapping),
         duplicate_mode: saved.duplicate_mode, create_categories: saved.create_categories,
+        ...(saved.auto_generate_codes ? {auto_generate_codes: true} : {}),
         ...(saved.scope.startsWith("all:") ? {catalog_scope: "all"} : {})};
     }
     async function inspect() {
@@ -239,7 +242,7 @@
     name: "Product name *",
     barcode: "Barcode",
     sku: "SKU (optional)",
-    product_number: "Product Number (optional)",
+    product_code: "Product Code (optional)",
     price: "Selling price *",
     cost: "Cost",
     category: "Category",
@@ -248,7 +251,7 @@
     photo: "Photo (picture in the cell)",
   };
   const fieldLabels = {
-    name: "Name", barcode: "Barcode", sku: "SKU", product_number: "Product No.", price: "Price", cost: "Cost",
+    name: "Name", barcode: "Barcode", sku: "SKU", product_code: "Product Code", product_number: "Product Code", price: "Price", cost: "Cost",
     category: "Category", unit: "Unit", unit_id: "Unit", tax_rate: "Tax rate", photo: "Photo",
   };
   const allBranches = () => el("products-catalog-scope")?.value === "all" && hasCapability("admin");
@@ -387,7 +390,7 @@
     visible.forEach(row => {
       const tr = doc.createElement("tr");
       const detail = formatRowDetail(row);
-      [row.row ?? "—", row.branch || currentBranch.name, row.name, row.barcode, row.sku, row.product_number].forEach(value => {
+      [row.row ?? "—", row.branch || currentBranch.name, row.name, row.barcode, row.sku, row.product_code ?? row.product_number].forEach(value => {
         const td = doc.createElement("td"); td.textContent = String(value ?? ""); tr.appendChild(td);
       });
       const actionTd = doc.createElement("td");
@@ -407,6 +410,7 @@
     mapping: () => mappingReady ? mapping() : {},
     duplicateMode: () => el("product-import-mode").value,
     createCategories: () => el("product-import-create-categories").checked,
+    autoGenerateCodes: () => el("product-import-auto-codes")?.checked === true,
     commitMessage: () => el("product-import-commit-note")?.value || "",
     confirm: (message, summary) => typeof root.productImportConfirmDialog === "function"
       ? root.productImportConfirmDialog(message, summary)
@@ -594,11 +598,11 @@
         wrap.style.maxHeight = "18rem";
         const tbl = doc.createElement("table");
         tbl.className = "table table-sm table-striped align-middle mb-0";
-        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Prod No.</th><th>Action</th><th>Changes</th></tr></thead>";
+        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Product Code</th><th>Action</th><th>Changes</th></tr></thead>";
         const tbody = doc.createElement("tbody");
         (state.detail.diff || []).forEach(entry => {
           const tr = doc.createElement("tr");
-          const code = [entry.barcode, entry.sku, entry.product_number].filter(Boolean).join(" / ") || "—";
+          const code = [entry.barcode, entry.sku, entry.product_code || entry.product_number].filter(Boolean).join(" / ") || "—";
           [entry.branch || "", entry.name || "", code].forEach(v => {
             const td = doc.createElement("td"); td.textContent = String(v); tr.appendChild(td);
           });
@@ -645,7 +649,7 @@
         wrap.style.maxHeight = "18rem";
         const tbl = doc.createElement("table");
         tbl.className = "table table-sm table-striped align-middle mb-0";
-        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Prod No.</th><th>Action</th><th>Details</th></tr></thead>";
+        tbl.innerHTML = "<thead><tr><th>Branch</th><th>Product</th><th>Barcode / SKU / Product Code</th><th>Action</th><th>Details</th></tr></thead>";
         const tbody = doc.createElement("tbody");
         const visibleRows = (state.restorePreview.rows || []).filter(r => r.action !== "skip");
         if (!visibleRows.length) {
@@ -659,7 +663,7 @@
         } else {
           visibleRows.forEach(row => {
             const tr = doc.createElement("tr");
-            const code = [row.barcode, row.sku, row.product_number].filter(Boolean).join(" / ") || "—";
+            const code = [row.barcode, row.sku, row.product_code || row.product_number].filter(Boolean).join(" / ") || "—";
             [row.branch || "", row.name || "", code].forEach(v => {
               const td = doc.createElement("td"); td.textContent = String(v); tr.appendChild(td);
             });
@@ -745,6 +749,7 @@
   });
   el("product-import-mode").addEventListener("change", importer.invalidate);
   el("product-import-create-categories").addEventListener("change", importer.invalidate);
+  el("product-import-auto-codes")?.addEventListener("change", importer.invalidate);
   el("product-import-changes-only")?.addEventListener("change", () => {
     const current = importer.state().preview;
     if (current) renderImportRows(current);

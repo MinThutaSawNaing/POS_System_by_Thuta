@@ -301,8 +301,8 @@ def test_po_receiving_invoice_print_moq_and_catalog_export_include_product_numbe
             value = cell.find('s:v', ns)
             cells.append(values[int(value.text)] if cell.get('t') == 's' else (value.text if value is not None else None))
         rows.append(cells)
-    header_index = next(i for i, vals in enumerate(rows) if 'Product Number' in vals)
-    pn_col = rows[header_index].index('Product Number')
+    header_index = next(i for i, vals in enumerate(rows) if 'Product Code' in vals)
+    pn_col = rows[header_index].index('Product Code')
     assert rows[header_index + 1][pn_col] == '000777'
 
 
@@ -356,3 +356,60 @@ def test_legacy_database_startup_adds_nullable_product_number_and_is_repeatable(
                 upgraded.db.session.rollback()
         finally:
             dispose(upgraded)
+
+
+def test_product_code_api_alias_conflict_and_category_auto_generation(world):
+    m, clients, a, b = world
+    c = clients(a)
+    cb = clients(b)
+    with m.app.app_context():
+        baby_cat = m.Category(name='BABY PRODUCT', branch_id=a, is_active=True)
+        single_cat = m.Category(name='Beverages', branch_id=a, is_active=True)
+        myanmar_cat = m.Category(name='ကလေးပစ္စည်း', branch_id=a, is_active=True)
+        other_baby = m.Category(name='BABY PRODUCT', branch_id=b, is_active=True)
+        m.db.session.add_all([baby_cat, single_cat, myanmar_cat, other_baby])
+        m.db.session.commit()
+        baby_id, single_id, mm_id, other_baby_id = baby_cat.id, single_cat.id, myanmar_cat.id, other_baby.id
+
+    # Next-code suggestions derive BP000001 for BABY PRODUCT, BE000001 for Beverages, PR000001 fallback.
+    res = c.get(f'/api/products/next-code?category_id={baby_id}').get_json()
+    assert res['success'] and res['product_code'] == 'BP000001' and res['prefix'] == 'BP'
+    assert c.get(f'/api/products/next-code?category_id={single_id}').get_json()['product_code'] == 'BE000001'
+    assert c.get(f'/api/products/next-code?category_id={mm_id}').get_json()['product_code'] == 'PR000001'
+    assert c.get('/api/products/next-code').get_json()['product_code'] == 'PR000001'
+    assert c.get('/api/products/next-code?prefix=SK').get_json()['product_code'] == 'SK000001'
+
+    # Create using product_code directly; both product_code and product_number serialize identically.
+    created = create(c, name='Baby Soap', category_id=baby_id, product_code='  BP000001  ')
+    assert created['product_code'] == 'BP000001'
+    assert created['product_number'] == 'BP000001'
+
+    # Gaps (BP000048) advance cleanly to BP000049 without reusing gaps; branch B stays independent at BP000001.
+    create(c, name='Baby Wipes', category_id=baby_id, product_code='BP000048')
+    assert c.get(f'/api/products/next-code?category_id={baby_id}').get_json()['product_code'] == 'BP000049'
+    assert cb.get(f'/api/products/next-code?category_id={other_baby_id}').get_json()['product_code'] == 'BP000001'
+
+    # Auto-generate on POST when requested.
+    auto_res = c.post('/api/products', json=dict(
+        name='Auto Baby Lotion', price=9700, stock=0, category_id=baby_id, auto_generate_product_code=True,
+    ))
+    assert auto_res.status_code == 201, auto_res.get_json()
+    assert auto_res.get_json()['product_code'] == 'BP000049'
+
+    # Conflicting product_code and product_number must be rejected without mutation.
+    bad = c.post('/api/products', json=dict(
+        name='Conflict', price=10, stock=0, product_code='BP000090', product_number='BP000091',
+    ))
+    assert bad.status_code == 400
+    bad_put = c.put('/api/products/' + str(created['id']), json=dict(
+        product_code='BP000090', product_number='BP000091',
+    ))
+    assert bad_put.status_code == 400
+    assert c.get('/api/products/' + str(created['id'])).get_json()['product_code'] == 'BP000001'
+
+    # Update via product_code and clear via product_code=''.
+    assert c.put('/api/products/' + str(created['id']), json=dict(product_code='BP000099')).status_code == 200
+    assert c.get('/api/products/' + str(created['id'])).get_json()['product_code'] == 'BP000099'
+    assert c.put('/api/products/' + str(created['id']), json=dict(product_code='  ')).status_code == 200
+    assert c.get('/api/products/' + str(created['id'])).get_json()['product_code'] is None
+

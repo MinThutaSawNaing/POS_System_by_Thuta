@@ -42,13 +42,15 @@ test('create and edit submit trimmed optional SKU and product number separately 
       vm.runInContext(`${fn(name)}; ${name}();`, h.context);
       assert.equal(h.requests.length, 1);
       assert.equal(h.requests[0].options.body.get('sku'), expected);
+      assert.equal(h.requests[0].options.body.get('product_code'), 'PN-1001');
       assert.equal(h.requests[0].options.body.get('product_number'), 'PN-1001');
       assert.equal(h.requests[0].options.body.get('barcode'), '1');
     }
-    for (const [input, expected] of [['  PN-0042  ', 'PN-0042'], ['', ''], ['   ', ''], ['y'.repeat(100), 'y'.repeat(100)]]) {
+    for (const [input, expected] of [['  BP000042  ', 'BP000042'], ['', ''], ['   ', ''], ['y'.repeat(100), 'y'.repeat(100)]]) {
       const h = harness('', input);
       vm.runInContext(`${fn(name)}; ${name}();`, h.context);
       assert.equal(h.requests.length, 1);
+      assert.equal(h.requests[0].options.body.get('product_code'), expected);
       assert.equal(h.requests[0].options.body.get('product_number'), expected);
       assert.equal(h.requests[0].options.body.get('sku'), '');
       assert.equal(h.requests[0].options.body.get('barcode'), '1');
@@ -70,10 +72,10 @@ test('create and edit reject overlength SKU or product number before making requ
   }
 });
 
-test('SKU and product number fields have optional max length, linked labels and faded example', () => {
+test('SKU and product code fields have optional max length, linked labels, auto button and faded example', () => {
   for (const [id, placeholder] of [
     ['add-sku', 'TSH-BLK-M-001'], ['edit-sku', 'TSH-BLK-M-001'],
-    ['add-product-number', 'PN-1001'], ['edit-product-number', 'PN-1001'],
+    ['add-product-number', 'BP000001'], ['edit-product-number', 'BP000001'],
   ]) {
     const input = source.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))[0];
     assert.match(input, /maxlength="100"/);
@@ -81,9 +83,11 @@ test('SKU and product number fields have optional max length, linked labels and 
     assert.doesNotMatch(input, /required/);
     assert.match(source, new RegExp(`for="${id}"`));
   }
+  assert.match(source, /id="add-product-code-generate"/);
+  assert.match(source, /id="edit-product-code-generate"/);
   assert.match(source, /product-sku-input::placeholder\s*\{[^}]*opacity: 0\.6/s);
   assert.match(fn('editProduct'), /getElementById\("edit-sku"\)\.value = product\.sku \|\| ""/);
-  assert.match(fn('editProduct'), /getElementById\("edit-product-number"\)\.value = product\.product_number \|\| ""/);
+  assert.match(fn('editProduct'), /product\.product_code \|\| product\.product_number \|\| ""/);
 });
 
 test('management table renders escaped SKU, product number and nullable fallback with aligned cells', () => {
@@ -129,9 +133,10 @@ test('offline SKU and product number search finds a cached product without requi
   }
 });
 
-test('import mapping and preview keep SKU and product number distinct from barcode', () => {
+test('import mapping and preview keep SKU and product code distinct from barcode', () => {
   const importer = fs.readFileSync(path.join(__dirname, 'product-import.js'), 'utf8');
-  assert.match(importer, /barcode: "Barcode",\s*sku: "SKU \(optional\)",\s*product_number: "Product Number \(optional\)"/s);
-  assert.match(importer, /row\.barcode, row\.sku, row\.product_number/);
-  assert.match(source, /<th>Barcode<\/th><th>SKU<\/th><th>Product No\.<\/th><th>Action<\/th>/);
+  assert.match(importer, /barcode: "Barcode",\s*sku: "SKU \(optional\)",\s*product_code: "Product Code \(optional\)"/s);
+  assert.match(importer, /row\.barcode, row\.sku, row\.product_code \?\? row\.product_number/);
+  assert.match(source, /<th>Barcode<\/th><th>SKU<\/th><th>Product Code<\/th><th>Action<\/th>/);
+  assert.match(source, /id="product-import-auto-codes"/);
 });

@@ -133,7 +133,7 @@ class ProductImportTests(unittest.TestCase):
         from product_import import _xlsx
         header = next(cells for number, cells in _xlsx(response.data)[0] if number == 1)
         self.assertEqual([cell[0] for cell in header],
-                         ['Name', 'Barcode', 'SKU', 'Product Number', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
+                         ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
         content = workbook([['Name', 'Barcode', 'Price', 'Unit', 'Stock'], ['Tea', '0000123', 12.5, 'pc', 99]])
         response = self.post('preview', content)
         self.assertEqual(response.status_code, 200, response.get_json())
@@ -905,7 +905,7 @@ class ProductImportTests(unittest.TestCase):
         rows, _ = _xlsx(dl.data)
         header = [cell[0] for cell in rows[0][1]]
         self.assertEqual(header, [
-            'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Number',
+            'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Code',
             'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
         ])
         downloaded_by_id = {cells[0][0]: [c[0] for c in cells] for _, cells in rows[1:]}
@@ -1407,3 +1407,86 @@ class ProductImportTests(unittest.TestCase):
         self.assertEqual(undo_res.status_code, 200, undo_res.get_json())
         db.session.expire_all()
         self.assertEqual((first.product_number, second.product_number), ('00010', '00020'))
+
+    def test_client_screenshot_excel_and_csv_import_with_product_codes_and_commas(self):
+        # Mirror the client's real spreadsheet layout (Creation Date, Item, Description,
+        # 2nd Description, Group, UOM, Ref. Cost, Ref. Price, Active, Qty, Remark 1, Remark 2, Serial).
+        if not Unit.query.filter(db.func.lower(Unit.symbol) == 'pcs').first():
+            db.session.add(Unit(name='Pieces', symbol='Pcs', is_active=True))
+            db.session.commit()
+        client_sheet = workbook([
+            ['Creation Date', 'Item', 'Description', '2nd Description', 'Group', 'UOM',
+             'Ref. Cost', 'Ref. Price', 'Active', 'Qty', 'Remark 1', 'Remark 2', 'Serial'],
+            ['30-Jun-25', 'BP000001', 'BABI MILD ULTRA MILD BIOGANIK BABY BAR SOAP 180ML',
+             '8851123343022', 'BABY PRODUCT', 'Pcs', '2,100.00', '2,650.00', 'True', 0, 'BABY CARE', '', 'False'],
+            ['23-Mar-24', 'BP000027', 'WET TISSUE-HAPPY MAMMY BABY WIPES 30S BLUE',
+             '8836000001479/8836000001486', 'BABY PRODUCT', 'Pcs', '4,800.00', '5,700.00', 'True', 2, 'BABY CARE', '', 'False'],
+        ])
+        prev = self.post('preview', client_sheet, duplicate_mode='update', create_categories='true').get_json()
+        self.assertTrue(prev['success'], prev)
+        self.assertEqual(prev['mapping']['product_code'], 'Item')
+        self.assertEqual(prev['mapping']['name'], 'Description')
+        self.assertEqual(prev['mapping']['barcode'], '2nd Description')
+        self.assertEqual(prev['mapping']['category'], 'Group')
+        self.assertEqual(prev['mapping']['unit'], 'UOM')
+        self.assertEqual(prev['mapping']['cost'], 'Ref. Cost')
+        self.assertEqual(prev['mapping']['price'], 'Ref. Price')
+        self.assertEqual(prev['preview']['summary'], {'create': 2, 'update': 0, 'skip': 0, 'error': 0}, prev)
+        self.assertEqual(prev['preview']['rows'][0]['product_code'], 'BP000001')
+
+        commit = self.post('commit', client_sheet, duplicate_mode='update', create_categories='true',
+                           preview_token=prev['preview_token']).get_json()
+        self.assertTrue(commit['success'], commit)
+        soap = Product.query.filter_by(branch_id=self.branch.id, product_number='BP000001').one()
+        self.assertEqual(soap.name, 'BABI MILD ULTRA MILD BIOGANIK BABY BAR SOAP 180ML')
+        self.assertEqual(soap.barcode, '8851123343022')
+        self.assertEqual((soap.cost, soap.price, soap.stock), (2100.0, 2650.0, 0))
+        wipes = Product.query.filter_by(branch_id=self.branch.id, product_number='BP000027').one()
+        self.assertEqual(wipes.barcode, '8836000001479/8836000001486')
+        self.assertEqual((wipes.cost, wipes.price), (4800.0, 5700.0))
+
+        # Re-importing the app's own Product List Excel export must strip TOTAL footer & — placeholders cleanly.
+        exported = self.client.get('/api/products/export?format=xlsx')
+        self.assertEqual(exported.status_code, 200)
+        re_prev = self.post('preview', exported.data, duplicate_mode='update').get_json()
+        self.assertTrue(re_prev['success'], re_prev)
+        self.assertEqual(re_prev['preview']['summary']['error'], 0, re_prev)
+        self.assertFalse(any(r.get('name') == 'TOTAL' for r in re_prev['preview']['rows']))
+
+    def test_auto_generate_product_codes_on_import_respects_existing_and_file_codes(self):
+        self.product(name='Existing Baby Item', product_number='BP000003', price=10, cost=5)
+        sheet = workbook([
+            ['Name', 'Product Code', 'Category', 'Price'],
+            ['Baby Lotion Auto 1', '', 'BABY PRODUCT', 9700],
+            ['Baby Explicit 5', 'BP000005', 'BABY PRODUCT', 8000],
+            ['Baby Lotion Auto 2', '', 'BABY PRODUCT', 9900],
+            ['Uncategorized Auto', '', '', 1500],
+        ])
+        prev = self.post('preview', sheet, duplicate_mode='update', create_categories='true',
+                         auto_generate_codes='true').get_json()
+        self.assertTrue(prev['success'], prev)
+        self.assertEqual(prev['preview']['summary'], {'create': 4, 'update': 0, 'skip': 0, 'error': 0}, prev)
+        codes = [r['product_code'] for r in prev['preview']['rows']]
+        # BP000003 in DB + BP000005 in same file => auto-generated BP codes start at BP000006, BP000007!
+        self.assertEqual(codes, ['BP000006', 'BP000005', 'BP000007', 'PR000001'])
+
+        # Preview token binds auto_generate_codes: changing the flag on commit must fail with 409.
+        stale = self.post('commit', sheet, duplicate_mode='update', create_categories='true',
+                          auto_generate_codes='false', preview_token=prev['preview_token'])
+        self.assertEqual(stale.status_code, 409)
+
+        commit = self.post('commit', sheet, duplicate_mode='update', create_categories='true',
+                           auto_generate_codes='true', preview_token=prev['preview_token']).get_json()
+        self.assertTrue(commit['success'], commit)
+        saved = {p.name: p.product_number for p in Product.query.filter_by(branch_id=self.branch.id).all()}
+        self.assertEqual(saved['Baby Lotion Auto 1'], 'BP000006')
+        self.assertEqual(saved['Baby Explicit 5'], 'BP000005')
+        self.assertEqual(saved['Baby Lotion Auto 2'], 'BP000007')
+        self.assertEqual(saved['Uncategorized Auto'], 'PR000001')
+
+        # Legacy mapping key 'product_number' remains accepted by API callers.
+        legacy_sheet = workbook([['Name', 'My Custom Code', 'Price'], ['Legacy Mapped', 'LG000001', 25]])
+        legacy_prev = self.post('preview', legacy_sheet, mapping=json.dumps({'product_number': 'My Custom Code'})).get_json()
+        self.assertTrue(legacy_prev['success'], legacy_prev)
+        self.assertEqual(legacy_prev['preview']['rows'][0]['product_code'], 'LG000001')
+

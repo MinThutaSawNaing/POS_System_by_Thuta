@@ -48,14 +48,19 @@ DRAWING = {'xdr': 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetD
 ALIASES = {
     'product_id': ('product id', 'product_id'),
     'action': ('action', 'import action'),
-    'name': ('name', 'product name', 'item name'),
-    'barcode': ('barcode',),
+    'name': ('name', 'product name', 'item name', 'item description', 'product description'),
+    'barcode': ('barcode', 'barcode no', 'barcode no.', '2nd description', 'ean', 'upc'),
     'sku': ('sku',),
-    'product_number': ('product number', 'product no', 'product no.', 'prod no', 'prod no.', 'product_number', 'product #', 'item number', 'item no', 'item no.', 'part number', 'part no'),
-    'price': ('price', 'selling price'),
-    'cost': ('cost', 'cost price'),
-    'category': ('category',),
-    'unit': ('unit',),
+    'product_code': (
+        'product code', 'product_code', 'prod code', 'prod. code', 'item code', 'item_code',
+        'product number', 'product no', 'product no.', 'prod no', 'prod no.', 'product_number',
+        'product #', 'item number', 'item no', 'item no.', 'part number', 'part no',
+        'code', 'item',
+    ),
+    'price': ('price', 'selling price', 'ref. price', 'ref price', 'unit price', 'retail price'),
+    'cost': ('cost', 'cost price', 'ref. cost', 'ref cost', 'unit cost', 'purchase cost'),
+    'category': ('category', 'group', 'item group', 'product group'),
+    'unit': ('unit', 'uom', 'unit of measure'),
     'tax_rate': ('tax rate', 'tax rate (%)', 'tax %'),
     'photo': ('photo', 'image', 'picture', 'product photo', 'photo file', 'image file'),
 }
@@ -76,6 +81,53 @@ ACTION_ALIASES = {
 
 def _norm(value):
     return ' '.join(str(value or '').strip().casefold().split())
+
+
+def _derive_code_prefix(category_name=None):
+    """Mirror app.derive_product_code_prefix so bulk auto-codes match UI suggestions."""
+    if category_name:
+        leaf = str(category_name).split('/')[-1].strip()
+        words = re.findall(r'[A-Za-z]+', leaf)
+        if len(words) >= 2:
+            return ''.join(word[0].upper() for word in words[:3])
+        if len(words) == 1:
+            word = words[0].upper()
+            return word[:2] if len(word) >= 2 else word
+    return 'PR'
+
+
+def _allocate_next_code(category_name, reserved_codes):
+    """Allocate the next sequential code like BP000001 and add it to reserved_codes."""
+    prefix = _derive_code_prefix(category_name)
+    pattern = re.compile(r'^' + re.escape(prefix) + r'(\d+)$', re.IGNORECASE)
+    max_seq = 0
+    for existing in reserved_codes:
+        match = pattern.match(existing)
+        if match:
+            seq = int(match.group(1))
+            if seq > max_seq:
+                max_seq = seq
+    candidate = f'{prefix}{max_seq + 1:06d}'
+    reserved_codes.add(candidate)
+    return candidate
+
+
+def _normalize_supplied_mapping(supplied):
+    """Accept legacy 'product_number' mapping key as an alias for 'product_code'."""
+    if not isinstance(supplied, dict):
+        raise ValueError('mapping must be an object of canonical fields to column headers')
+    normalized = {}
+    for key, value in supplied.items():
+        if not isinstance(value, str):
+            raise ValueError('mapping must be an object of canonical fields to column headers')
+        canonical = 'product_code' if key == 'product_number' else key
+        if canonical not in ALIASES:
+            raise ValueError('mapping must be an object of canonical fields to column headers')
+        if canonical in normalized and normalized[canonical] and value and normalized[canonical] != value:
+            raise ValueError('Conflicting product_code and product_number column mappings')
+        if canonical not in normalized or value:
+            normalized[canonical] = value
+    return normalized
 
 
 def _pack_json(payload):
@@ -319,9 +371,18 @@ def _table(rows, supplied):
             if supplied[key]:
                 mapping[key] = supplied[key]
         else:
-            matches = [c for c in columns if _norm(c) in aliases]
-            if matches:
-                mapping[key] = matches[0]
+            for alias in aliases:
+                match = next((c for c in columns if _norm(c) == alias and c not in mapping.values()), None)
+                if match:
+                    mapping[key] = match
+                    break
+    if 'name' not in mapping and 'name' not in supplied:
+        norm_cols = {_norm(c): c for c in columns if c}
+        erp_signals = {'2nd description', 'ref. price', 'ref price', 'ref. cost', 'ref cost', 'uom'}
+        if 'description' in norm_cols and norm_cols['description'] not in mapping.values() and (
+            any(sig in norm_cols for sig in erp_signals) or ({'item', 'group'} <= set(norm_cols))
+        ):
+            mapping['name'] = norm_cols['description']
     if len(set(mapping.values())) != len(mapping):
         raise ValueError('A source column cannot be mapped to multiple catalog fields')
     body = [(n, c) for n, c in rows if n > header[0] and any(x[0].strip() or x[1] for x in c)]
@@ -332,8 +393,10 @@ def _table(rows, supplied):
                   and columns in (
                       report_columns,
                       ['Barcode', 'SKU', *report_columns[1:]],
+                      ['Barcode', 'SKU', 'Product Code', *report_columns[1:]],
                       ['Barcode', 'SKU', 'Product Number', *report_columns[1:]],
                       ['Branch Code', 'Branch', 'Barcode', 'SKU', *report_columns[1:]],
+                      ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Code', *report_columns[1:]],
                       ['Branch Code', 'Branch', 'Barcode', 'SKU', 'Product Number', *report_columns[1:]],
                   ))
     if own_report:
@@ -344,7 +407,11 @@ def _table(rows, supplied):
                             if i not in (0, columns.index('Stock')))):
                 body.pop()
         cleaned = []
-        optional_columns = {columns.index(c) for c in ('Barcode', 'SKU', 'Product Number', 'Category', 'Unit') if c in columns}
+        optional_columns = {
+            columns.index(c)
+            for c in ('Barcode', 'SKU', 'Product Code', 'Product Number', 'Category', 'Unit')
+            if c in columns
+        }
         for n, cells in body:
             cleaned.append((n, [('', *cell[1:]) if i in optional_columns and cell[0] == '—' else cell
                                 for i, cell in enumerate(cells)]))
@@ -356,7 +423,10 @@ def _table(rows, supplied):
 
 def _number(value, field):
     try:
-        number = Decimal(value)
+        cleaned = value.strip()
+        if re.fullmatch(r'\d{1,3}(?:,\d{3})+(?:\.\d+)?', cleaned):
+            cleaned = cleaned.replace(',', '')
+        number = Decimal(cleaned)
         limit = Decimal(100) if field == 'tax_rate' else Decimal('999999999999.99')
         if not number.is_finite() or number < 0 or number > limit:
             raise ValueError()
@@ -483,7 +553,7 @@ def _execute_product_delete(product, db, models):
 
 
 def _plan(columns, mapping, rows, products, categories, units, mode, create_categories,
-          pictures=None, delete_checker=None):
+          pictures=None, delete_checker=None, auto_generate_codes=False):
     pictures = pictures or {}
     by_id = {p.id: p for p in products}
     barcodes = {p.barcode: p for p in products if p.barcode}
@@ -541,7 +611,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                         errors.append('Invalid percentage tax rate')
                 else:
                     errors.append('Percentage format is not allowed for price or cost')
-            if key in ('barcode', 'sku', 'product_number') and value and numeric:
+            if key in ('barcode', 'sku', 'product_code', 'product_number') and value and numeric:
                 try:
                     digits = Decimal(value)
                     if not digits.is_finite() or digits < 0 or digits != digits.to_integral_value() or digits >= Decimal('1e15'):
@@ -550,7 +620,8 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                     if re.fullmatch('0+', fmt):
                         value = value.zfill(len(fmt))
                 except (InvalidOperation, ValueError, OverflowError):
-                    errors.append('Ambiguous numeric ' + key + '; format it as text (maximum 15 numeric digits)')
+                    label = 'product code' if key in ('product_code', 'product_number') else key
+                    errors.append('Ambiguous numeric ' + label + '; format it as text (maximum 15 numeric digits)')
             if key == 'product_id' and value:
                 try:
                     value = str(_parse_product_id(value))
@@ -567,9 +638,10 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
         pid = int(pid_text) if pid_text.isdigit() else None
         name, barcode = values.get('name', ''), values.get('barcode', '')
         sku = values.get('sku', '')
-        product_number = values.get('product_number', '')
+        product_number = values.get('product_code') or values.get('product_number') or ''
         row = {'row': number, 'name': name, 'barcode': barcode, 'sku': sku,
-               'product_number': product_number, 'action': 'error', 'message': ''}
+               'product_code': product_number, 'product_number': product_number,
+               'action': 'error', 'message': ''}
         if pid is not None:
             row['product_id'] = pid
         prepared.append((row, values, errors, pid, explicit_action))
@@ -617,7 +689,16 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
     for repeated in identities.values():
         if len(repeated) > 1:
             for errors in repeated:
-                errors.append('Repeated file identity (product ID, name, barcode, SKU or product number)')
+                errors.append('Repeated file identity (product ID, name, barcode, SKU or product code)')
+
+    reserved_codes = {
+        p.product_number.strip()
+        for p in products
+        if getattr(p, 'product_number', None) and p.product_number.strip()
+    }
+    for row, _, _, _, explicit_action in prepared:
+        if explicit_action != 'delete' and row['product_code']:
+            reserved_codes.add(row['product_code'])
 
     # Also account for sync-mode deletes relinquishing barcodes/SKUs? No, sync-missing
     # products are never matched by any row; keep collision safety strict against active DB.
@@ -645,7 +726,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 if product_number and explicit_action != 'delete':
                     pn_matches = product_numbers.get(product_number.casefold(), [])
                     if any(other is not existing and other.id not in relinquished_product_numbers for other in pn_matches):
-                        errors.append('Product number collision with a different existing product')
+                        errors.append('Product code collision with a different existing product')
         else:
             existing = barcodes.get(barcode) if barcode else None
             if existing is not None and explicit_action != 'delete' and existing.id in relinquished_barcodes:
@@ -666,7 +747,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                         existing = sku_product
             pn_matches = product_numbers.get(product_number.casefold(), []) if product_number else []
             if len(pn_matches) > 1:
-                errors.append('Ambiguous existing product number')
+                errors.append('Ambiguous existing product code')
             elif pn_matches:
                 pn_product = pn_matches[0]
                 if explicit_action != 'delete' and pn_product.id in relinquished_product_numbers:
@@ -675,7 +756,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                     if ((existing is not None and existing is not pn_product)
                             or (barcode and pn_product.barcode != barcode)
                             or (sku and (pn_product.sku or '').strip().casefold() != sku.casefold())):
-                        errors.append('Product number collision with a different existing product')
+                        errors.append('Product code collision with a different existing product')
                     elif existing is None:
                         existing = pn_product
             same_names = names.get(_norm(name), []) if name else []
@@ -689,7 +770,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 errors.append('SKU/name collision with a different existing product')
             if product_number and same_names and explicit_action != 'delete' and any(
                     p is not existing and p.id not in relinquished_product_numbers for p in same_names):
-                errors.append('Product number/name collision with a different existing product')
+                errors.append('Product code/name collision with a different existing product')
 
         if existing is not None:
             resolved_rows[existing.id].append(row)
@@ -702,14 +783,14 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
         if len(sku) > 100:
             errors.append('SKU exceeds maximum length (100)')
         if len(product_number) > 100:
-            errors.append('Product number exceeds maximum length (100)')
+            errors.append('Product code exceeds maximum length (100)')
 
         if explicit_action == 'skip':
             action = 'skip'
         elif explicit_action == 'delete':
             action = 'delete'
             if existing is None:
-                errors.append('Cannot delete: no matching existing product found (match by Product ID, Barcode, SKU, or Product Number)')
+                errors.append('Cannot delete: no matching existing product found (match by Product ID, Barcode, SKU, or Product Code)')
         elif explicit_action == 'create':
             action = 'create'
             if existing is not None:
@@ -717,7 +798,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
         elif explicit_action == 'update':
             action = 'update'
             if existing is None:
-                errors.append('Cannot update: no matching existing product found (match by Product ID, Barcode, SKU, or Product Number)')
+                errors.append('Cannot update: no matching existing product found (match by Product ID, Barcode, SKU, or Product Code)')
         else:
             if existing is not None:
                 action = 'skip' if mode == 'skip' else 'update'
@@ -733,7 +814,9 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 if not row['sku']:
                     row['sku'] = existing.sku or ''
                 if not row['product_number']:
-                    row['product_number'] = getattr(existing, 'product_number', None) or ''
+                    existing_code = getattr(existing, 'product_number', None) or ''
+                    row['product_code'] = existing_code
+                    row['product_number'] = existing_code
                 if not errors and delete_checker is not None:
                     check = delete_checker(existing)
                     if check['blocked']:
@@ -873,6 +956,13 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
         if errors:
             row['message'] = '; '.join(dict.fromkeys(errors))
         else:
+            if auto_generate_codes and action == 'create' and not product_number:
+                generated_code = _allocate_next_code(category.name if category is not None else category_name, reserved_codes)
+                product_number = generated_code
+                row['product_code'] = generated_code
+                row['product_number'] = generated_code
+                row['code_auto_generated'] = True
+                effective_changes['product_number'] = generated_code
             row['action'] = action
             if existing is not None and existing.catalog_id:
                 matched_catalogs[row['row']] = existing.catalog_id
@@ -884,6 +974,8 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 row['message'] = {'create': 'Create product (stock zero)',
                                   'update': 'Update supplied nonblank catalog fields',
                                   'skip': 'Existing product skipped'}[action]
+            if row.get('code_auto_generated'):
+                row['message'] += '; auto-generated code: ' + product_number
             if not barcode and not sku and not product_number and pid is None and action == 'skip' and explicit_action != 'skip':
                 row['message'] = 'Existing name matched; name-only rows are never updated'
             if category_name and category is None and action != 'skip' and 'category' in effective_changes:
@@ -912,6 +1004,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 'name': existing.name,
                 'barcode': existing.barcode or '',
                 'sku': existing.sku or '',
+                'product_code': getattr(existing, 'product_number', None) or '',
                 'product_number': getattr(existing, 'product_number', None) or '',
                 'action': 'delete',
                 'message': 'Not in spreadsheet — delete product (full table sync)',
@@ -960,7 +1053,7 @@ def _build_catalog_workbook(records, include_branch=False):
     text_fmt = book.add_format({'num_format': '@'})
     header_fmt = book.add_format({'bold': True, 'bg_color': '#eef4ed', 'border': 1})
     headers = (['Branch Code'] if include_branch else []) + [
-        'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Number',
+        'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Code',
         'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
     ]
     sheet.write_row(0, 0, headers, header_fmt)
@@ -972,7 +1065,7 @@ def _build_catalog_workbook(records, include_branch=False):
     sheet.set_column(col_offset, col_offset, 12, text_fmt)          # Product ID
     sheet.set_column(col_offset + 1, col_offset + 1, 12)            # Action
     sheet.set_column(col_offset + 2, col_offset + 2, 30)            # Name
-    sheet.set_column(col_offset + 3, col_offset + 5, 20, text_fmt)  # Barcode, SKU, Product Number
+    sheet.set_column(col_offset + 3, col_offset + 5, 20, text_fmt)  # Barcode, SKU, Product Code
     sheet.set_column(col_offset + 6, col_offset + 7, 14)            # Price, Cost
     sheet.set_column(col_offset + 8, col_offset + 8, 26)            # Category
     sheet.set_column(col_offset + 9, col_offset + 10, 12)           # Unit, Tax Rate
@@ -1009,7 +1102,8 @@ def _build_catalog_workbook(records, include_branch=False):
         sheet.write_string(row_idx, c + 2, str(rec.get('name') or ''))
         sheet.write_string(row_idx, c + 3, str(rec.get('barcode') or ''), text_fmt)
         sheet.write_string(row_idx, c + 4, str(rec.get('sku') or ''), text_fmt)
-        sheet.write_string(row_idx, c + 5, str(rec.get('product_number') or ''), text_fmt)
+        code_val = rec.get('product_code') if rec.get('product_code') is not None else rec.get('product_number')
+        sheet.write_string(row_idx, c + 5, str(code_val or ''), text_fmt)
         price = _clean_number(rec.get('price'))
         if price is not None:
             sheet.write_number(row_idx, c + 6, price)
@@ -1045,6 +1139,7 @@ def _capture_snapshot(targets, products_by_branch, categories_by_branch, units):
                 'name': p.name,
                 'barcode': p.barcode,
                 'sku': p.sku,
+                'product_code': getattr(p, 'product_number', None),
                 'product_number': getattr(p, 'product_number', None),
                 'price': _clean_number(p.price),
                 'cost': _clean_number(p.cost),
@@ -1171,8 +1266,9 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                         and (not snap_cid or not p.catalog_id or p.catalog_id == snap_cid)]
                 if len(hits) == 1:
                     existing = hits[0]
-            if existing is None and snap.get('product_number'):
-                hits = [p for p in live_by_pn.get(snap['product_number'].strip().casefold(), [])
+            snap_code = snap.get('product_code') if snap.get('product_code') is not None else snap.get('product_number')
+            if existing is None and snap_code:
+                hits = [p for p in live_by_pn.get(snap_code.strip().casefold(), [])
                         if p.id not in matched_live_ids
                         and (not snap_cid or not p.catalog_id or p.catalog_id == snap_cid)]
                 if len(hits) == 1:
@@ -1198,11 +1294,11 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                 if (snap.get('sku') or None) != (existing.sku or None):
                     changes['sku'] = snap.get('sku') or None
                     field_diffs['sku'] = {'before': existing.sku or '', 'after': snap.get('sku') or ''}
-                if (snap.get('product_number') or None) != (getattr(existing, 'product_number', None) or None):
-                    changes['product_number'] = snap.get('product_number') or None
+                if (snap_code or None) != (getattr(existing, 'product_number', None) or None):
+                    changes['product_number'] = snap_code or None
                     field_diffs['product_number'] = {
                         'before': getattr(existing, 'product_number', None) or '',
-                        'after': snap.get('product_number') or '',
+                        'after': snap_code or '',
                     }
                 if not _decimal_equal(_clean_number(existing.price), snap.get('price')):
                     changes['price'] = snap['price']
@@ -1239,7 +1335,8 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                         'name': snap['name'],
                         'barcode': snap.get('barcode') or '',
                         'sku': snap.get('sku') or '',
-                        'product_number': snap.get('product_number') or '',
+                        'product_code': snap_code or '',
+                        'product_number': snap_code or '',
                         'action': 'update',
                         'message': 'Restore catalog fields (stock preserved)',
                         'changes': changes,
@@ -1254,6 +1351,7 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                         'name': existing.name,
                         'barcode': existing.barcode or '',
                         'sku': existing.sku or '',
+                        'product_code': getattr(existing, 'product_number', None) or '',
                         'product_number': getattr(existing, 'product_number', None) or '',
                         'action': 'skip',
                         'unchanged': True,
@@ -1264,7 +1362,7 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                     'name': snap['name'],
                     'barcode': snap.get('barcode') or None,
                     'sku': snap.get('sku') or None,
-                    'product_number': snap.get('product_number') or None,
+                    'product_number': snap_code or None,
                     'catalog_id': snap.get('catalog_id') or uuid.uuid4().hex,
                     'price': snap['price'],
                     'cost': snap.get('cost'),
@@ -1282,7 +1380,8 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                     'name': snap['name'],
                     'barcode': snap.get('barcode') or '',
                     'sku': snap.get('sku') or '',
-                    'product_number': snap.get('product_number') or '',
+                    'product_code': snap_code or '',
+                    'product_number': snap_code or '',
                     'action': 'create',
                     'message': 'Recreate deleted product (stock starts at zero)',
                     'changes': changes,
@@ -1305,6 +1404,7 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                     'name': live.name,
                     'barcode': live.barcode or '',
                     'sku': live.sku or '',
+                    'product_code': getattr(live, 'product_number', None) or '',
                     'product_number': getattr(live, 'product_number', None) or '',
                     'action': 'protected',
                     'message': f"Kept (protected): {check['reason']}",
@@ -1317,6 +1417,7 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                     'name': live.name,
                     'barcode': live.barcode or '',
                     'sku': live.sku or '',
+                    'product_code': getattr(live, 'product_number', None) or '',
                     'product_number': getattr(live, 'product_number', None) or '',
                     'action': 'delete',
                     'message': 'Remove product added after this version' + (f' ({note})' if note else ''),
@@ -1345,7 +1446,7 @@ def _plan_restore(target_snapshot, targets, products_by_branch, categories_by_br
                     row['message'] = f"SKU '{target_sku}' collides with protected product '{prot_skus[target_sku.strip().casefold()].name}'"
                 elif target_pn and target_pn.strip().casefold() in prot_pns:
                     row['action'] = 'error'
-                    row['message'] = f"Product number '{target_pn}' collides with protected product '{prot_pns[target_pn.strip().casefold()].name}'"
+                    row['message'] = f"Product code '{target_pn}' collides with protected product '{prot_pns[target_pn.strip().casefold()].name}'"
                 elif kind == 'create' and target_cat_id and target_cat_id in prot_catalogs:
                     # Generate a fresh catalog_id if a protected row reused the old one.
                     changes['catalog_id'] = uuid.uuid4().hex
@@ -1578,11 +1679,13 @@ def register_product_import(app, db, models):
             output = io.BytesIO()
             book = xlsxwriter.Workbook(output, {'in_memory': True})
             sheet = book.add_worksheet('Products')
-            sheet.write_row(0, 0, ['Name', 'Barcode', 'SKU', 'Product Number', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
+            sheet.write_row(0, 0, ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
             sheet.freeze_panes(1, 0)
             sheet.set_column('A:A', 28)
             sheet.set_column('B:D', 22, book.add_format({'num_format': '@'}))
             sheet.set_column('E:I', 18)
+            sheet.write_comment('D1', 'Optional branch-unique product code, e.g. BP000001. '
+                                'Formatted as text to preserve leading zeros.')
             sheet.write_comment('G1', 'Use / for nested categories, for example '
                                 'Shirt/Man/Streets/Tshirt/Green. Enable Create missing categories '
                                 'in the import window to create missing levels. Each level: maximum 50 characters.')
@@ -1623,6 +1726,7 @@ def register_product_import(app, db, models):
                     'name': p.name,
                     'barcode': p.barcode,
                     'sku': p.sku,
+                    'product_code': getattr(p, 'product_number', None),
                     'product_number': getattr(p, 'product_number', None),
                     'price': p.price,
                     'cost': p.cost,
@@ -1662,10 +1766,9 @@ def register_product_import(app, db, models):
             mode = request.form.get('duplicate_mode', 'skip')
             if mode not in ('skip', 'update', 'sync'):
                 raise ValueError('duplicate_mode must be skip, update, or sync')
-            supplied = json.loads(request.form.get('mapping') or '{}')
-            if not isinstance(supplied, dict) or any(k not in ALIASES or not isinstance(v, str) for k, v in supplied.items()):
-                raise ValueError('mapping must be an object of canonical fields to column headers')
+            supplied = _normalize_supplied_mapping(json.loads(request.form.get('mapping') or '{}'))
             create_categories = request.form.get('create_categories', 'false').lower() == 'true'
+            auto_generate_codes = request.form.get('auto_generate_codes', 'false').lower() == 'true'
             if upload.filename.lower().endswith('.csv'):
                 rows, pictures = _csv(data), {}
             else:
@@ -1712,6 +1815,7 @@ def register_product_import(app, db, models):
             context = {'branch': branch_id, 'scope': scope, 'user': session['user_id'], 'role': session['role'],
                        'file': hashlib.sha256(data).hexdigest(), 'mapping': mapping, 'mode': mode,
                        'create_categories': create_categories,
+                       'auto_generate_codes': auto_generate_codes,
                        'state': state_hash}
             if commit and signed != context:
                 db.session.rollback()
@@ -1733,6 +1837,7 @@ def register_product_import(app, db, models):
                     columns, mapping, branch_rows, products_by_branch[branch.id],
                     categories_by_branch[branch.id], units, mode, create_categories,
                     pictures, delete_checker=delete_checker,
+                    auto_generate_codes=auto_generate_codes,
                 )
                 for number, catalog_id in matches.items():
                     matched_catalogs[number].add(catalog_id)
@@ -1791,6 +1896,7 @@ def register_product_import(app, db, models):
                     'name': existing.name,
                     'barcode': existing.barcode or '',
                     'sku': existing.sku or '',
+                    'product_code': getattr(existing, 'product_number', None) or '',
                     'product_number': getattr(existing, 'product_number', None) or '',
                     'price': _clean_number(existing.price),
                     'cost': _clean_number(existing.cost),
@@ -1829,6 +1935,7 @@ def register_product_import(app, db, models):
                     'name': existing.name,
                     'barcode': existing.barcode or '',
                     'sku': existing.sku or '',
+                    'product_code': getattr(existing, 'product_number', None) or '',
                     'product_number': getattr(existing, 'product_number', None) or '',
                     'diffs': field_diffs,
                 })
@@ -1872,6 +1979,7 @@ def register_product_import(app, db, models):
                         'name': product_obj.name,
                         'barcode': product_obj.barcode or '',
                         'sku': product_obj.sku or '',
+                        'product_code': getattr(product_obj, 'product_number', None) or '',
                         'product_number': getattr(product_obj, 'product_number', None) or '',
                         'price': _clean_number(product_obj.price),
                         'cost': _clean_number(product_obj.cost),
@@ -2144,6 +2252,7 @@ def register_product_import(app, db, models):
                     'name': existing.name,
                     'barcode': existing.barcode or '',
                     'sku': existing.sku or '',
+                    'product_code': getattr(existing, 'product_number', None) or '',
                     'product_number': getattr(existing, 'product_number', None) or '',
                     'price': _clean_number(existing.price),
                     'cost': _clean_number(existing.cost),
@@ -2177,6 +2286,7 @@ def register_product_import(app, db, models):
                     'name': existing.name,
                     'barcode': existing.barcode or '',
                     'sku': existing.sku or '',
+                    'product_code': getattr(existing, 'product_number', None) or '',
                     'product_number': getattr(existing, 'product_number', None) or '',
                     'diffs': field_diffs,
                 })
@@ -2206,6 +2316,7 @@ def register_product_import(app, db, models):
                         'name': product_obj.name,
                         'barcode': product_obj.barcode or '',
                         'sku': product_obj.sku or '',
+                        'product_code': getattr(product_obj, 'product_number', None) or '',
                         'product_number': getattr(product_obj, 'product_number', None) or '',
                         'price': _clean_number(product_obj.price),
                         'cost': _clean_number(product_obj.cost),

@@ -64,8 +64,9 @@ def reminder_email(branch_name, items, brand_name=''):
         tags = []
         if item.get('sku'):
             tags.append(f"SKU {item['sku']}")
-        if item.get('product_number'):
-            tags.append(f"Prod No. {item['product_number']}")
+        code = item.get('product_code') or item.get('product_number')
+        if code:
+            tags.append(f"Product Code {code}")
         ident = f" [{' | '.join(tags)}]" if tags else ''
         lines.append(
             f"- {item['name']}{ident}: {item['current_stock']} on hand, "
@@ -83,8 +84,8 @@ def reminder_email(branch_name, items, brand_name=''):
         f'<strong>{_escape(item["name"])}</strong>'
         + (f'<div style="color:#6f6f6f;font-size:12px;">SKU {_escape(item["sku"])}</div>'
            if item.get('sku') else '')
-        + (f'<div style="color:#6f6f6f;font-size:12px;">Prod No. {_escape(item["product_number"])}</div>'
-           if item.get('product_number') else '')
+        + (f'<div style="color:#6f6f6f;font-size:12px;">Product Code {_escape(item.get("product_code") or item.get("product_number"))}</div>'
+           if (item.get('product_code') or item.get('product_number')) else '')
         + '</td>'
         f'<td style="padding:8px 12px;border-bottom:1px solid #ececec;text-align:right;">'
         f'{_escape(item["current_stock"])}</td>'
@@ -190,6 +191,7 @@ def register_inventory_reminders(app, db, pos):
                 'name': product.name,
                 'barcode': product.barcode,
                 'sku': product.sku,
+                'product_code': getattr(product, 'product_number', None),
                 'product_number': getattr(product, 'product_number', None),
                 'category': product.category,
                 'current_stock': current,

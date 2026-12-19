@@ -386,7 +386,7 @@ def purchase_order_body(width, *, details, buyer, supplier, invoice=None, summar
             ('RIGHTPADDING', (0, 0), (-1, -1), 10),
         ])
 
-    headers = ('Line', 'Item description', 'SKU', 'Prod No.', 'Qty', 'Unit', 'Unit price', 'Line total')
+    headers = ('Line', 'Item description', 'SKU', 'Product Code', 'Qty', 'Unit', 'Unit price', 'Line total')
     rows = [[text(name, column if index < 4 or index == 5 else column_right)
              for index, name in enumerate(headers)]]
     for number, line_entry in enumerate(lines, 1):
@@ -464,7 +464,7 @@ def purchase_invoice_body(width, *, invoice_details, receipt_details, buyer, sup
             ('RIGHTPADDING', (0, 0), (-1, -1), 10),
         ])
 
-    headers = ('Line', 'Item description', 'SKU', 'Prod No.', 'Qty', 'Unit', 'Unit price', 'Line total')
+    headers = ('Line', 'Item description', 'SKU', 'Product Code', 'Qty', 'Unit', 'Unit price', 'Line total')
     rows = [[text(name, column if index < 4 or index == 5 else column_right)
              for index, name in enumerate(headers)]]
     for number, line_entry in enumerate(lines, 1):

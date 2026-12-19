@@ -209,22 +209,35 @@ def test_product_number_ai_lookup_crud_procurement_and_routing(catalog):
 
     # Schema, orchestrator routing, and formatting coverage.
     for tool in ('get_product_details', 'upsert_product', 'update_product'):
+        assert 'product_code' in TOOL_SCHEMAS[tool]['parameters']['properties']
         assert 'product_number' in TOOL_SCHEMAS[tool]['parameters']['properties']
+    # product_code works natively alongside legacy product_number.
+    created_code = tools.upsert_product('Baby Soap AI', price=2650, product_code='  BP000001  ')
+    assert created_code['success'] and created_code['product_code'] == 'BP000001'
+    assert tools.get_product_details(product_code='bp000001')['product_id'] == created_code['product_id']
+    assert tools.search_products('BP000001')['inventory'][0]['product_code'] == 'BP000001'
+    assert tools.search_products('BP000999')['inventory'] == []
+    assert 'error' in tools.update_product(created_code['product_id'], product_code='BP000002', product_number='BP000003')
+    assert tools.update_product(created_code['product_id'], product_code='BP000002')['product_code'] == 'BP000002'
+
     agent = AIAgent(api_key='test')
     agent.set_system_prompt('Test')
+    assert 'product_code' in agent.conversation_history[0].content
     assert 'product_number' in agent.conversation_history[0].content
     orch = AgentOrchestrator(agent, {})
+    assert orch._contains_write_intent('clear the product code for widget')
     assert orch._contains_write_intent('clear the product number for widget')
-    offered = {t['function']['name'] for t in orch._filter_tools_for_query('find product number PN-100')}
+    offered = {t['function']['name'] for t in orch._filter_tools_for_query('find product code BP000001')}
     assert {'search_products', 'get_product_details'} <= offered
     formatted = orch._format_tool_results_for_user([{
         'function_name': 'search_products',
         'result': {'total_products': 1, 'inventory': [
-            {'product_id': 1, 'name': 'Widget', 'sku': 'AB-123', 'product_number': 'PN-100', 'barcode': '987'}
+            {'product_id': 1, 'name': 'Widget', 'sku': 'AB-123', 'product_code': 'PN-100', 'product_number': 'PN-100', 'barcode': '987'}
         ]},
-    }], 'find product number PN-100')
-    assert 'Product No.: PN-100' in formatted
+    }], 'find product code PN-100')
+    assert 'Product Code: PN-100' in formatted
     agent.chat = Mock()
     empty = [{'function_name': 'search_products', 'result': {'inventory': [], 'suggestions': ['Unrelated']}}]
+    assert orch._retry_empty_product_search(empty, [], 0, 'find product code BP000999') == empty
     assert orch._retry_empty_product_search(empty, [], 0, 'find product number PN-999') == empty
     agent.chat.assert_not_called()

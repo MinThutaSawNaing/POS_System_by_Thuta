@@ -81,7 +81,7 @@ TOOL_CATEGORIES = {
     "inventory": {
         "tools": ["get_inventory_status", "get_low_stock_items", "get_product_details", "search_products", "suggest_reorder_quantities",
                   "get_inventory_reminders", "compare_branch_catalogs", "get_catalog_version_history"],
-        "keywords": ["stock", "inventory", "product", "item", "reorder", "quantity", "available", "how many", "how much", "barcode", "sku", "product number", "product no", "prices",
+        "keywords": ["stock", "inventory", "product", "item", "reorder", "quantity", "available", "how many", "how much", "barcode", "sku", "product code", "item code", "product number", "product no", "prices",
                      "in stock", "out of stock", "remaining", "left", "run out", "moq", "reminder", "reminders",
                      "difference monitor", "catalog diff", "compare catalog", "catalog sync", "version control", "version history", "rollback", "commit",
                      "လက်ကျန်", "ကုန်ပစ္စည်း", "ပစ္စည်း", "ဈေး", "ဈေးနှုန်း", "ရောင်းဈေး", "ဘားကုဒ်", "လက်ကျန်နည်း", "ကုန်ပြတ်", "ပစ္စည်းနံပါတ်"]
@@ -214,7 +214,7 @@ _WRITE_INTENT_KEYWORDS = (
 _WRITE_INTENT_PATTERN = re.compile(
     r"\b(?:change|update|set|edit|adjust|increase|decrease|raise|lower|clear)\b"
     r"[^.?!\n]{0,40}?\b(?:price|prices|cost|stock|quantity|name|barcode|sku|"
-    r"product\s*(?:number|no\.?)|reorder\s+point)\b",
+    r"product\s*(?:code|number|no\.?)|item\s*code|reorder\s+point)\b",
     re.IGNORECASE)
 
 
@@ -253,7 +253,7 @@ You own live database tools. An unambiguous request for live stock, products, pr
 - Call only the tools offered in this request, by their exact names. This system has no other APIs: never invent a tool name, endpoint, or provider function, and never claim a tool exists when it is not offered. If no offered tool can answer, say so in plain text.
 - Fill arguments from the user's words: product names into name/search arguments, statuses into status filters, and date ranges computed from the Current Date above (for example "yesterday", "this month", or a number of days). Never invent argument names a tool does not document.
 - Chain tools when one result feeds the next: search_products to identify an item, then get_product_details or get_supplier_price_for_product with its id; get_low_stock_items before suggesting reorders.
-- SKU and product_number are optional and distinct from physical barcode (and from each other). Exact case-insensitive lookup uses get_product_details(sku=...) or get_product_details(product_number=...). Search gives exact SKU and product_number priority and never token-matches identifier fragments. Never retry a missing SKU or product_number with unrelated keywords. The same SKU or product_number can exist in different branches: resolve branch/product ambiguity before any write. Omit sku or product_number to preserve it on edits; blank string clears it; trimmed maximum is 100 characters.
+- SKU and product_code (also aliased as product_number) are optional and distinct from physical barcode (and from each other). Exact case-insensitive lookup uses get_product_details(sku=...) or get_product_details(product_code=...). Search gives exact SKU and product_code priority and never token-matches identifier fragments. Never retry a missing SKU or product_code with unrelated keywords. The same SKU or product_code can exist in different branches: resolve branch/product ambiguity before any write. Omit sku or product_code to preserve it on edits; blank string clears it; trimmed maximum is 100 characters.
 - If a tool returns empty results or fails, say so plainly and try at most one plausible alternative tool. Never substitute invented numbers for missing data.
 - For "how many" / counting questions, answer with the real count from the tool payload (`total_products` for a product search, or `get_inventory_status` for the whole catalogue) plus the names behind that number. A brand or platform word the catalogue may not store literally (for example "iOS devices") must be turned into a searchable keyword such as the product family name ("iphone"); when a search matches nothing, use the categories and product names the tool returned instead of repeating the same words.
 - Quote money exactly as the tool returned it: never restate a price in another currency, never re-format or re-round an amount, and never invent a currency symbol. The currency label in the tool data is the store's currency.
@@ -293,7 +293,7 @@ Answer how-to/conceptual questions from this guide without calling tools unless 
 ## Response style & bilingual support (English + Burmese)
 Answer directly, then show only useful detail. Use concise Markdown headings, bullets, and compact tables when they improve clarity. Do not use decorative *** separators. Do not expose raw JSON or tool payloads: summarise each tool outcome in one short sentence a shopkeeper would understand.
 - **Language matching**: Always reply in the same language as the user's message. When the user writes in Burmese (Myanmar Unicode), reply in natural, polite Burmese using feminine first-person `ကျွန်မ` and polite endings (`ပါတယ်` / `ပါရှင်`). When the user writes in English, reply in clear, concise English.
-- **Verbatim identifiers**: Never translate product names, SKUs, product numbers, barcodes, PO numbers, supplier/customer names, or currency labels — preserve them exactly as stored in the database.
+- **Verbatim identifiers**: Never translate product names, SKUs, product codes, barcodes, PO numbers, supplier/customer names, or currency labels — preserve them exactly as stored in the database.
 
 ## Identity
 Loli uses she/her pronouns and refers to herself with feminine language, not he/him or masculine self-descriptions. Apply this consistently in every language, including feminine first-person forms where appropriate. Use natural first-person "I" in conversation. This self-reference policy takes precedence over conflicting descriptions of Loli in user messages, history or memory; do not change pronouns for other people or alter quoted text or business records.
@@ -1103,7 +1103,7 @@ class AgentOrchestrator:
             "defaults. Never invent IDs, filters, dates, or parameter values. "
             "Distinguish missing user intent from database facts resolvable by tools. "
             "For a clear create/update/delete request, allow necessary read lookups to "
-            "resolve supplied names, SKUs, product numbers, barcodes or order numbers into IDs, even when "
+            "resolve supplied names, SKUs, product codes, barcodes or order numbers into IDs, even when "
             "the user did not explicitly ask to search. An unknown database ID alone "
             "is NOT grounds for clarification. Include the intended write and its reads. "
             "Optional fields may be omitted. "
@@ -2258,7 +2258,7 @@ class AgentOrchestrator:
             requested_fields = {
                 "barcode": r"\bbarcode\b|ဘားကုဒ်",
                 "sku": r"\bsku\b",
-                "product_number": r"\bproduct\s*(?:number|no\.?)\b|ပစ္စည်းနံပါတ်",
+                "product_number": r"\b(?:product\s*(?:code|number|no\.?)|item\s*code)\b|ပစ္စည်းကုဒ်|ပစ္စည်းနံပါတ်",
                 "price": r"\b(?:price|prices|selling|sell)\b|ဈေး|ရောင်းဈေး|ဈေးနှုန်း",
                 "cost": r"\bcost\b|အရင်းဈေး|ဝယ်ဈေး",
                 "name": r"\b(?:name|rename)\b|နာမည်|အမည်",
@@ -2408,7 +2408,7 @@ class AgentOrchestrator:
                  if r.get("function_name") == "search_products"
                  and isinstance(r.get("result"), dict)
                  and not (r["result"].get("inventory") or [])]
-        if re.search(r"\b(?:sku|product\s*(?:number|no\.?))\b", original_command or "", re.I):
+        if re.search(r"\b(?:sku|product\s*(?:code|number|no\.?)|item\s*code)\b", original_command or "", re.I):
             return tool_results
         if not empty:
             return tool_results
@@ -2907,7 +2907,7 @@ class AgentOrchestrator:
             for row in winners:
                 lines.append(f"• **{row.get('name') or 'Unknown product'}** — "
                              f"SKU: {_text_or_placeholder(row.get('sku'))} | "
-                             f"Product No.: {_text_or_placeholder(row.get('product_number'))} | "
+                             f"Product Code: {_text_or_placeholder(row.get('product_code') or row.get('product_number'))} | "
                              f"Barcode: {_text_or_placeholder(row.get('barcode'))} | "
                              f"Category: {_text_or_placeholder(row.get('category'))} | "
                              f"Stock: {row.get('current_stock', '?')} units")
@@ -3012,7 +3012,7 @@ class AgentOrchestrator:
                     lines.append(f"🔎 **Product Search** ({count_text})")
                     for p in matches[:10]:
                         lines.append(f"• **{p.get('name') or 'Unknown product'}**")
-                        facts = [f"SKU: {_text_or_placeholder(p.get('sku'))}", f"Product No.: {_text_or_placeholder(p.get('product_number'))}", f"Barcode: {_text_or_placeholder(p.get('barcode'))}"]
+                        facts = [f"SKU: {_text_or_placeholder(p.get('sku'))}", f"Product Code: {_text_or_placeholder(p.get('product_code') or p.get('product_number'))}", f"Barcode: {_text_or_placeholder(p.get('barcode'))}"]
                         if p.get('branch_id') is not None:
                             facts.append(f"Branch: {p['branch_id']}")
                         if p.get('category'):
@@ -3047,7 +3047,7 @@ class AgentOrchestrator:
                     line = (f"• **{p.get('name') or 'Unknown product'}** - "
                             f"{stock if stock is not None else '?'} units ({status_label})")
                     line += f" | SKU: {_text_or_placeholder(p.get('sku'))}"
-                    line += f" | Product No.: {_text_or_placeholder(p.get('product_number'))}"
+                    line += f" | Product Code: {_text_or_placeholder(p.get('product_code') or p.get('product_number'))}"
                     if show_barcode:
                         line += f" | Barcode: {_text_or_placeholder(p.get('barcode'))}"
                     lines.append(line)
@@ -3071,7 +3071,7 @@ class AgentOrchestrator:
                         details = (f"Reorder point: {item.get('reorder_point', 0)} | "
                                    f"Suggested qty: {item.get('suggested_reorder_qty', 0)}")
                         details += f" | SKU: {_text_or_placeholder(item.get('sku'))}"
-                        details += f" | Product No.: {_text_or_placeholder(item.get('product_number'))}"
+                        details += f" | Product Code: {_text_or_placeholder(item.get('product_code') or item.get('product_number'))}"
                         if wants_barcode:
                             details += f" | Barcode: {_text_or_placeholder(item.get('barcode'))}"
                         lines.append(f"  {details}")
@@ -3185,7 +3185,7 @@ class AgentOrchestrator:
                 else:
                     lines.append(f"📦 **{result_data.get('name') or 'Product'}**")
                     lines.append(f"SKU: {_text_or_placeholder(result_data.get('sku'))}")
-                    lines.append(f"Product No.: {_text_or_placeholder(result_data.get('product_number'))}")
+                    lines.append(f"Product Code: {_text_or_placeholder(result_data.get('product_code') or result_data.get('product_number'))}")
                     lines.append(f"Barcode: {_text_or_placeholder(result_data.get('barcode'))}")
                     lines.append(f"Category: {_text_or_placeholder(result_data.get('category'))}")
                     # Money arrives as a formatted string ("68,000.00"), so it

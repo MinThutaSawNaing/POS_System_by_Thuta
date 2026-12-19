@@ -90,6 +90,7 @@ def low_stock_records(Product, branch_id):
             'name': product.name,
             'barcode': product.barcode,
             'sku': getattr(product, 'sku', None),
+            'product_code': getattr(product, 'product_number', None),
             'product_number': getattr(product, 'product_number', None),
             'category': product.category,
             'current_stock': current,
@@ -105,6 +106,7 @@ def inventory_records(Product, branch_id):
     return [{
         'barcode': product.barcode,
         'sku': getattr(product, 'sku', None),
+        'product_code': getattr(product, 'product_number', None),
         'product_number': getattr(product, 'product_number', None),
         'product_name': product.name,
         'category': product.category,
