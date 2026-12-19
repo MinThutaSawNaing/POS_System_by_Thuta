@@ -466,9 +466,9 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                     "type": "string",
                     "description": "Alternative: the barcode of the product."
                 },
-                "sku": {"type": "string", "description": "Alternative: exact case-insensitive SKU in the active branch, distinct from barcode."},
-                "product_code": {"type": "string", "description": "Alternative: exact case-insensitive product code (e.g. BP000001) in the active branch, distinct from barcode and SKU."},
-                "product_number": {"type": "string", "description": "Alias for product_code (legacy name)."}
+                "sku": {"type": "string", "description": "Exact SKU (branch-local, case-insensitive)."},
+                "product_code": {"type": "string", "description": "Exact product code (e.g. BP000001)."},
+                "product_number": {"type": "string", "description": "Alias for product_code."}
             }
         }
     },
@@ -558,9 +558,9 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                 "reorder_point": {"type": "integer", "description": "Reorder point, >= 0. Default 10."},
                 "reorder_quantity": {"type": "integer", "description": "Reorder quantity, >= 0. Default 50."},
                 "barcode": {"type": "string", "description": "Optional barcode."},
-                "sku": {"type": "string", "description": "Optional branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."},
-                "product_code": {"type": "string", "description": "Optional branch-unique product code (e.g. BP000001, case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."},
-                "product_number": {"type": "string", "description": "Alias for product_code (legacy name)."},
+                "sku": {"type": "string", "description": "Optional branch-unique SKU (max 100 chars; blank clears; omit keeps)."},
+                "product_code": {"type": "string", "description": "Optional branch-unique product code (e.g. BP000001, max 100 chars; blank clears; omit keeps)."},
+                "product_number": {"type": "string", "description": "Alias for product_code."},
                 "product_id": {"type": "integer", "description": "Provide to update an existing product instead of creating one."}
             },
             "required": ["name", "price"]
@@ -714,9 +714,9 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                 "product_id": {"type": "integer", "description": "The product to edit (find it with search_products)."},
                 "name": {"type": "string", "description": "New product name, for a rename."},
                 "barcode": {"type": "string", "description": "New barcode value."},
-                "sku": {"type": "string", "description": "New branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."},
-                "product_code": {"type": "string", "description": "New branch-unique product code (e.g. BP000001, case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."},
-                "product_number": {"type": "string", "description": "Alias for product_code (legacy name)."},
+                "sku": {"type": "string", "description": "New branch-unique SKU (max 100 chars; blank clears; omit keeps)."},
+                "product_code": {"type": "string", "description": "New branch-unique product code (e.g. BP000001, max 100 chars; blank clears; omit keeps)."},
+                "product_number": {"type": "string", "description": "Alias for product_code."},
                 "category": {"type": "string", "description": "Category name to move the product into."},
                 "price": {"type": "number", "description": "New selling price, >= 0."},
                 "cost": {"type": "number", "description": "New unit cost, >= 0."},

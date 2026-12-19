@@ -1290,15 +1290,15 @@ Get detailed information about a specific product including stock, pricing, and 
     },
     "sku": {
       "type": "string",
-      "description": "Alternative: exact case-insensitive SKU in the active branch, distinct from barcode."
+      "description": "Exact SKU (branch-local, case-insensitive)."
     },
     "product_code": {
       "type": "string",
-      "description": "Alternative: exact case-insensitive product code (e.g. BP000001) in the active branch, distinct from barcode and SKU."
+      "description": "Exact product code (e.g. BP000001)."
     },
     "product_number": {
       "type": "string",
-      "description": "Alias for product_code (legacy name)."
+      "description": "Alias for product_code."
     }
   }
 }
@@ -2571,15 +2571,15 @@ Rename or partially edit one existing product: name, barcode, SKU, product code,
     },
     "sku": {
       "type": "string",
-      "description": "New branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."
+      "description": "New branch-unique SKU (max 100 chars; blank clears; omit keeps)."
     },
     "product_code": {
       "type": "string",
-      "description": "New branch-unique product code (e.g. BP000001, case insensitive), max 100 characters after trimming. Blank clears it; omit to preserve."
+      "description": "New branch-unique product code (e.g. BP000001, max 100 chars; blank clears; omit keeps)."
     },
     "product_number": {
       "type": "string",
-      "description": "Alias for product_code (legacy name)."
+      "description": "Alias for product_code."
     },
     "category": {
       "type": "string",
@@ -2946,15 +2946,15 @@ Create a product or update an existing product's price, cost, tax rate, stock, c
     },
     "sku": {
       "type": "string",
-      "description": "Optional branch-unique SKU (case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."
+      "description": "Optional branch-unique SKU (max 100 chars; blank clears; omit keeps)."
     },
     "product_code": {
       "type": "string",
-      "description": "Optional branch-unique product code (e.g. BP000001, case insensitive), max 100 characters after trimming. Blank clears it; omission preserves it on update."
+      "description": "Optional branch-unique product code (e.g. BP000001, max 100 chars; blank clears; omit keeps)."
     },
     "product_number": {
       "type": "string",
-      "description": "Alias for product_code (legacy name)."
+      "description": "Alias for product_code."
     },
     "product_id": {
       "type": "integer",

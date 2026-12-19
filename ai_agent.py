@@ -432,11 +432,9 @@ class AIAgent:
         self.conversation_history = [m for m in self.conversation_history if m.role != "system"]
         # Add new system message at the beginning
         sku_guidance = (
-            "\nSKU and product_code (also aliased as product_number) are optional branch-scoped product identifiers, distinct from the physical barcode and from each other. "
-            "Use get_product_details(sku=...) or get_product_details(product_code=...) for exact case-insensitive lookup; never substitute a "
-            "similar SKU/product_code or retry a missing SKU/product_code as unrelated name tokens. Resolve branch/product "
-            "ambiguity before writes. Each is unique only within a branch. Omit sku or product_code to preserve it "
-            "on edits, or pass a blank string to clear it; maximum trimmed length is 100."
+            "\nSKU and product_code (alias product_number) are optional branch-unique IDs distinct from the physical barcode. "
+            "Use get_product_details(sku=...) or get_product_details(product_code=...) for exact lookup; never retry a missing code as name words. "
+            "Resolve branch ambiguity before writes. Omit to preserve, blank clears, max 100 chars."
         )
         self.conversation_history.insert(0, Message(role="system", content=prompt + sku_guidance))
         
