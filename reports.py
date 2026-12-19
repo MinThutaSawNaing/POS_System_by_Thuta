@@ -504,6 +504,18 @@ def category_display(record: Mapping[str, Any]) -> str:
     return category
 
 
+def top_level_category_display(record: Mapping[str, Any]) -> str:
+    """Top-level category (root group) label for reports and exports."""
+    explicit = str(record.get("top_level_category") or "").strip()
+    if explicit:
+        return explicit
+    full = category_display(record)
+    if full == "Uncategorized":
+        return "Uncategorized"
+    parts = [part.strip() for part in full.split("/") if part.strip()]
+    return parts[0] if parts else full
+
+
 def build_product_catalog_report(
     records: Iterable[Mapping[str, Any]],
     *,
@@ -519,6 +531,8 @@ def build_product_catalog_report(
     """Build a simple catalog list for checking products outside the dashboard."""
     rows = []
     for record in records:
+        category_absent = not (str(record.get("category_path") or "").strip()
+                               or str(record.get("category") or "").strip())
         row = {
             "branch": record.get("branch"),
             "branch_code": record.get("branch_code"),
@@ -526,10 +540,10 @@ def build_product_catalog_report(
             "sku": record.get("sku"),
             "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
             "product_name": str(record.get("product_name") or ""),
+            "top_level_category": top_level_category_display(record),
             "parent_category": record.get("parent_category"),
             "category": category_display(record),
-            "_category_absent": not (str(record.get("category_path") or "").strip()
-                                     or str(record.get("category") or "").strip()),
+            "_category_absent": category_absent,
             "price": round_money_value(record.get("price")),
             "stock": int(round(number_value(record.get("stock")))),
             "unit": record.get("unit"),
@@ -551,6 +565,7 @@ def build_product_catalog_report(
             column("sku", "SKU", width=18),
             column("product_number", "Product Code", width=18),
             column("product_name", "Product Name", width=32),
+            column("top_level_category", "Top Level Category (Group)", width=24),
             column("category", "Category", width=32),
             column("price", "Selling Price", width=14, align="right", kind="money"),
             *((column("cost", "Cost", width=13, align="right", kind="money"),)
@@ -636,6 +651,7 @@ LOW_STOCK_COLUMNS = (
     column("barcode", "Barcode", width=18),
     column("sku", "SKU", width=18),
     column("product_number", "Product Code", width=18),
+    column("top_level_category", "Top Level Category (Group)", width=22),
     column("category", "Category", width=18),
     column("current_stock", "On hand", width=10, align="right", kind="int"),
     column("reorder_point", "Reorder at", width=11, align="right", kind="int"),
@@ -672,6 +688,7 @@ def build_low_stock_report(
             "barcode": record.get("barcode"),
             "sku": record.get("sku"),
             "product_number": record.get("product_code") if record.get("product_code") is not None else record.get("product_number"),
+            "top_level_category": top_level_category_display(record),
             "category": category_display(record),
             "_category_absent": not (str(record.get("category_path") or "").strip()
                                      or str(record.get("category") or "").strip()),
@@ -1333,7 +1350,7 @@ def _write_worksheet(
             align = str(entry.get("align") or "left")
             cell_format = number_formats[(align, kind)]
             value = row.get(entry.get("key"))
-            if entry.get("key") == "category" and row.get("_category_absent"):
+            if entry.get("key") in ("category", "top_level_category") and row.get("_category_absent"):
                 # Editable exports retain absence; a real category named
                 # Uncategorized must never be mistaken for a placeholder.
                 worksheet.write_string(excel_row, index, "", cell_format)

@@ -163,14 +163,15 @@ async function fetch(url) {
     assert result['passed']
 
 
-def test_product_management_headers_and_modals_use_one_full_path_category():
+def test_product_management_headers_and_modals_use_top_level_group_and_full_path_category():
     section = SOURCE.split('<!-- Products Section -->', 1)[1].split('<!-- Branch Inventory Section -->', 1)[0]
     assert '<th>Selling Price</th>' in section
     assert '<th data-capability="admin">Cost</th>' in section
+    assert section.count('<th>Top Level Category (Group)</th>') == 1
     assert section.count('<th>Category</th>') == 1
     assert 'Group / Parent Category' not in SOURCE
     assert 'Parent Category / Group' not in SOURCE
-    assert 'colspan="14"' not in section
+    assert 'colspan="14"' in section
     add_modal = SOURCE.split('id="addProductModal"', 1)[1].split('id="editProductModal"', 1)[0]
     edit_modal = SOURCE.split('id="editProductModal"', 1)[1].split('<!-- Add Category Modal', 1)[0]
     assert 'Selling Price <span class="text-danger">*</span>' in add_modal
@@ -181,7 +182,7 @@ def test_product_management_headers_and_modals_use_one_full_path_category():
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='Node.js is required')
-def test_products_table_renders_selling_price_cost_and_full_category_path():
+def test_products_table_renders_selling_price_cost_group_and_full_category_path():
     functions = '\n'.join(_function(SOURCE, name) for name in (
         'parsePagedResponse', 'renderProductsResponse', 'syncProductSelectionUi',
         'getProductPageCheckboxes',
@@ -207,6 +208,7 @@ function renderPagination() {}
 renderProductsResponse({
   items: [
     {id: 1, name: 'iPhone 18', price: 1200, cost: 950, stock: 5, tax_rate: 5,
+     top_level_category: 'Electronics',
      category_path: 'Electronics / iOS / iPhones', parent_category: 'Old parent', category: 'iPhones'},
     {id: 2, name: 'Charger', price: 25, stock: 12, tax_rate: 0,
      parent_category: null, category: 'Accessories'},
@@ -215,10 +217,12 @@ renderProductsResponse({
 });
 assert.ok(table.rows[0].innerHTML.includes('$1200.00'));
 assert.ok(table.rows[0].innerHTML.includes('$950.00'));
+assert.ok(table.rows[0].innerHTML.includes('<td class="text-break">Electronics</td>'));
 assert.ok(table.rows[0].innerHTML.includes('Electronics / iOS / iPhones'));
 assert.ok(!table.rows[0].innerHTML.includes('Old parent'));
-assert.equal((table.rows[0].innerHTML.match(/<td\b/g) || []).length, 13);
+assert.equal((table.rows[0].innerHTML.match(/<td\b/g) || []).length, 14);
 assert.ok(table.rows[0].innerHTML.includes('5.00%'));
+assert.ok(table.rows[1].innerHTML.includes('<td class="text-break">Accessories</td>'));
 assert.ok(table.rows[1].innerHTML.includes('—'));
 admin = false;
 renderProductsResponse({
@@ -226,6 +230,7 @@ renderProductsResponse({
   total_pages: 1,
 });
 assert.ok(table.rows[0].innerHTML.includes('data-capability="admin" hidden'));
+assert.ok(table.rows[0].innerHTML.includes('<td class="text-break">Electronics</td>'));
 assert.ok(table.rows[0].innerHTML.includes('Electronics / Cables'));
 renderProductsResponse({items: [{id: 4, name: 'No category', price: 1, stock: 1}], total_pages: 1});
 assert.ok(table.rows[0].innerHTML.includes('Uncategorized'));

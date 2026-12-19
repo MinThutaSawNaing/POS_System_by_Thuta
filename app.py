@@ -1385,6 +1385,14 @@ def category_paths_for_products(products):
     return result
 
 
+def _top_level_from_path(path_value):
+    text_value = str(path_value or '').strip()
+    if not text_value:
+        return None
+    parts = [part.strip() for part in text_value.split('/') if part.strip()]
+    return parts[0] if parts else text_value
+
+
 def serialize_product(product, category_path_map=None):
     category_path = None
     parent_category = None
@@ -1399,6 +1407,8 @@ def serialize_product(product, category_path_map=None):
     elif product.category:
         category_path = product.category
 
+    top_level_category = _top_level_from_path(category_path)
+
     data = {
         'id': product.id,
         'sku': product.sku,
@@ -1410,6 +1420,7 @@ def serialize_product(product, category_path_map=None):
         'cost': product.cost,
         'stock': product.stock,
         'category': product.category_ref.name if product.category_ref else product.category,
+        'top_level_category': top_level_category,
         'parent_category': parent_category,
         'category_path': category_path,
         'category_id': product.category_id,
@@ -2300,6 +2311,7 @@ class Category(db.Model):
             'parent_id': self.parent_id,
             'parent_name': self.parent.name if self.parent else None,
             'parent_path': ' / '.join(node.name for node in chain[:-1]) if len(chain) > 1 else None,
+            'top_level_category': chain[0].name if chain else self.name,
             # Full shelf path and nesting depth, so the dashboard can indent
             # trees and the POS can explain a deep subcategory on hover.
             'path': ' / '.join(node.name for node in chain) if chain else self.name,
@@ -6179,6 +6191,7 @@ def api_categories():
             path, depth = paths.get(row['id'], (row['name'], 0))
             row['path'], row['depth'] = path, depth
             row['parent_path'] = path.rsplit(' / ', 1)[0] if depth > 0 and ' / ' in path else None
+            row['top_level_category'] = _top_level_from_path(path) or row['name']
         if request.args.get('counts', 'true').lower() != 'false':
             category_ids = [c.id for c in categories]
             product_counts = dict(db.session.query(Product.category_id, func.count(Product.id))
@@ -7286,6 +7299,7 @@ def export_product_catalog():
         'product_code': product.product_number,
         'product_number': product.product_number,
         'product_name': product.name,
+        'top_level_category': _top_level_from_path(path_map.get(product.category_id, (None, None))[0] if product.category_id else product.category),
         'parent_category': path_map.get(product.category_id, (None, None))[1] if product.category_id else None,
         'category_path': path_map.get(product.category_id, (None, None))[0] if product.category_id else None,
         'category': product.category_ref.name if product.category_ref else product.category,
@@ -11571,6 +11585,7 @@ def api_suppliers():
             'is_active': bool(s.is_active),
             'notes': s.notes,
             'category': s.category_ref.name if s.category_ref else s.category,
+            'top_level_category': _top_level_from_path(path_map.get(s.category_id, (s.category, None))[0]),
             'category_path': path_map.get(s.category_id, (s.category, None))[0],
             'parent_category': path_map.get(s.category_id, (None, None))[1],
             'category_id': s.category_id,
@@ -11678,6 +11693,7 @@ def api_single_supplier(supplier_id):
             'is_active': bool(supplier.is_active),
             'notes': supplier.notes,
             'category': supplier.category_ref.name if supplier.category_ref else supplier.category,
+            'top_level_category': _top_level_from_path(category_path),
             'category_path': category_path,
             'parent_category': parent_category,
             'category_id': supplier.category_id,

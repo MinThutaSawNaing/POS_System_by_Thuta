@@ -70,6 +70,7 @@ class SupplierCategoryPresentationTests(unittest.TestCase):
             for row in (rows[supplier.id], response.get_json()):
                 self.assertEqual(row['category'], leaf.name)
                 self.assertEqual(row['category_id'], leaf.id)
+                self.assertEqual(row['top_level_category'], root.name)
                 self.assertEqual(row['category_path'], root.name + ' / ' + leaf.name)
                 self.assertEqual(row['parent_category'], root.name)
 

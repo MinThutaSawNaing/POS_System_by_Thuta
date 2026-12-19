@@ -141,6 +141,15 @@ ID from another branch cannot accidentally filter the new catalog. Categories
 are branch-local: switch from **All active branches** to the current branch to
 use the hierarchy filter.
 
+Product Management, Category Management, Suppliers, Excel/PDF exports, the
+editable sync workbook, and the blank import template all include a
+**Top Level Category (Group)** column beside **Category** so users coming from
+legacy software can view and import by top-level group while keeping the full
+nested category path. On import, if **Top Level Category (Group)** is filled and
+**Category** contains only a subcategory (without that top-level prefix), they
+are combined automatically (`Group / Subcategory`); re-importing an exported
+file with both columns keeps the existing path unchanged.
+
 The **Products** tab has a checkbox on every row and one in the header:
 
 - The header checkbox selects every product on the current page; ticking rows

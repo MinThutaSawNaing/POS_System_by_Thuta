@@ -41,16 +41,22 @@ try {
     {id: 2, name: 'Other', price: 2, stock: 1},
   ], total_pages: 1});
   const headers = [...document.querySelectorAll('thead th')];
+  const groupIndex = headers.findIndex(th => th.textContent.trim() === 'Top Level Category (Group)');
   const categoryIndex = headers.findIndex(th => th.textContent.trim() === 'Category');
+  check(groupIndex >= 0, 'Top Level Category (Group) header required');
   check(categoryIndex >= 0, 'Category header required');
   check(headers.filter(th => th.textContent.trim() === 'Category').length === 1, 'One category column');
   const rows = document.querySelectorAll('#products-table tr');
+  const groupCell = rows[0].cells[groupIndex];
   const cell = rows[0].cells[categoryIndex];
   check(rows[0].cells.length === headers.length, 'Headers and cells must align');
+  check(groupCell.textContent === 'Electronics', 'Top-level category (Group) must show root');
   check(cell.textContent === path, 'Full path must survive rendering');
+  check(getComputedStyle(groupCell).display !== 'none', 'Top-level category must stay visible on phones');
   check(getComputedStyle(cell).display !== 'none', 'Category must stay visible on phones');
   check(getComputedStyle(cell).whiteSpace !== 'nowrap', 'Long paths must wrap');
   check(!cell.querySelector('special'), 'Category markup must be escaped');
+  check(rows[1].cells[groupIndex].textContent === '—', 'Empty top-level group placeholder');
   check(rows[1].cells[categoryIndex].textContent === 'Uncategorized', 'Empty category label');
   document.body.dataset.testResult = 'passed';
 } catch (error) {

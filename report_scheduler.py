@@ -97,6 +97,8 @@ def low_stock_records(Product, branch_id):
         if current > point:
             continue
         suggested = max(int(product.reorder_quantity or 0), 0) or max(point - current, 1)
+        cat_path = _product_category_path(product)
+        top_level = str(cat_path).split('/')[0].strip() if cat_path and str(cat_path).strip() else None
         items.append({
             'name': product.name,
             'barcode': product.barcode,
@@ -104,7 +106,8 @@ def low_stock_records(Product, branch_id):
             'product_code': getattr(product, 'product_number', None),
             'product_number': getattr(product, 'product_number', None),
             'category': product.category,
-            'category_path': _product_category_path(product),
+            'top_level_category': top_level,
+            'category_path': cat_path,
             'current_stock': current,
             'reorder_point': point,
             'suggested_reorder_qty': suggested,
@@ -115,19 +118,25 @@ def low_stock_records(Product, branch_id):
 
 
 def inventory_records(Product, branch_id):
-    return [{
-        'barcode': product.barcode,
-        'sku': getattr(product, 'sku', None),
-        'product_code': getattr(product, 'product_number', None),
-        'product_number': getattr(product, 'product_number', None),
-        'product_name': product.name,
-        'category': product.category,
-        'category_path': _product_category_path(product),
-        'price': float(product.price or 0),
-        'stock': int(product.stock or 0),
-        'unit': getattr(product, 'unit', None),
-        'tax_rate': float(getattr(product, 'tax_rate', 0) or 0),
-    } for product in Product.query.filter_by(branch_id=branch_id).order_by(Product.name).all()]
+    records = []
+    for product in Product.query.filter_by(branch_id=branch_id).order_by(Product.name).all():
+        cat_path = _product_category_path(product)
+        top_level = str(cat_path).split('/')[0].strip() if cat_path and str(cat_path).strip() else None
+        records.append({
+            'barcode': product.barcode,
+            'sku': getattr(product, 'sku', None),
+            'product_code': getattr(product, 'product_number', None),
+            'product_number': getattr(product, 'product_number', None),
+            'product_name': product.name,
+            'category': product.category,
+            'top_level_category': top_level,
+            'category_path': cat_path,
+            'price': float(product.price or 0),
+            'stock': int(product.stock or 0),
+            'unit': getattr(product, 'unit', None),
+            'tax_rate': float(getattr(product, 'tax_rate', 0) or 0),
+        })
+    return records
 
 
 def sales_records(Sale, User, Branch, branch_id, days=7):

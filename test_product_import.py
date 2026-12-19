@@ -133,7 +133,7 @@ class ProductImportTests(unittest.TestCase):
         from product_import import _xlsx
         header = next(cells for number, cells in _xlsx(response.data)[0] if number == 1)
         self.assertEqual([cell[0] for cell in header],
-                         ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
+                         ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate', 'Photo'])
         content = workbook([['Name', 'Barcode', 'Price', 'Unit', 'Stock'], ['Tea', '0000123', 12.5, 'pc', 99]])
         response = self.post('preview', content)
         self.assertEqual(response.status_code, 200, response.get_json())
@@ -698,16 +698,41 @@ class ProductImportTests(unittest.TestCase):
         with patch.object(self.m, 'build_product_catalog_report', wraps=self.m.build_product_catalog_report) as build:
             response = self.client.get('/api/products/export?format=xlsx')
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(build.call_args.args[0][0]['top_level_category'], 'Root')
         self.assertEqual(build.call_args.args[0][0]['category_path'], 'Root / Middle / Leaf')
         with ZipFile(io.BytesIO(response.data)) as archive:
             strings = archive.read('xl/sharedStrings.xml').decode('utf-8')
+        self.assertIn('Top Level Category (Group)', strings)
         self.assertIn('Root / Middle / Leaf', strings)
         self.assertNotIn('Group / Parent Category', strings)
+        # Re-importing the exported catalog roundtrips cleanly with Top Level Category (Group).
+        roundtrip = self.post('preview', response.data).get_json()
+        self.assertEqual(roundtrip['preview']['summary'], {'create': 0, 'update': 0, 'skip': 1, 'error': 0}, roundtrip)
         after = self.client.get(f'/api/products/{product.id}').get_json()
-        for key in ('category_id', 'category', 'parent_category', 'category_path'):
+        for key in ('category_id', 'category', 'top_level_category', 'parent_category', 'category_path'):
             self.assertEqual(after[key], before[key])
         self.assertEqual(after['category_id'], leaf.id)
+        self.assertEqual(after['top_level_category'], 'Root')
         self.assertEqual(after['category'], 'Leaf')
+
+    def test_import_combines_split_top_level_group_and_subcategory(self):
+        content = workbook([
+            ['Name', 'Price', 'Top Level Category (Group)', 'Category'],
+            ['Cola Can', 2.5, 'Beverages', 'Soft Drinks / Cola'],
+            ['Water Bottle', 1.0, 'Beverages', ''],
+        ])
+        preview = self.post('preview', content, create_categories='true').get_json()
+        self.assertEqual(preview['preview']['summary'], {'create': 2, 'update': 0, 'skip': 0, 'error': 0}, preview)
+        commit = self.post('commit', content, preview_token=preview['preview_token'], create_categories='true').get_json()
+        self.assertTrue(commit['success'], commit)
+        cola = self.client.get('/api/products?q=Cola%20Can').get_json()
+        cola_item = next(item for item in (cola['items'] if isinstance(cola, dict) else cola) if item['name'] == 'Cola Can')
+        self.assertEqual(cola_item['top_level_category'], 'Beverages')
+        self.assertEqual(cola_item['category_path'], 'Beverages / Soft Drinks / Cola')
+        water = self.client.get('/api/products?q=Water%20Bottle').get_json()
+        water_item = next(item for item in (water['items'] if isinstance(water, dict) else water) if item['name'] == 'Water Bottle')
+        self.assertEqual(water_item['top_level_category'], 'Beverages')
+        self.assertEqual(water_item['category_path'], 'Beverages')
 
     def test_catalog_export_absent_category_roundtrips_as_blank(self):
         self.product(category=None, category_id=None)
@@ -985,24 +1010,25 @@ class ProductImportTests(unittest.TestCase):
         header = [cell[0] for cell in rows[0][1]]
         self.assertEqual(header, [
             'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Code',
-            'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
+            'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate', 'Photo',
         ])
         downloaded_by_id = {cells[0][0]: [c[0] for c in cells] for _, cells in rows[1:]}
         self.assertEqual(downloaded_by_id[str(tea.id)][3], '0001')
-        self.assertEqual(downloaded_by_id[str(tea.id)][8], 'Drinks / Tea')
+        self.assertEqual(downloaded_by_id[str(tea.id)][8], 'Drinks')
+        self.assertEqual(downloaded_by_id[str(tea.id)][9], 'Drinks / Tea')
         self.assertEqual(float(downloaded_by_id[str(tea.id)][7]), 60.0)
         self.assertEqual(downloaded_by_id[str(loose.id)][3], '')
 
         edited = workbook([
             header,
             # Unchanged row -> should be detected as skip (No catalog changes)
-            [str(tea.id), '', 'Green Tea', '0001', 'SKU-1', '', 100, 60, 'Drinks / Tea', 'pc', 0, ''],
+            [str(tea.id), '', 'Green Tea', '0001', 'SKU-1', '', 100, 60, 'Drinks', 'Drinks / Tea', 'pc', 0, ''],
             # Barcode-less product matched via Product ID -> rename + raise price + lower cost
-            [str(loose.id), '', 'Brown Sugar', '', '', '', 75, 25, '', '', 0, ''],
+            [str(loose.id), '', 'Brown Sugar', '', '', '', 75, 25, '', '', '', 0, ''],
             # Explicit delete
-            [str(drop.id), 'delete', 'Discontinued', '0009', 'SKU-9', '', 20, 10, '', '', 0, ''],
+            [str(drop.id), 'delete', 'Discontinued', '0009', 'SKU-9', '', 20, 10, '', '', '', 0, ''],
             # Brand-new product (blank Product ID)
-            ['', '', 'New Coffee', '0010', 'SKU-10', 'PN-0010', 200, 110, 'Drinks / Tea', 'pc', 5, ''],
+            ['', '', 'New Coffee', '0010', 'SKU-10', 'PN-0010', 200, 110, 'Drinks', 'Drinks / Tea', 'pc', 5, ''],
         ])
         preview_resp = self.post('preview', edited, duplicate_mode='update')
         self.assertEqual(preview_resp.status_code, 200, preview_resp.get_json())

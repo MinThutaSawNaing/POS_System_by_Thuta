@@ -59,6 +59,10 @@ ALIASES = {
     ),
     'price': ('price', 'selling price', 'ref. price', 'ref price', 'unit price', 'retail price'),
     'cost': ('cost', 'cost price', 'ref. cost', 'ref cost', 'unit cost', 'purchase cost'),
+    'top_level_category': (
+        'top level category (group)', 'top level category', 'top-level category (group)',
+        'top-level category', 'top_level_category', 'category group', 'group / parent category',
+    ),
     'category': ('category', 'group', 'item group', 'product group'),
     'unit': ('unit', 'uom', 'unit of measure'),
     'tax_rate': ('tax rate', 'tax rate (%)', 'tax %'),
@@ -392,6 +396,8 @@ def _table(rows, supplied):
         ['Product Name', 'Category', 'Price', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Top Level Category (Group)', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
+        ['Product Name', 'Top Level Category (Group)', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Stock', 'Unit', 'Tax rate'],
         ['Product Name', 'Group / Parent Category', 'Category', 'Selling Price', 'Cost', 'Stock', 'Unit', 'Tax rate'],
     )
@@ -418,7 +424,7 @@ def _table(rows, supplied):
         optional_columns = {
             columns.index(c)
             for c in ('Barcode', 'SKU', 'Product Code', 'Product Number',
-                      'Group / Parent Category', 'Category', 'Cost', 'Unit')
+                      'Top Level Category (Group)', 'Group / Parent Category', 'Category', 'Cost', 'Unit')
             if c in columns
         }
         for n, cells in body:
@@ -907,7 +913,15 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                     errors.append(str(error))
         if action == 'create' and 'price' not in changes:
             errors.append('Price is required for new products; map a price column')
+        top_level_name = values.get('top_level_category', '')
         category_name = values.get('category', '')
+        if top_level_name and not category_name:
+            category_name = top_level_name
+        elif top_level_name and category_name:
+            top_parts = [part.strip() for part in top_level_name.split('/') if part.strip()]
+            cat_parts = [part.strip() for part in category_name.split('/') if part.strip()]
+            if top_parts and cat_parts and _norm(cat_parts[0]) != _norm(top_parts[0]):
+                category_name = ' / '.join(top_parts + cat_parts)
         raw_category_name = category_name
         category = None
         category_syntax_warnings = []
@@ -1114,7 +1128,7 @@ def _build_catalog_workbook(records, include_branch=False):
     header_fmt = book.add_format({'bold': True, 'bg_color': '#eef4ed', 'border': 1})
     headers = (['Branch Code'] if include_branch else []) + [
         'Product ID', 'Action', 'Name', 'Barcode', 'SKU', 'Product Code',
-        'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo',
+        'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate', 'Photo',
     ]
     sheet.write_row(0, 0, headers, header_fmt)
     sheet.freeze_panes(1, 0)
@@ -1127,9 +1141,10 @@ def _build_catalog_workbook(records, include_branch=False):
     sheet.set_column(col_offset + 2, col_offset + 2, 30)            # Name
     sheet.set_column(col_offset + 3, col_offset + 5, 20, text_fmt)  # Barcode, SKU, Product Code
     sheet.set_column(col_offset + 6, col_offset + 7, 14)            # Price, Cost
-    sheet.set_column(col_offset + 8, col_offset + 8, 26)            # Category
-    sheet.set_column(col_offset + 9, col_offset + 10, 12)           # Unit, Tax Rate
-    sheet.set_column(col_offset + 11, col_offset + 11, 20)          # Photo
+    sheet.set_column(col_offset + 8, col_offset + 8, 24)            # Top Level Category (Group)
+    sheet.set_column(col_offset + 9, col_offset + 9, 28)            # Category
+    sheet.set_column(col_offset + 10, col_offset + 11, 12)          # Unit, Tax Rate
+    sheet.set_column(col_offset + 12, col_offset + 12, 20)          # Photo
 
     def col_letter(idx):
         return chr(65 + idx)
@@ -1144,10 +1159,14 @@ def _build_catalog_workbook(records, include_branch=False):
     )
     sheet.write_comment(
         f'{col_letter(col_offset + 8)}1',
+        'Top-level category (Group). Automatically shown from the root of Category; if Category has only a subcategory name, this Group is prepended on import.'
+    )
+    sheet.write_comment(
+        f'{col_letter(col_offset + 9)}1',
         'Use / for nested categories, e.g. Shirt / Man / Tshirt. Enable Create missing categories to create new paths.'
     )
     sheet.write_comment(
-        f'{col_letter(col_offset + 11)}1',
+        f'{col_letter(col_offset + 12)}1',
         'Leave blank to keep the existing photo. Paste a floating picture in this row to add or replace it.'
     )
 
@@ -1170,12 +1189,15 @@ def _build_catalog_workbook(records, include_branch=False):
         cost = _clean_number(rec.get('cost'))
         if cost is not None:
             sheet.write_number(row_idx, c + 7, cost)
-        sheet.write_string(row_idx, c + 8, str(rec.get('category_path') or rec.get('category') or ''))
-        sheet.write_string(row_idx, c + 9, str(rec.get('unit_symbol') or ''))
+        full_cat = str(rec.get('category_path') or rec.get('category') or '').strip()
+        top_cat = str(rec.get('top_level_category') or '').strip() or (full_cat.split('/')[0].strip() if full_cat else '')
+        sheet.write_string(row_idx, c + 8, top_cat)
+        sheet.write_string(row_idx, c + 9, full_cat)
+        sheet.write_string(row_idx, c + 10, str(rec.get('unit_symbol') or ''))
         tax_rate = _clean_number(rec.get('tax_rate'))
         if tax_rate is not None:
-            sheet.write_number(row_idx, c + 10, tax_rate)
-        sheet.write_string(row_idx, c + 11, '')
+            sheet.write_number(row_idx, c + 11, tax_rate)
+        sheet.write_string(row_idx, c + 12, '')
 
     book.close()
     output.seek(0)
@@ -1739,18 +1761,22 @@ def register_product_import(app, db, models):
             output = io.BytesIO()
             book = xlsxwriter.Workbook(output, {'in_memory': True})
             sheet = book.add_worksheet('Products')
-            sheet.write_row(0, 0, ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Category', 'Unit', 'Tax Rate', 'Photo'])
+            sheet.write_row(0, 0, ['Name', 'Barcode', 'SKU', 'Product Code', 'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate', 'Photo'])
             sheet.freeze_panes(1, 0)
             sheet.set_column('A:A', 28)
             sheet.set_column('B:D', 22, book.add_format({'num_format': '@'}))
-            sheet.set_column('E:I', 18)
+            sheet.set_column('E:F', 16)
+            sheet.set_column('G:H', 24)
+            sheet.set_column('I:J', 16)
             sheet.write_comment('D1', 'Optional branch-unique product code, e.g. BP000001. '
                                 'Formatted as text to preserve leading zeros.')
-            sheet.write_comment('G1', 'Use / for nested categories, for example '
+            sheet.write_comment('G1', 'Optional Top Level Category (Group), e.g. Shirt. '
+                                'If Category only has a subcategory (e.g. Man / Tshirt), this Group is prepended automatically.')
+            sheet.write_comment('H1', 'Use / for nested categories, for example '
                                 'Shirt/Man/Streets/Tshirt/Green. Enable Create missing categories '
                                 'in the import window to create missing levels. Each level: maximum 50 characters.')
             # Paste or insert each product picture into its row's Photo column.
-            sheet.set_column('J:J', 24)
+            sheet.set_column('K:K', 24)
             book.close()
             output.seek(0)
             return send_file(output, as_attachment=True, download_name='product_import_template.xlsx',

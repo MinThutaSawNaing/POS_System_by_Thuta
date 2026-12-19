@@ -393,14 +393,17 @@ class ProductCatalogReportTests(unittest.TestCase):
         self.assertEqual(report['totals']['stock'], 5)
         self.assertEqual([entry['key'] for entry in report['columns']],
                           ['barcode', 'sku', 'product_number', 'product_name',
-                           'category', 'price', 'stock', 'unit', 'tax_rate'])
+                           'top_level_category', 'category', 'price', 'stock', 'unit', 'tax_rate'])
         labels = {entry['key']: entry['label'] for entry in report['columns']}
+        self.assertEqual(labels['top_level_category'], 'Top Level Category (Group)')
         self.assertEqual(labels['category'], 'Category')
         self.assertEqual(labels['price'], 'Selling Price')
         self.assertEqual(report['rows'][0]['barcode'], '1234567890123')
         self.assertEqual(report['rows'][0]['sku'], 'COFFEE-001')
+        self.assertEqual(report['rows'][0]['top_level_category'], 'Beverages')
         self.assertEqual(report['rows'][0]['parent_category'], 'Beverages / Hot')
         self.assertEqual(report['rows'][0]['category'], 'Beverages / Hot / Espresso')
+        self.assertEqual(report['rows'][1]['top_level_category'], 'Uncategorized')
         self.assertEqual(report['rows'][1]['category'], 'Uncategorized')
         self.assertIsNone(report['rows'][1]['sku'])
         self.assertNotIn('cost', report['rows'][0])
@@ -418,9 +421,12 @@ class ProductCatalogReportTests(unittest.TestCase):
         ]
         expected = ['Root / Middle / Leaf', 'Root / Middle / Leaf', 'Root', 'Leaf',
                     'Uncategorized', 'Uncategorized']
+        expected_top = ['Root', 'Root', 'Root', 'Leaf', 'Uncategorized', 'Uncategorized']
         for builder in (reports.build_product_catalog_report, reports.build_low_stock_report):
             report = builder(records)
             self.assertEqual([row['category'] for row in report['rows']], expected)
+            self.assertEqual([row['top_level_category'] for row in report['rows']], expected_top)
+            self.assertEqual([c['label'] for c in report['columns']].count('Top Level Category (Group)'), 1)
             self.assertEqual([c['label'] for c in report['columns']].count('Category'), 1)
         self.assertNotIn('category_path', records[-1])
 

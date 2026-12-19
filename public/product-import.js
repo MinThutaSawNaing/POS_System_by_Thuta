@@ -245,6 +245,7 @@
     product_code: "Product Code (optional)",
     price: "Selling price *",
     cost: "Cost",
+    top_level_category: "Top Level Category (Group)",
     category: "Category",
     unit: "Unit",
     tax_rate: "Tax rate (%)",

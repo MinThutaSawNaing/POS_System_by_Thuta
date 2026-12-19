@@ -2926,6 +2926,7 @@
                     <th data-capability="admin">Cost</th>
                     <th>Stock</th>
                     <th class="d-none d-md-table-cell">Unit</th>
+                    <th>Top Level Category (Group)</th>
                     <th>Category</th>
                     <th class="d-none d-lg-table-cell">Tax Rate</th>
                     <th data-capability="catalog.write">Actions</th>
@@ -2934,7 +2935,7 @@
                 <tbody id="products-table">
                   <!-- Products will be loaded here -->
                   <tr>
-                    <td colspan="13" class="text-center py-4">
+                    <td colspan="14" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -3086,6 +3087,7 @@
                   <tr>
                     <th style="width: 50px;">Color</th>
                     <th>Name</th>
+                    <th>Top Level Category (Group)</th>
                     <th>Under category</th>
                     <th class="d-none d-md-table-cell">Description</th>
                     <th class="text-center">Products</th>
@@ -3096,7 +3098,7 @@
                 </thead>
                 <tbody id="categories-table">
                   <tr>
-                    <td colspan="8" class="text-center py-4">
+                    <td colspan="9" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -3887,6 +3889,7 @@
                 <thead>
                   <tr>
                     <th>Name</th>
+                    <th class="d-none d-md-table-cell">Top Level Category (Group)</th>
                     <th class="d-none d-md-table-cell">Category</th>
                     <th class="d-none d-lg-table-cell">Contact</th>
                     <th class="d-none d-sm-table-cell">Phone</th>
@@ -3898,7 +3901,7 @@
                 </thead>
                 <tbody id="suppliers-table">
                   <tr>
-                    <td colspan="8" class="text-center py-4">
+                    <td colspan="9" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -20776,7 +20779,7 @@
         const table = document.getElementById("categories-table");
         table.innerHTML = `
           <tr>
-            <td colspan="8" class="text-center py-4">
+            <td colspan="9" class="text-center py-4">
               <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
               </div>
@@ -20809,7 +20812,7 @@
             }
             table.innerHTML = `
               <tr>
-                <td colspan="8" class="text-center py-4 text-danger">Failed to load categories.</td>
+                <td colspan="9" class="text-center py-4 text-danger">Failed to load categories.</td>
               </tr>
             `;
           });
@@ -20912,7 +20915,7 @@
         if (filtered.length === 0) {
           table.innerHTML = `
             <tr>
-              <td colspan="8" class="text-center py-4 text-muted">No categories found.</td>
+              <td colspan="9" class="text-center py-4 text-muted">No categories found.</td>
             </tr>
           `;
           return;
@@ -20925,6 +20928,9 @@
             || (depth > 0 && cat.path && cat.path.includes(" / ") ? cat.path.slice(0, cat.path.lastIndexOf(" / ")) : "")
             || cat.parent_name
             || (cat.parent_id && byId.get(Number(cat.parent_id)) ? byId.get(Number(cat.parent_id)).name : "");
+          const topLevelLabel = cat.top_level_category
+            || (cat.path ? cat.path.split(" / ")[0] : "")
+            || cat.name;
           const row = document.createElement("tr");
           row.innerHTML = `
             <td><span class="badge" style="background-color: ${cat.color || '#6c757d'}; width: 30px; height: 30px; border-radius: 4px; display: inline-block;">&nbsp;</span></td>
@@ -20935,6 +20941,7 @@
                 ${depth > 0 && cat.path ? `<div class="small text-muted">${escapeHtml(cat.path)}</div>` : ''}
               </div>
             </td>
+            <td class="text-break">${depth === 0 ? `<span class="badge bg-light text-dark border">${escapeHtml(topLevelLabel)}</span>` : escapeHtml(topLevelLabel)}</td>
             <td class="text-break">${parentLabel ? `<span class="text-muted">${escapeHtml(parentLabel)}</span>` : '<span class="badge bg-light text-dark border">Top-level category</span>'}</td>
             <td class="d-none d-md-table-cell">${escapeHtml(cat.description || '-')}</td>
             <td class="text-center"><span class="badge bg-primary">${cat.product_count || 0}</span></td>
@@ -22102,7 +22109,7 @@
         if (!data.items || data.items.length === 0) {
           productsTable.innerHTML = `
                                   <tr>
-                                      <td colspan="13" class="text-center py-4 text-muted">No products found.</td>
+                                      <td colspan="14" class="text-center py-4 text-muted">No products found.</td>
                                   </tr>
                               `;
           syncProductSelectionUi();
@@ -22149,6 +22156,8 @@
             ? formatMoneyCell(product.cost)
             : "—";
           const categoryText = product.category_path || [product.parent_category, product.category].filter(Boolean).join(" / ") || "Uncategorized";
+          const topLevelCategoryText = product.top_level_category
+            || (categoryText !== "Uncategorized" ? categoryText.split(" / ")[0].trim() : "—");
           const taxRateText = `${Number(product.tax_rate || 0).toFixed(2)}%`;
           row.innerHTML = `
                                   <td class="products-select-cell">${selection}</td>
@@ -22161,6 +22170,7 @@
                                   <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"}>${escapeHtml(costText)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
                                   <td class="d-none d-md-table-cell">${product.unit_symbol ? escapeHtml(product.unit_symbol) : "—"}</td>
+                                  <td class="text-break">${escapeHtml(topLevelCategoryText)}</td>
                                   <td class="text-break">${escapeHtml(categoryText)}</td>
                                   <td class="d-none d-lg-table-cell">${escapeHtml(taxRateText)}</td>
                                   <td ${hasCapability("catalog.write") ? "" : "hidden"}>${actions}</td>
@@ -22205,7 +22215,7 @@
         const productsTable = document.getElementById("products-table");
         productsTable.innerHTML = `
                       <tr>
-                                  <td colspan="13" class="text-center py-4">
+                                  <td colspan="14" class="text-center py-4">
                               <div class="spinner-border text-primary" role="status">
                                   <span class="visually-hidden">Loading...</span>
                               </div>
@@ -22258,7 +22268,7 @@
             }
             productsTable.innerHTML = `
                               <tr>
-                                  <td colspan="13" class="text-center py-4 text-danger">Failed to load products.</td>
+                                  <td colspan="14" class="text-center py-4 text-danger">Failed to load products.</td>
                               </tr>
                           `;
             if (!request) renderPagination("products", "products-pagination", 1, loadProducts);
@@ -27043,7 +27053,7 @@
 
         suppliersTable.innerHTML = `
           <tr>
-            <td colspan="8" class="text-center py-4">
+            <td colspan="9" class="text-center py-4">
               <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
               </div>
@@ -27060,7 +27070,7 @@
             if (!Array.isArray(data) || data.length === 0) {
               suppliersTable.innerHTML = `
                 <tr>
-                  <td colspan="8" class="text-center py-4 text-muted">No suppliers found.</td>
+                  <td colspan="9" class="text-center py-4 text-muted">No suppliers found.</td>
                 </tr>
               `;
               renderPagination("suppliers", "suppliers-pagination", 1, loadSuppliers);
@@ -27074,11 +27084,15 @@
                 : '<span class="badge bg-secondary">Inactive</span>';
               
               const rating = supplierRatingSummary(supplier);
+              const supplierCatText = supplier.category_path || supplier.category || 'Uncategorized';
+              const supplierTopLevel = supplier.top_level_category
+                || (supplierCatText !== 'Uncategorized' ? supplierCatText.split(' / ')[0].trim() : '—');
               
               const row = document.createElement("tr");
               row.innerHTML = `
                 <td><strong>${supplier.name}</strong></td>
-                <td class="text-break">${escapeHtml(supplier.category_path || supplier.category || 'Uncategorized')}</td>
+                <td class="d-none d-md-table-cell text-break">${escapeHtml(supplierTopLevel)}</td>
+                <td class="d-none d-md-table-cell text-break">${escapeHtml(supplierCatText)}</td>
                 <td>${supplier.contact_person || "-"}</td>
                 <td>${supplier.phone || "-"}</td>
                 <td>
@@ -27113,7 +27127,7 @@
             console.error("Error loading suppliers:", error);
             suppliersTable.innerHTML = `
               <tr>
-                <td colspan="8" class="text-center py-4 text-danger">Failed to load suppliers.</td>
+                <td colspan="9" class="text-center py-4 text-danger">Failed to load suppliers.</td>
               </tr>
             `;
             renderPagination("suppliers", "suppliers-pagination", 1, loadSuppliers);
@@ -27240,15 +27254,19 @@
               </div>
             </div>
             <div class="row mb-3">
-              <div class="col-md-4">
+              <div class="col-md-3">
+                <h6 class="text-muted">Top Level Category (Group)</h6>
+                <p class="text-break">${escapeHtml(supplier.top_level_category || ((supplier.category_path || supplier.category) ? (supplier.category_path || supplier.category).split(' / ')[0].trim() : '—'))}</p>
+              </div>
+              <div class="col-md-3">
                 <h6 class="text-muted">Category</h6>
                 <p class="text-break">${escapeHtml(supplier.category_path || supplier.category || 'Uncategorized')}</p>
               </div>
-              <div class="col-md-4">
+              <div class="col-md-3">
                 <h6 class="text-muted">Lead Time</h6>
                 <p>${supplier.lead_time_days ? supplier.lead_time_days + ' days' : '-'}</p>
               </div>
-              <div class="col-md-4">
+              <div class="col-md-3">
                 <h6 class="text-muted">Payment Terms</h6>
                 <p>${supplier.payment_terms || '-'}</p>
               </div>
