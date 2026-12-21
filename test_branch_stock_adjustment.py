@@ -2,12 +2,18 @@
 
 Run via: python run_tests.py test_branch_stock_adjustment.py
 """
+import importlib.util
 import io
 import json
+import shutil
 import sys
+import tempfile
 import types
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+from flask import Flask
 import xlsxwriter
 
 try:
@@ -15,7 +21,6 @@ try:
 except ValueError:
     sys.modules['pandas'] = types.ModuleType('pandas')
 
-import app as pos_app
 from product_import import _xlsx
 
 
@@ -30,32 +35,57 @@ def make_workbook(rows):
 
 
 class BranchStockAdjustmentTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(prefix='pos-branch-adj-')
+        root = Path(cls.temporary.name)
+        shutil.copytree(Path(__file__).parent / 'templates', root / 'templates')
+        original = Flask.__init__
+
+        def isolated_init(application, *args, **kwargs):
+            kwargs.update(root_path=str(root), instance_path=str(root / 'instance'))
+            original(application, *args, **kwargs)
+
+        spec = importlib.util.spec_from_file_location('_branch_adj_test_app', Path(__file__).with_name('app.py'))
+        cls.m = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.m
+        with patch.object(Flask, '__init__', isolated_init):
+            spec.loader.exec_module(cls.m)
+        cls.m.app.config.update(TESTING=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        with cls.m.app.app_context():
+            cls.m.db.session.remove()
+            cls.m.db.engine.dispose()
+        sys.modules.pop('_branch_adj_test_app', None)
+        cls.temporary.cleanup()
+
     def setUp(self):
-        self.app = pos_app.app
-        self.app.config['TESTING'] = True
+        self.app = self.m.app
         self.client = self.app.test_client()
         with self.app.app_context():
-            pos_app.db.drop_all()
-            pos_app.db.create_all()
-            branch = pos_app.Branch(code='MAIN', name='Main Branch', is_active=True)
-            pos_app.db.session.add(branch)
-            pos_app.db.session.flush()
+            self.m.db.drop_all()
+            self.m.db.create_all()
+            branch = self.m.Branch(code='MAIN', name='Main Branch', is_active=True)
+            self.m.db.session.add(branch)
+            self.m.db.session.flush()
             self.branch_id = branch.id
 
-            manager = pos_app.User(username='mgr', password='unused', role='manager', branch_id=branch.id)
-            cashier = pos_app.User(username='cash1', password='unused', role='cashier', branch_id=branch.id)
-            pos_app.db.session.add_all([manager, cashier])
+            manager = self.m.User(username='mgr', password='unused', role='manager', branch_id=branch.id)
+            cashier = self.m.User(username='cash1', password='unused', role='cashier', branch_id=branch.id)
+            self.m.db.session.add_all([manager, cashier])
 
-            p1 = pos_app.Product(
+            p1 = self.m.Product(
                 name='Green Tea', barcode='200001', sku='SKU-GT', product_number='GT000001',
                 price=5000, cost=2500, stock=20, branch_id=branch.id,
             )
-            p2 = pos_app.Product(
+            p2 = self.m.Product(
                 name='Black Coffee', barcode='200002', sku='SKU-BC', product_number='BC000001',
                 price=7000, cost=4000, stock=15, branch_id=branch.id,
             )
-            pos_app.db.session.add_all([p1, p2])
-            pos_app.db.session.commit()
+            self.m.db.session.add_all([p1, p2])
+            self.m.db.session.commit()
             self.p1_id = p1.id
             self.p2_id = p2.id
             self.manager_id = manager.id
@@ -99,7 +129,6 @@ class BranchStockAdjustmentTestCase(unittest.TestCase):
         rows, _ = _xlsx(dl.data)
         self.assertEqual(len(rows), 3)
 
-        # Counted stock 12 for p1 (-8), signed Qty Adjustment +5 for p2 (15 -> 20)
         sheet = make_workbook([
             ['Product ID', 'Barcode', 'Counted Stock', 'Qty Adjustment', 'Reason'],
             [str(self.p1_id), '200001', 12, '', 'Damaged cans'],
@@ -114,8 +143,8 @@ class BranchStockAdjustmentTestCase(unittest.TestCase):
         self.assertIn('commit', comm)
 
         with self.app.app_context():
-            self.assertEqual(pos_app.db.session.get(pos_app.Product, self.p1_id).stock, 12)
-            self.assertEqual(pos_app.db.session.get(pos_app.Product, self.p2_id).stock, 20)
+            self.assertEqual(self.m.db.session.get(self.m.Product, self.p1_id).stock, 12)
+            self.assertEqual(self.m.db.session.get(self.m.Product, self.p2_id).stock, 20)
 
         hist = self.client.get('/api/products/stock-adjustment/commits').get_json()
         self.assertTrue(hist['success'])
@@ -127,7 +156,7 @@ class BranchStockAdjustmentTestCase(unittest.TestCase):
     def test_accounting_fifo_reconciliation_on_branch_adjustment(self):
         self.login_as('manager')
         with self.app.app_context():
-            pos_app.db.accounting.activate({
+            self.m.db.accounting.activate({
                 'activation_date': '2026-01-15',
                 'currency': 'MMK',
                 'cash_opening': '0',
@@ -135,9 +164,8 @@ class BranchStockAdjustmentTestCase(unittest.TestCase):
                 'confirm': True,
                 'stock_costs_reviewed': True,
             })
-            pos_app.db.session.commit()
+            self.m.db.session.commit()
 
-        # Reduce p1 by -4 (20 -> 16) and increase p2 by +3 (15 -> 18)
         sheet = make_workbook([
             ['Product ID', 'Qty Adjustment', 'Unit Cost', 'Reason'],
             [str(self.p1_id), -4, '', 'Shrinkage'],
@@ -151,13 +179,13 @@ class BranchStockAdjustmentTestCase(unittest.TestCase):
         self.assertTrue(comm['success'], comm)
 
         with self.app.app_context():
-            loc = pos_app.db.accounting.location(self.branch_id)
-            p1 = pos_app.db.session.get(pos_app.Product, self.p1_id)
-            p2 = pos_app.db.session.get(pos_app.Product, self.p2_id)
+            loc = self.m.db.accounting.location(self.branch_id)
+            p1 = self.m.db.session.get(self.m.Product, self.p1_id)
+            p2 = self.m.db.session.get(self.m.Product, self.p2_id)
             self.assertEqual(p1.stock, 16)
             self.assertEqual(p2.stock, 18)
-            p1_layers = pos_app.db.accounting.Layer.query.filter_by(product_id=self.p1_id, location_id=loc.id).all()
-            p2_layers = pos_app.db.accounting.Layer.query.filter_by(product_id=self.p2_id, location_id=loc.id).all()
+            p1_layers = self.m.db.accounting.Layer.query.filter_by(product_id=self.p1_id, location_id=loc.id).all()
+            p2_layers = self.m.db.accounting.Layer.query.filter_by(product_id=self.p2_id, location_id=loc.id).all()
             self.assertEqual(sum(l.remaining for l in p1_layers), 16)
             self.assertEqual(sum(l.remaining for l in p2_layers), 18)
 

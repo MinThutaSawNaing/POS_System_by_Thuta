@@ -10,6 +10,64 @@
     <style>
       body { background: #f4f6f9; }
       .kpi-card small { font-size: 0.75rem; }
+      @keyframes pos-solar-orbit-inner {
+        0%   { transform: rotate(0deg) translateX(var(--orbit-r1, 11px)) rotate(0deg); }
+        100% { transform: rotate(360deg) translateX(var(--orbit-r1, 11px)) rotate(-360deg); }
+      }
+      @keyframes pos-solar-orbit-outer {
+        0%   { transform: rotate(180deg) translateX(var(--orbit-r2, 16px)) rotate(-180deg); }
+        100% { transform: rotate(540deg) translateX(var(--orbit-r2, 16px)) rotate(-540deg); }
+      }
+      .spinner-border {
+        --orbit-size: 2.35rem;
+        --orbit-sun: 32%;
+        --orbit-r1: 11px;
+        --orbit-r2: 16px;
+        --orbit-dot1: 6px;
+        --orbit-dot2: 5px;
+        position: relative;
+        display: inline-block;
+        width: var(--orbit-size);
+        height: var(--orbit-size);
+        vertical-align: middle;
+        border: 0 !important;
+        border-radius: 50%;
+        background: radial-gradient(circle, currentColor 0 var(--orbit-sun), transparent calc(var(--orbit-sun) + 2%));
+        animation: none !important;
+      }
+      .spinner-border::before,
+      .spinner-border::after {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        border-radius: 50%;
+        background-color: currentColor;
+      }
+      .spinner-border::before {
+        width: var(--orbit-dot1);
+        height: var(--orbit-dot1);
+        margin-top: calc(var(--orbit-dot1) / -2);
+        margin-left: calc(var(--orbit-dot1) / -2);
+        opacity: 0.92;
+        animation: pos-solar-orbit-inner 1.15s linear infinite;
+      }
+      .spinner-border::after {
+        width: var(--orbit-dot2);
+        height: var(--orbit-dot2);
+        margin-top: calc(var(--orbit-dot2) / -2);
+        margin-left: calc(var(--orbit-dot2) / -2);
+        opacity: 0.62;
+        animation: pos-solar-orbit-outer 1.65s linear infinite;
+      }
+      .spinner-border.spinner-border-sm {
+        --orbit-size: 1.2rem;
+        --orbit-sun: 30%;
+        --orbit-r1: 5.5px;
+        --orbit-r2: 8px;
+        --orbit-dot1: 3.5px;
+        --orbit-dot2: 3px;
+      }
     </style>
   </head>
   <body>

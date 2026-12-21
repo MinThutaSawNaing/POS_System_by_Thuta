@@ -2,13 +2,19 @@
 
 Run via: python run_tests.py test_warehouse_import.py
 """
+import importlib.util
 import io
 import json
+import shutil
 import sys
+import tempfile
 import types
 import unittest
 from datetime import datetime
+from pathlib import Path
+from unittest.mock import patch
 
+from flask import Flask
 import xlsxwriter
 
 try:
@@ -16,7 +22,6 @@ try:
 except ValueError:
     sys.modules['pandas'] = types.ModuleType('pandas')
 
-import app as pos_app
 from product_import import _xlsx
 
 
@@ -31,42 +36,67 @@ def make_workbook(rows):
 
 
 class WarehouseImportTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory(prefix='pos-wh-import-')
+        root = Path(cls.temporary.name)
+        shutil.copytree(Path(__file__).parent / 'templates', root / 'templates')
+        original = Flask.__init__
+
+        def isolated_init(application, *args, **kwargs):
+            kwargs.update(root_path=str(root), instance_path=str(root / 'instance'))
+            original(application, *args, **kwargs)
+
+        spec = importlib.util.spec_from_file_location('_warehouse_import_test_app', Path(__file__).with_name('app.py'))
+        cls.m = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = cls.m
+        with patch.object(Flask, '__init__', isolated_init):
+            spec.loader.exec_module(cls.m)
+        cls.m.app.config.update(TESTING=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        with cls.m.app.app_context():
+            cls.m.db.session.remove()
+            cls.m.db.engine.dispose()
+        sys.modules.pop('_warehouse_import_test_app', None)
+        cls.temporary.cleanup()
+
     def setUp(self):
-        self.app = pos_app.app
-        self.app.config['TESTING'] = True
+        self.app = self.m.app
         self.client = self.app.test_client()
         with self.app.app_context():
-            pos_app.db.drop_all()
-            pos_app.db.create_all()
-            branch = pos_app.Branch(code='MAIN', name='Main Branch', is_active=True)
-            pos_app.db.session.add(branch)
-            pos_app.db.session.flush()
+            self.m.db.drop_all()
+            self.m.db.create_all()
+            branch = self.m.Branch(code='MAIN', name='Main Branch', is_active=True)
+            self.m.db.session.add(branch)
+            self.m.db.session.flush()
             self.branch_id = branch.id
 
-            manager = pos_app.User(username='mgr', password='unused', role='manager', branch_id=branch.id)
-            cashier = pos_app.User(username='cash1', password='unused', role='cashier', branch_id=branch.id)
-            pos_app.db.session.add_all([manager, cashier])
+            manager = self.m.User(username='mgr', password='unused', role='manager', branch_id=branch.id)
+            cashier = self.m.User(username='cash1', password='unused', role='cashier', branch_id=branch.id)
+            self.m.db.session.add_all([manager, cashier])
 
-            p1 = pos_app.Product(
+            p1 = self.m.Product(
                 name='Arabica Beans', barcode='100001', sku='SKU-ARB', product_number='CF000001',
                 price=15000, cost=9000, stock=5, branch_id=branch.id,
             )
-            p2 = pos_app.Product(
+            p2 = self.m.Product(
                 name='Oat Milk', barcode='100002', sku='SKU-OAT', product_number='DR000001',
                 price=6000, cost=3500, stock=10, branch_id=branch.id,
             )
-            pos_app.db.session.add_all([p1, p2])
-            pos_app.db.session.flush()
+            self.m.db.session.add_all([p1, p2])
+            self.m.db.session.flush()
             self.p1_id = p1.id
             self.p2_id = p2.id
 
-            w1 = pos_app.WarehouseInventory(
+            w1 = self.m.WarehouseInventory(
                 product_id=p1.id, quantity=50, unit_cost=9000, location='A1',
                 batch_number='PO-001', received_date=datetime(2026, 1, 10),
                 notes='Initial stock', branch_id=branch.id,
             )
-            pos_app.db.session.add(w1)
-            pos_app.db.session.commit()
+            self.m.db.session.add(w1)
+            self.m.db.session.commit()
             self.w1_id = w1.id
             self.manager_id = manager.id
             self.cashier_id = cashier.id
@@ -113,7 +143,6 @@ class WarehouseImportTestCase(unittest.TestCase):
 
     def test_create_update_delta_and_full_sync(self):
         self.login_as('manager')
-        # 1. Update w1 via Qty Adjustment (+25 -> 75) and create a new batch for Oat Milk
         sheet = make_workbook([
             ['Warehouse ID', 'Action', 'Barcode', 'Warehouse Qty', 'Qty Adjustment', 'Unit Cost', 'Location', 'Batch Number', 'Notes'],
             [str(self.w1_id), '', '100001', '', '+25', '', 'B2', 'PO-001', 'Recounted'],
@@ -129,16 +158,15 @@ class WarehouseImportTestCase(unittest.TestCase):
         self.assertIn('commit', comm)
 
         with self.app.app_context():
-            w1 = pos_app.db.session.get(pos_app.WarehouseInventory, self.w1_id)
+            w1 = self.m.db.session.get(self.m.WarehouseInventory, self.w1_id)
             self.assertEqual(w1.quantity, 75)
             self.assertEqual(w1.location, 'B2')
-            w2 = pos_app.WarehouseInventory.query.filter_by(product_id=self.p2_id).first()
+            w2 = self.m.WarehouseInventory.query.filter_by(product_id=self.p2_id).first()
             self.assertIsNotNone(w2)
             self.assertEqual(w2.quantity, 40)
             self.assertEqual(w2.unit_cost, 3600.0)
             w2_id = w2.id
 
-        # 2. Full table sync keeping only w2 removes w1
         sync_sheet = make_workbook([
             ['Warehouse ID', 'Action', 'Barcode', 'Warehouse Qty', 'Location'],
             [str(w2_id), '', '100002', 35, 'C1'],
@@ -153,8 +181,8 @@ class WarehouseImportTestCase(unittest.TestCase):
         self.assertTrue(comm2['success'], comm2)
 
         with self.app.app_context():
-            self.assertIsNone(pos_app.db.session.get(pos_app.WarehouseInventory, self.w1_id))
-            w2 = pos_app.db.session.get(pos_app.WarehouseInventory, w2_id)
+            self.assertIsNone(self.m.db.session.get(self.m.WarehouseInventory, self.w1_id))
+            w2 = self.m.db.session.get(self.m.WarehouseInventory, w2_id)
             self.assertEqual(w2.quantity, 35)
 
     def test_stale_token_and_validation_errors(self):
@@ -166,15 +194,13 @@ class WarehouseImportTestCase(unittest.TestCase):
         prev = self.post_import('/api/warehouse/import/preview', sheet, mode='update').get_json()
         self.assertTrue(prev['success'])
 
-        # Mutate warehouse before commit -> stale token must be rejected with 409
         with self.app.app_context():
-            w1 = pos_app.db.session.get(pos_app.WarehouseInventory, self.w1_id)
+            w1 = self.m.db.session.get(self.m.WarehouseInventory, self.w1_id)
             w1.quantity = 55
-            pos_app.db.session.commit()
+            self.m.db.session.commit()
         stale = self.post_import('/api/warehouse/import/commit', sheet, mode='update', token=prev['preview_token'])
         self.assertEqual(stale.status_code, 409)
 
-        # Negative adjustment beyond stock & duplicate Warehouse ID in one sheet -> preview error
         bad_sheet = make_workbook([
             ['Warehouse ID', 'Qty Adjustment'],
             [str(self.w1_id), -999],
@@ -208,7 +234,6 @@ class WarehouseImportTestCase(unittest.TestCase):
         ex_rows, _ = _xlsx(exported.data)
         self.assertEqual(ex_rows[1][1][8][0], '90')
 
-        # Undo commit -> restore state before it (quantity back to 50, location back to A1)
         r_prev = self.client.post(
             f'/api/warehouse/import/commits/{commit_id}/restore/preview',
             json={'target': 'before'},
@@ -224,14 +249,14 @@ class WarehouseImportTestCase(unittest.TestCase):
         self.assertEqual(r_comm['commit']['kind'], 'rollback')
 
         with self.app.app_context():
-            w1 = pos_app.db.session.get(pos_app.WarehouseInventory, self.w1_id)
+            w1 = self.m.db.session.get(self.m.WarehouseInventory, self.w1_id)
             self.assertEqual(w1.quantity, 50)
             self.assertEqual(w1.location, 'A1')
 
     def test_accounting_fifo_reconciliation(self):
         self.login_as('manager')
         with self.app.app_context():
-            pos_app.db.accounting.activate({
+            self.m.db.accounting.activate({
                 'activation_date': '2026-01-15',
                 'currency': 'MMK',
                 'cash_opening': '0',
@@ -239,9 +264,8 @@ class WarehouseImportTestCase(unittest.TestCase):
                 'confirm': True,
                 'stock_costs_reviewed': True,
             })
-            pos_app.db.session.commit()
+            self.m.db.session.commit()
 
-        # Increase w1 by +10, add new batch for p2 (qty 20, cost 3500)
         sheet = make_workbook([
             ['Warehouse ID', 'Action', 'Barcode', 'Warehouse Qty', 'Qty Adjustment', 'Unit Cost', 'Location', 'Batch Number'],
             [str(self.w1_id), '', '100001', '', '+10', '', 'A2', 'PO-001'],
@@ -255,18 +279,17 @@ class WarehouseImportTestCase(unittest.TestCase):
         self.assertTrue(comm['success'], comm)
 
         with self.app.app_context():
-            w1 = pos_app.db.session.get(pos_app.WarehouseInventory, self.w1_id)
+            w1 = self.m.db.session.get(self.m.WarehouseInventory, self.w1_id)
             self.assertEqual(w1.quantity, 60)
             self.assertEqual(w1.location, 'A2')
-            layers_w1 = pos_app.db.accounting.Layer.query.filter_by(warehouse_id=self.w1_id).all()
+            layers_w1 = self.m.db.accounting.Layer.query.filter_by(warehouse_id=self.w1_id).all()
             self.assertEqual(sum(l.remaining for l in layers_w1), 60)
 
-            w2 = pos_app.WarehouseInventory.query.filter_by(product_id=self.p2_id).first()
+            w2 = self.m.WarehouseInventory.query.filter_by(product_id=self.p2_id).first()
             self.assertEqual(w2.quantity, 20)
-            layers_w2 = pos_app.db.accounting.Layer.query.filter_by(warehouse_id=w2.id).all()
+            layers_w2 = self.m.db.accounting.Layer.query.filter_by(warehouse_id=w2.id).all()
             self.assertEqual(sum(l.remaining for l in layers_w2), 20)
 
-            # Deleting an accounting-recorded batch zeros it out while keeping FIFO history
             del_sheet = make_workbook([
                 ['Warehouse ID', 'Action'],
                 [str(w2.id), 'delete'],
@@ -277,10 +300,10 @@ class WarehouseImportTestCase(unittest.TestCase):
                                       token=d_prev['preview_token'], note='Zero out batch').get_json()
             self.assertTrue(d_comm['success'], d_comm)
 
-            w2_after = pos_app.db.session.get(pos_app.WarehouseInventory, w2.id)
+            w2_after = self.m.db.session.get(self.m.WarehouseInventory, w2.id)
             self.assertIsNotNone(w2_after)
             self.assertEqual(w2_after.quantity, 0)
-            layers_w2_after = pos_app.db.accounting.Layer.query.filter_by(warehouse_id=w2.id).all()
+            layers_w2_after = self.m.db.accounting.Layer.query.filter_by(warehouse_id=w2.id).all()
             self.assertEqual(sum(l.remaining for l in layers_w2_after), 0)
 
 
