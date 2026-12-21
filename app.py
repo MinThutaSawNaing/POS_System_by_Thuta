@@ -13104,6 +13104,7 @@ AI_MODELS = {
     'inventory_reminders': inventory_reminders,
     'CatalogCommit': CatalogCommit,
     'get_branch_receipt_profile': get_branch_receipt_profile,
+    'get_label_profiles_snapshot': get_label_profiles_snapshot,
 }
 
 
@@ -13403,8 +13404,9 @@ def agent_chat():
             }), 400
 
         # Process the command through the agent
+        mode = data.get('mode', 'agent')
         orchestrator = get_ai_orchestrator()
-        result = orchestrator.process_command(command, session.get('user_id'))
+        result = orchestrator.process_command(command, session.get('user_id'), mode=mode)
         # "#remember ..." already wrote an always-on memory deterministically;
         # auto-capture must never double-save a command.
         if result.get('success') and not command.startswith('#'):

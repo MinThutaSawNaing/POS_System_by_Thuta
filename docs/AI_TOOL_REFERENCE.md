@@ -863,6 +863,46 @@ Email a report right now as an Excel and/or PDF attachment. The file is generate
 }
 ```
 
+## `get_accounting_vouchers`
+
+Read recent double-entry accounting vouchers/journals with debit/credit lines.
+
+- Category: `accounting`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source_type": {
+      "type": "string",
+      "description": "Filter type (sale, expense, manual, purchase-invoice, opening)."
+    },
+    "search": {
+      "type": "string",
+      "description": "Search memo or ref."
+    },
+    "start_date": {
+      "type": "string",
+      "description": "ISO YYYY-MM-DD."
+    },
+    "end_date": {
+      "type": "string",
+      "description": "ISO YYYY-MM-DD."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "Max vouchers (default 20)."
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_branch_list`
 
 List all branches with active/default status.
@@ -1231,6 +1271,29 @@ Get the current inventory status for all products or a specific product. Returns
       "description": "If true, only returns products with stock at or below reorder point."
     }
   }
+}
+```
+
+## `get_label_profiles`
+
+Read a branch's barcode label printing profiles (mm size, columns, gaps, offsets, printer ref, default).
+
+- Category: `system`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Branch ID (defaults to active)."
+    }
+  },
+  "required": []
 }
 ```
 
@@ -1733,7 +1796,7 @@ Get the current warehouse inventory status. Shows products received but not yet 
 
 ## `get_warehouse_transfer_history`
 
-List recent active-branch warehouse-to-stock transfers.
+List recent warehouse-to-stock transfers with WT- refs, batch IDs, and historical snapshots.
 
 - Category: `inventory`
 - Mutates data: `False`
@@ -1746,9 +1809,27 @@ List recent active-branch warehouse-to-stock transfers.
   "properties": {
     "limit": {
       "type": "integer",
-      "description": "Maximum results, 1 to 100."
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Max rows (default 20)."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Destination branch ID."
+    },
+    "query": {
+      "type": "string",
+      "description": "Search WT- ref, batch, product, SKU, or code."
+    },
+    "days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 365,
+      "description": "Rolling UTC days."
     }
-  }
+  },
+  "required": []
 }
 ```
 

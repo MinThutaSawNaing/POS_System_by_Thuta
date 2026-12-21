@@ -535,8 +535,17 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "get_warehouse_transfer_history": {
         "name": "get_warehouse_transfer_history",
-        "description": "List recent active-branch warehouse-to-stock transfers.",
-        "parameters": {"type": "object", "properties": {"limit": {"type": "integer", "description": "Maximum results, 1 to 100."}}}
+        "description": "List recent warehouse-to-stock transfers with WT- refs, batch IDs, and historical snapshots.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max rows (default 20)."},
+                "branch_id": {"type": "integer", "minimum": 1, "description": "Destination branch ID."},
+                "query": {"type": "string", "description": "Search WT- ref, batch, product, SKU, or code."},
+                "days": {"type": "integer", "minimum": 1, "maximum": 365, "description": "Rolling UTC days."}
+            },
+            "required": []
+        }
     },
     "get_sales_summary": {
         "name": "get_sales_summary",
@@ -1351,6 +1360,32 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
             },
             "required": []
         }
+    },
+    "get_label_profiles": {
+        "name": "get_label_profiles",
+        "description": "Read a branch's barcode label printing profiles (mm size, columns, gaps, offsets, printer ref, default).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "branch_id": {"type": "integer", "minimum": 1, "description": "Branch ID (defaults to active)."}
+            },
+            "required": []
+        }
+    },
+    "get_accounting_vouchers": {
+        "name": "get_accounting_vouchers",
+        "description": "Read recent double-entry accounting vouchers/journals with debit/credit lines.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "source_type": {"type": "string", "description": "Filter type (sale, expense, manual, purchase-invoice, opening)."},
+                "search": {"type": "string", "description": "Search memo or ref."},
+                "start_date": {"type": "string", "description": "ISO YYYY-MM-DD."},
+                "end_date": {"type": "string", "description": "ISO YYYY-MM-DD."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Max vouchers (default 20)."}
+            },
+            "required": []
+        }
     }
 }
 
@@ -1384,7 +1419,7 @@ _TOOL_META = {
     "get_debt_summary":                ("debts",       False,     "Summarize customer debts, overdue balances, and aging status.", "medium"),
     "get_delivery_summary":            ("deliveries",  False,     "Deliveries by stage plus open delivery work for the branch.", "medium"),
     "get_return_exchange_summary":     ("sales",       False,     "Recent returns/exchanges with refund and collection totals.", "medium"),
-    "get_warehouse_transfer_history":  ("inventory",   False,     "Recent warehouse-to-stock transfers.", "small"),
+    "get_warehouse_transfer_history":  ("inventory",   False,     "Recent warehouse-to-stock transfers with WT- references, batch IDs, and historical snapshots.", "medium"),
     "get_sales_summary":               ("sales",       False,     "Sales totals, transaction count, payment methods for a period.", "medium"),
     # --- write tools ---
     "create_purchase_order":           ("purchasing",  True, "Create a draft purchase order for one or more products from a supplier.", "small"),
@@ -1444,6 +1479,8 @@ _TOOL_META = {
     "get_goods_receipts":              ("purchasing",  False,     "List immutable Goods Receipt Notes (GRNs) posted against purchase orders.", "medium"),
     "get_purchase_invoices":           ("purchasing",  False,     "List recorded supplier purchase invoices matched to received purchase orders.", "medium"),
     "get_receipt_profile":             ("system",      False,     "Read a branch's receipt customization profile, paper size, branding, and override status.", "small"),
+    "get_label_profiles":              ("system",      False,     "Read a branch's barcode label printing profiles, dimensions, columns, and default profile.", "small"),
+    "get_accounting_vouchers":         ("accounting",  False,     "Read recent double-entry accounting vouchers/journals with debit and credit lines.", "medium"),
 }
 
 def trusted_tool_context(context=None):
@@ -1546,11 +1583,11 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
     "get_warehouse_inventory":
         "total_items, warehouse_items[] {warehouse_item_id, product_id, product_name, quantity, batch_number}",
     "get_warehouse_transfer_history":
-        "total_transfers, transfers[] {id, target_branch_id, product_name, quantity, batch_number}",
+        "total_transfers, transfers[] {id, reference, transfer_batch_id, target_branch_id, target_branch_name, product_name, quantity, batch_number, performed_by, created_at}",
     "get_sales_trends":
         "total_products_sold, top_selling_products[] {product_id, product_name, total_quantity, total_revenue, sale_count}",
     "get_category_summary":
-        "total_categories, categories[] {id, name, path, product_count}",
+        "total_categories, categories[] {id, name, path, top_level_category, depth, product_count}",
     "get_promotion_summary":
         "total_promotions, promotions[] {id, product_id, discount_type, status}",
     "get_customer_summary":
@@ -1589,6 +1626,10 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "total_invoices, invoices[] {purchase_order_id, po_number, supplier_id, supplier_name, supplier_reference, invoice_date, total_amount}",
     "get_receipt_profile":
         "branch_id, branch_name, paper_size, has_custom_override, receipt_customization",
+    "get_label_profiles":
+        "branch_id, branch_name, default_profile_id, total_profiles, profiles[] {id, name, printer_reference, enabled, is_default, width_mm, height_mm, columns}",
+    "get_accounting_vouchers":
+        "currency, total_vouchers, vouchers[] {journal_id, voucher_ref, date, source_type, memo, total_debit, total_credit, lines[] {account_code, account_name, side, amount}}",
 }
 
 
@@ -1799,6 +1840,27 @@ class AITools:
             "items": low_stock_items
         })
         
+    def _category_path_and_group(self, product) -> tuple:
+        """Resolve (category_path, top_level_category) for a Product row."""
+        Category = self._get_model('Category')
+        cat_id = getattr(product, 'category_id', None)
+        if Category is not None and cat_id is not None:
+            cat = self.db.session.get(Category, cat_id)
+            if cat is not None:
+                chain, node, seen = [], cat, set()
+                while node is not None and node.id not in seen and len(chain) < 64:
+                    seen.add(node.id)
+                    chain.append(node.name)
+                    node = getattr(node, 'parent', None)
+                chain.reverse()
+                if chain:
+                    return ' / '.join(chain), chain[0]
+        raw = (getattr(product, 'category', None) or '').strip()
+        if raw:
+            parts = [p.strip() for p in raw.split('/') if p.strip()]
+            return raw, (parts[0] if parts else raw)
+        return None, None
+
     def search_products(self, query: str, limit: int = 10) -> Dict[str, Any]:
         """Search products in the active branch by name, barcode or category.
 
@@ -1850,6 +1912,7 @@ class AITools:
             current_stock = int(product.stock or 0)
             reorder_point = max(int(product.reorder_point or 0), 0)
             is_low = bool(product.reorder_enabled) and current_stock <= reorder_point
+            cat_path, top_group = self._category_path_and_group(product)
             result.append({
                 "product_id": product.id,
                 "name": product.name,
@@ -1859,6 +1922,8 @@ class AITools:
                 "branch_id": getattr(product, "branch_id", None),
                 "barcode": product.barcode,
                 "category": product.category,
+                "category_path": cat_path,
+                "top_level_category": top_group,
                 "current_stock": current_stock,
                 "reorder_point": reorder_point,
                 "reorder_enabled": bool(product.reorder_enabled),
@@ -2556,6 +2621,7 @@ class AITools:
                 "valid_to": sp.valid_to.isoformat() if sp.valid_to else None
             })
             
+        cat_path, top_group = self._category_path_and_group(product)
         return {
             "product_id": product.id,
             "name": product.name,
@@ -2564,6 +2630,8 @@ class AITools:
             "product_number": getattr(product, "product_number", None),
             "barcode": product.barcode,
             "category": product.category,
+            "category_path": cat_path,
+            "top_level_category": top_group,
             "price": money_str(product.price or 0),
             "cost": money_str(product.cost or 0),
             "stock": product.stock or 0,
@@ -2682,6 +2750,7 @@ class AITools:
                          "parent_id": category.parent_id,
                          "parent_name": category.parent.name if category.parent else None,
                          "path": ' / '.join(chain) or category.name,
+                         "top_level_category": chain[0] if chain else category.name,
                          "depth": max(len(chain) - 1, 0),
                          "description": category.description,
                          "is_active": bool(category.is_active), "product_count": self._branch_filter(Product.query.filter_by(category_id=category.id), Product).count(),
@@ -2863,10 +2932,81 @@ class AITools:
         rows = [{"workflow_id": w.workflow_id, "mode": w.mode, "return_total": money_str(w.return_total or 0), "exchange_total": money_str(w.exchange_total or 0), "refund_amount": money_str(w.refund_amount or 0), "collected_amount": money_str(w.collected_amount or 0), "created_at": w.created_at.isoformat() if w.created_at else None} for w in workflows]
         return self._scope({"total_workflows": len(rows), "workflows": rows})
 
-    def get_warehouse_transfer_history(self, limit: int = 20) -> Dict[str, Any]:
+    def get_warehouse_transfer_history(
+        self,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        query: Optional[str] = None,
+        days: Optional[int] = None,
+    ) -> Dict[str, Any]:
         Transfer = self._get_model('WarehouseTransfer')
-        transfers = Transfer.query.order_by(Transfer.created_at.desc()).limit(self._limit(limit)).all()
-        rows = [{"id": t.id, "target_branch_id": t.branch_id, "product_name": t.product.name if t.product else 'Unknown', "sku": getattr(t.product, "sku", None), "product_code": getattr(t.product, "product_number", None), "product_number": getattr(t.product, "product_number", None), "quantity": t.quantity, "batch_number": t.batch_number, "performed_by": t.performer.username if t.performer else None, "created_at": t.created_at.isoformat() if t.created_at else None} for t in transfers]
+        Branch = self._get_model('Branch')
+        q = Transfer.query
+        if branch_id is not None:
+            q = q.filter(Transfer.branch_id == int(branch_id))
+        if days is not None:
+            try:
+                day_count = max(1, min(int(days), 365))
+                q = q.filter(Transfer.created_at >= datetime.utcnow() - timedelta(days=day_count))
+            except (TypeError, ValueError):
+                pass
+        cap = self._limit(limit)
+        search_text = (query or '').strip().lower()
+        # Fetch more rows when filtering in-memory against JSON snapshot fields
+        fetch_limit = min(500, cap * 5) if search_text else cap
+        transfers = q.order_by(Transfer.created_at.desc(), Transfer.id.desc()).limit(fetch_limit).all()
+        branch_cache: Dict[int, str] = {}
+        rows = []
+        for t in transfers:
+            snap: Dict[str, Any] = {}
+            raw_snap = getattr(t, 'history_snapshot', None)
+            if raw_snap:
+                try:
+                    parsed = json.loads(raw_snap)
+                    if isinstance(parsed, dict):
+                        snap = parsed
+                except (TypeError, ValueError):
+                    snap = {}
+            ref = f"WT-{t.id:08d}"
+            product_name = snap.get('product_name') or (t.product.name if t.product else 'Unknown')
+            sku = snap.get('sku') if 'sku' in snap else getattr(t.product, 'sku', None)
+            product_code = snap.get('product_code') if 'product_code' in snap else getattr(t.product, 'product_number', None)
+            barcode = snap.get('barcode') if 'barcode' in snap else getattr(t.product, 'barcode', None)
+            target_branch_name = snap.get('target_branch_name')
+            if not target_branch_name and t.branch_id is not None and Branch is not None:
+                if t.branch_id not in branch_cache:
+                    b = self.db.session.get(Branch, t.branch_id)
+                    branch_cache[t.branch_id] = b.name if b else 'Unknown'
+                target_branch_name = branch_cache[t.branch_id]
+            performed_by = snap.get('performed_by') if 'performed_by' in snap else (t.performer.username if t.performer else None)
+            batch_id = getattr(t, 'transfer_batch_id', None)
+            if search_text:
+                haystack = ' '.join(str(v or '') for v in (
+                    ref, batch_id, t.batch_number, product_name, sku, product_code, barcode, target_branch_name
+                )).lower()
+                if search_text not in haystack:
+                    continue
+            rows.append({
+                "id": t.id,
+                "reference": ref,
+                "transfer_batch_id": batch_id,
+                "target_branch_id": t.branch_id,
+                "target_branch_name": target_branch_name,
+                "product_name": product_name,
+                "sku": sku,
+                "product_code": product_code,
+                "product_number": product_code,
+                "barcode": barcode,
+                "category": snap.get('category') or None,
+                "unit": snap.get('unit') or None,
+                "quantity": t.quantity,
+                "batch_number": t.batch_number,
+                "performed_by": performed_by,
+                "notes": getattr(t, 'notes', None),
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            })
+            if len(rows) >= cap:
+                break
         return {"total_transfers": len(rows), "transfers": rows}
 
     def get_sales_summary(self, days: int = 30, limit: int = 10, all_time: bool = False) -> Dict[str, Any]:
@@ -4965,6 +5105,125 @@ class AITools:
             "updated_at": profile.get("updated_at"),
             "receipt_customization": profile.get("receipt_customization", {}),
         }
+
+    def get_label_profiles(self, branch_id: Optional[int] = None) -> Dict[str, Any]:
+        """Read a branch's barcode label printing profiles and default layout."""
+        Branch = self._get_model('Branch')
+        snapshot_fn = self._get_model('get_label_profiles_snapshot')
+        if not Branch or not callable(snapshot_fn):
+            return {"error": "Label profile lookup is unavailable in this environment."}
+        target_id = int(branch_id) if branch_id is not None else self._branch_id()
+        if target_id is None:
+            return {"error": "No branch specified or active."}
+        branch = self.db.session.get(Branch, target_id)
+        if not branch:
+            return {"error": f"Branch {target_id} not found."}
+        document, _revision = snapshot_fn(branch)
+        default_id = document.get("default_profile_id")
+        profiles = []
+        for p in document.get("profiles", []):
+            profiles.append({
+                "id": p.get("id"),
+                "name": p.get("name"),
+                "printer_reference": p.get("printer_reference") or None,
+                "enabled": bool(p.get("enabled", True)),
+                "is_default": p.get("id") == default_id,
+                "width_mm": p.get("width_mm"),
+                "height_mm": p.get("height_mm"),
+                "columns": p.get("columns"),
+                "horizontal_gap_mm": p.get("horizontal_gap_mm"),
+                "vertical_gap_mm": p.get("vertical_gap_mm"),
+                "offset_x_mm": p.get("offset_x_mm"),
+                "offset_y_mm": p.get("offset_y_mm"),
+            })
+        return {
+            "branch_id": branch.id,
+            "branch_name": branch.name,
+            "branch_code": branch.code,
+            "default_profile_id": default_id,
+            "total_profiles": len(profiles),
+            "profiles": profiles,
+        }
+
+    def get_accounting_vouchers(
+        self,
+        source_type: Optional[str] = None,
+        search: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """Read recent double-entry accounting vouchers/journals with debit & credit lines."""
+        acct = self._get_model('accounting')
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable in this environment."}
+        config = acct.config()
+        if config is None:
+            return {"error": "Accrual accounting is not activated yet. Activate it in the Accounting tab first."}
+        q = acct.Journal.query
+        if source_type and str(source_type).strip():
+            q = q.filter(acct.Journal.source_type == str(source_type).strip())
+        if start_date and str(start_date).strip():
+            try:
+                q = q.filter(acct.Journal.date >= datetime.fromisoformat(str(start_date).strip()).date())
+            except ValueError:
+                return {"error": "start_date must be YYYY-MM-DD."}
+        if end_date and str(end_date).strip():
+            try:
+                q = q.filter(acct.Journal.date <= datetime.fromisoformat(str(end_date).strip()).date())
+            except ValueError:
+                return {"error": "end_date must be YYYY-MM-DD."}
+        if search and str(search).strip():
+            term = f"%{str(search).strip()}%"
+            q = q.filter(or_(acct.Journal.memo.ilike(term), acct.Journal.source_key.ilike(term)))
+        cap = max(1, min(int(limit or 20), 50))
+        journals = q.order_by(acct.Journal.date.desc(), acct.Journal.id.desc()).limit(cap).all()
+        prefixes = {
+            'sale': 'SV', 'return': 'RV', 'expense': 'EV', 'manual': 'JV',
+            'purchase-invoice': 'PV', 'payable-payment': 'PP', 'debt-payment': 'DP',
+            'opening': 'OB', 'activation-correction': 'AC',
+        }
+        account_names: Dict[str, str] = {}
+        AccountModel = getattr(acct, 'Account', None)
+        if AccountModel is not None:
+            for acc in AccountModel.query.all():
+                account_names[acc.code] = acc.name
+        vouchers = []
+        for j in journals:
+            prefix = prefixes.get(j.source_type, 'JV')
+            lines = []
+            debit_minor = 0
+            credit_minor = 0
+            for ln in (j.lines or []):
+                amt = int(ln.amount_minor or 0)
+                if amt > 0:
+                    debit_minor += amt
+                else:
+                    credit_minor += abs(amt)
+                lines.append({
+                    "account_code": ln.account_code,
+                    "account_name": account_names.get(ln.account_code),
+                    "side": "debit" if amt > 0 else "credit",
+                    "amount": money_str(Decimal(abs(amt)) / Decimal(100)),
+                    "reference": ln.reference,
+                })
+            vouchers.append({
+                "journal_id": j.id,
+                "voucher_ref": f"{prefix}-{j.id:06d}",
+                "date": j.date.isoformat() if j.date else None,
+                "source_type": j.source_type,
+                "memo": j.memo,
+                "currency": j.currency,
+                "is_reversal": bool(j.reversal_of),
+                "total_debit": money_str(Decimal(debit_minor) / Decimal(100)),
+                "total_credit": money_str(Decimal(credit_minor) / Decimal(100)),
+                "lines": lines,
+            })
+        return self._scope({
+            "currency": config.currency,
+            "total_vouchers": len(vouchers),
+            "vouchers": vouchers,
+        })
 
 
 
