@@ -663,6 +663,38 @@ def install_operations(service):
         remember_stock(product_id=product.id)
         return save_operation(key, fingerprint, {'success': True, 'quantity': product.stock, 'value': money(value)})
 
+    def post_warehouse_adjustment(batch, delta_qty, unit_cost, reason, source_key):
+        """Apply a costed warehouse quantity delta and post balanced accounting lines.
+
+        Used by bulk warehouse Excel imports and rollbacks when accounting is active
+        so FIFO layers and the INVENTORY / INVENTORY_ADJUSTMENT accounts stay
+        strictly reconciled with WarehouseInventory.quantity.
+        """
+        if not service.config() or not delta_qty:
+            return 0
+        central = service.location(None)
+        delta_qty = int(delta_qty)
+        if delta_qty > 0:
+            cost_val = unit_cost if unit_cost is not None else (batch.unit_cost if batch.unit_cost is not None else 0)
+            value = value_for(delta_qty, cost_val)
+            add_layer(central.id, batch.product_id, delta_qty, value, source_key,
+                      warehouse_id=batch.id, received_at=batch.received_date)
+        else:
+            take = -delta_qty
+            if (batch.quantity or 0) < take:
+                raise AccountingError('Warehouse adjustment exceeds available batch quantity', 409)
+            value = -sum(part[2] for part in consume(central.id, batch.product_id, take, warehouse_id=batch.id))
+        mark_stock_change(batch)
+        batch.quantity = (batch.quantity or 0) + delta_qty
+        if value:
+            note = (reason or 'Warehouse Excel stock adjustment').strip()[:300]
+            service.post(source_key, 'stock-adjustment', service.today(), note, [
+                line(central.id, 'INVENTORY', value),
+                line(central.id, 'INVENTORY_ADJUSTMENT', -value),
+            ])
+        remember_stock(warehouse_id=batch.id)
+        return value
+
     def purchase_return(data):
         require_active()
         key, fingerprint, previous = operation(data, 'purchase-return')
@@ -782,7 +814,7 @@ def install_operations(service):
         name = type(obj).__name__
         changed = {attribute.key for attribute in inspect(obj).attrs if attribute.history.has_changes()}
         if name == 'WarehouseInventory' and id(obj) in session.info.get('_accounting_stock_changes', set()):
-            return changed <= {'quantity', 'updated_at'}
+            return changed <= {'quantity', 'location', 'notes', 'expiry_date', 'updated_at'}
         if name in ('PurchaseOrder', 'PurchaseOrderItem') and id(obj) in session.info.get('_accounting_receiving_changes', {}):
             return changed <= session.info['_accounting_receiving_changes'][id(obj)]
         if name == 'WarehouseTransfer' and changed and changed <= {'history_snapshot', 'product_id', 'product'}:
@@ -938,6 +970,8 @@ def install_operations(service):
     service.activate = activate
     service.inventory_report = inventory_report
     service.adjust_inventory = adjust_inventory
+    service.post_warehouse_adjustment = post_warehouse_adjustment
+    service.mark_warehouse_change = mark_stock_change
     service.purchase_return = purchase_return
     service.post_receipt = post_receipt
     service.post_invoice = post_invoice

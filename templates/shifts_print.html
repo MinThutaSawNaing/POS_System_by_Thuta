@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ title }} — {{ brand_name }}</title>
+  <link rel="stylesheet" href="/public/vendor/bootstrap/bootstrap.min.css" />
+  <link rel="stylesheet" href="/public/vendor/bootstrap-icons/bootstrap-icons.css" />
+  <style>
+    body { background: #f8f9fa; color: #212529; font-size: 13px; }
+    .print-sheet {
+      max-width: 1100px;
+      margin: 20px auto;
+      background: #fff;
+      padding: 28px 32px;
+      border-radius: 8px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+    .report-header {
+      border-bottom: 2px solid #212529;
+      padding-bottom: 12px;
+      margin-bottom: 18px;
+    }
+    .kpi-box {
+      border: 1px solid #dee2e6;
+      border-radius: 6px;
+      padding: 10px 12px;
+      background: #fcfcfd;
+    }
+    .kpi-label { font-size: 11px; color: #6c757d; text-transform: uppercase; letter-spacing: 0.03em; }
+    .kpi-value { font-size: 16px; font-weight: 700; }
+    table.table-sm th, table.table-sm td { padding: 6px 8px; vertical-align: middle; }
+    .variance-short { color: #dc3545; font-weight: 600; }
+    .variance-over { color: #0d6efd; font-weight: 600; }
+    .variance-ok { color: #198754; font-weight: 600; }
+    @media print {
+      body { background: #fff; font-size: 11px; }
+      .no-print { display: none !important; }
+      .print-sheet {
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        box-shadow: none;
+        border-radius: 0;
+      }
+      .page-break { page-break-before: always; }
+      @page { size: landscape; margin: 12mm; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-sheet">
+    <div class="no-print d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+      <div class="small text-muted">
+        <i class="bi bi-printer me-1"></i>Print preview — use Landscape orientation for best fit.
+      </div>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-primary" onclick="window.print()">
+          <i class="bi bi-printer me-1"></i>Print / Save PDF
+        </button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="window.close()">Close</button>
+      </div>
+    </div>
+
+    <div class="report-header d-flex justify-content-between align-items-start flex-wrap gap-2">
+      <div>
+        <h4 class="mb-1 fw-bold">{{ brand_name }}</h4>
+        <div class="fw-semibold">{{ title }}</div>
+        <div class="small text-muted">Branch: <strong>{{ branch_name }}</strong> · Filters: {{ filters_summary }}</div>
+      </div>
+      <div class="text-end small text-muted">
+        <div>Printed: <strong>{{ generated_at }}</strong></div>
+        <div>By: <strong>{{ generated_by }}</strong></div>
+        <div>Timezone: Asia/Yangon</div>
+      </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Total Shifts</div>
+          <div class="kpi-value">{{ kpi.total_shifts }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Open / Closed</div>
+          <div class="kpi-value">{{ kpi.open_shifts }} / {{ kpi.closed_shifts }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Total Hours</div>
+          <div class="kpi-value">{{ kpi.total_hours_display }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Total Sales</div>
+          <div class="kpi-value">{{ kpi.total_sales_display }}</div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Net Variance</div>
+          <div class="kpi-value {% if kpi.net_variance < -0.005 %}variance-short{% elif kpi.net_variance > 0.005 %}variance-over{% else %}variance-ok{% endif %}">
+            {{ kpi.net_variance_display }}
+          </div>
+        </div>
+      </div>
+      <div class="col-6 col-md-2">
+        <div class="kpi-box">
+          <div class="kpi-label">Shifts w/ Gap</div>
+          <div class="kpi-value {% if kpi.gap_shifts > 0 %}variance-short{% else %}variance-ok{% endif %}">{{ kpi.gap_shifts }}</div>
+        </div>
+      </div>
+    </div>
+
+    {% if employee_kpis %}
+    <h6 class="fw-bold mt-3 mb-2">Employee Attendance &amp; KPI Summary</h6>
+    <div class="table-responsive mb-4">
+      <table class="table table-sm table-bordered mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Employee</th>
+            <th>Role</th>
+            <th class="text-end">Shifts</th>
+            <th class="text-end">Total Hours</th>
+            <th>Earliest Clock-In</th>
+            <th>Latest Clock-Out</th>
+            <th class="text-end">Sales Count</th>
+            <th class="text-end">Total Sales</th>
+            <th class="text-end">Net Cash Variance</th>
+            <th class="text-end">Gaps</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for emp in employee_kpis %}
+          <tr>
+            <td class="fw-semibold">{{ emp.username }}</td>
+            <td class="text-capitalize">{{ emp.role }}</td>
+            <td class="text-end">{{ emp.shift_count }}</td>
+            <td class="text-end">{{ emp.total_hours_display }}</td>
+            <td class="text-nowrap">{{ emp.first_clock_in }}</td>
+            <td class="text-nowrap">{{ emp.last_clock_out }}</td>
+            <td class="text-end">{{ emp.sales_count }}</td>
+            <td class="text-end">{{ emp.total_sales_display }}</td>
+            <td class="text-end {% if emp.net_variance < -0.005 %}variance-short{% elif emp.net_variance > 0.005 %}variance-over{% else %}variance-ok{% endif %}">{{ emp.net_variance_display }}</td>
+            <td class="text-end">{{ emp.gap_count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    <h6 class="fw-bold mb-2">Shift Log &amp; Cash Drawer Reconciliation</h6>
+    <div class="table-responsive">
+      <table class="table table-sm table-bordered table-striped mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Shift #</th>
+            <th>Employee</th>
+            <th>Status</th>
+            <th>Clock-In (Opened)</th>
+            <th>Clock-Out (Closed)</th>
+            <th>Duration</th>
+            <th class="text-end">Sales</th>
+            <th class="text-end">Opening Cash</th>
+            <th class="text-end">Expected Cash</th>
+            <th class="text-end">Counted Cash</th>
+            <th class="text-end">Variance</th>
+            <th>Notes / Remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% if shifts %}
+            {% for s in shifts %}
+            <tr>
+              <td class="text-nowrap fw-semibold">{{ s.shift_number }}</td>
+              <td>{{ s.username }} <span class="text-muted">({{ s.user_role }})</span></td>
+              <td class="text-capitalize">{{ s.status }}</td>
+              <td class="text-nowrap">{{ s.opened_at_local or '—' }}</td>
+              <td class="text-nowrap">{{ s.closed_at_local or 'Still open' }}</td>
+              <td class="text-nowrap">{{ s.duration_display }}</td>
+              <td class="text-end text-nowrap">
+                {% if s.report_unlocked == false %}
+                  Hidden
+                {% else %}
+                  {{ s.sales_count }} ({{ s.total_sales_display }})
+                {% endif %}
+              </td>
+              <td class="text-end text-nowrap">{{ s.opening_cash_display }}</td>
+              <td class="text-end text-nowrap fw-semibold">
+                {% if s.report_unlocked == false %}Hidden{% else %}{{ s.expected_cash_display }}{% endif %}
+              </td>
+              <td class="text-end text-nowrap">{{ s.closing_cash_display }}</td>
+              <td class="text-end text-nowrap {% if s.cash_variance is not none and s.cash_variance < -0.005 %}variance-short{% elif s.cash_variance is not none and s.cash_variance > 0.005 %}variance-over{% elif s.cash_variance is not none %}variance-ok{% endif %}">
+                {% if s.report_unlocked == false %}—{% else %}{{ s.variance_display }}{% endif %}
+              </td>
+              <td>{{ s.notes_combined }}</td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            <tr><td colspan="12" class="text-center text-muted py-3">No shifts match the selected filters.</td></tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="row mt-4 pt-3 border-top small text-muted">
+      <div class="col-6">Manager Signature: ___________________________</div>
+      <div class="col-6 text-end">Employee Signature: ___________________________</div>
+    </div>
+  </div>
+</body>
+</html>

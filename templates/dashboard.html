@@ -2851,6 +2851,9 @@
                 <button class="btn btn-success" data-capability="catalog.write" data-bs-toggle="modal" data-bs-target="#importProductsModal">
                   <i class="bi bi-upload"></i> Import Excel
                 </button>
+                <button type="button" class="btn btn-outline-warning" data-capability="catalog.write" data-bs-toggle="modal" data-bs-target="#branchStockAdjustmentModal" title="Adjust branch stock in bulk from an on-ground Excel count">
+                  <i class="bi bi-sliders"></i> Stock Adjustment
+                </button>
                 <button type="button" class="btn btn-outline-secondary" data-capability="catalog.write" id="products-catalog-history-btn" title="View catalog commit history and roll back changes">
                   <i class="bi bi-clock-history"></i> History
                 </button>
@@ -4143,6 +4146,12 @@
                 <i class="bi bi-file-earmark-excel"></i> <span class="d-none d-sm-inline">Excel</span>
               </button>
             </div>
+            <button class="btn btn-success" data-capability="admin" data-bs-toggle="modal" data-bs-target="#importWarehouseModal">
+              <i class="bi bi-upload"></i> <span class="d-none d-sm-inline">Import Excel</span>
+            </button>
+            <button type="button" class="btn btn-outline-secondary" data-capability="admin" id="warehouse-excel-history-btn" title="View warehouse Excel commit history and roll back changes">
+              <i class="bi bi-clock-history"></i> <span class="d-none d-sm-inline">History</span>
+            </button>
             <button class="btn btn-outline-info" onclick="showTransferHistoryModal()">
               <i class="bi bi-clock-history"></i> <span>Transfer History</span>
             </button>
@@ -4616,6 +4625,9 @@
           </div>
           <div class="d-flex align-items-center gap-2 flex-wrap">
             <span class="badge bg-light text-dark border py-2 px-3" id="cashier-report-date-badge">Today</span>
+            <button type="button" class="btn btn-outline-primary" id="shifts-print-btn" onclick="printShiftsReport()" title="Print shift attendance, reconciliation, and KPI report">
+              <i class="bi bi-printer me-1"></i><span class="d-none d-sm-inline">Print Shifts</span>
+            </button>
             <button type="button" class="btn btn-outline-secondary" onclick="refreshCurrentSection()">
               <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Refresh</span>
             </button>
@@ -4645,6 +4657,9 @@
             </button>
             <button type="button" class="btn btn-danger d-none" id="shifts-end-btn" onclick="openCloseActiveShiftModal()">
               <i class="bi bi-stop-circle me-1"></i>End Active Shift
+            </button>
+            <button type="button" class="btn btn-outline-primary" id="shifts-print-btn" onclick="printShiftsReport()" title="Print shift attendance, reconciliation, and KPI report">
+              <i class="bi bi-printer me-1"></i><span class="d-none d-sm-inline">Print Shifts</span>
             </button>
             <button type="button" class="btn btn-outline-secondary" onclick="refreshCurrentSection()">
               <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Refresh</span>
@@ -7809,6 +7824,9 @@
             </div>
           </div>
           <div class="modal-footer">
+            <button type="button" class="btn btn-outline-primary" id="shift-details-print-btn" onclick="printSingleShiftReport()">
+              <i class="bi bi-printer me-1"></i>Print Shift
+            </button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
@@ -8482,6 +8500,9 @@
             <div class="text-center py-4"><div class="spinner-border text-primary"></div></div>
           </div>
           <div class="modal-footer">
+            <button type="button" class="btn btn-outline-primary" id="shift-details-print-btn" onclick="printSingleShiftReport()">
+              <i class="bi bi-printer me-1"></i>Print Shift
+            </button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
@@ -8690,6 +8711,9 @@
             </nav>
           </div>
           <div class="modal-footer">
+            <button type="button" class="btn btn-outline-primary" id="shift-details-print-btn" onclick="printSingleShiftReport()">
+              <i class="bi bi-printer me-1"></i>Print Shift
+            </button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
@@ -8848,6 +8872,7 @@
             <input type="hidden" id="close-shift-id" />
             <div class="modal-body">
               <div id="close-shift-summary" class="rounded border bg-light p-3 mb-3 small">Loading shift totals…</div>
+              <div id="close-shift-denom-container" class="mb-3"></div>
               <div class="row g-3">
                 <div class="col-12 col-md-6">
                   <label for="close-shift-cash" class="form-label fw-semibold">Counted Closing Cash</label>
@@ -8887,6 +8912,9 @@
             <div class="text-center py-4 text-muted">Loading shift details…</div>
           </div>
           <div class="modal-footer">
+            <button type="button" class="btn btn-outline-primary" id="shift-details-print-btn" onclick="printSingleShiftReport()">
+              <i class="bi bi-printer me-1"></i>Print Shift
+            </button>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
@@ -9128,6 +9156,208 @@
       </div>
     </div>
 
+    <!-- Branch Physical Stock Count & Adjustment Modal -->
+    <div class="modal fade" id="branchStockAdjustmentModal" tabindex="-1" aria-labelledby="branch-adj-title" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="branch-adj-title"><i class="bi bi-sliders me-2"></i>Branch Stock Adjustment (Excel)</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="mb-2">Active branch: <strong id="branch-adj-branch"></strong>. Reconcile physical on-ground branch stock counts in bulk without modifying catalog prices or details.</p>
+            <ul class="nav nav-tabs mb-3" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link active" id="branch-adj-tab-import" role="tab">
+                  <i class="bi bi-file-earmark-spreadsheet me-1"></i>Adjust Stock (Excel)
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link" id="branch-adj-tab-history" role="tab">
+                  <i class="bi bi-clock-history me-1"></i>Adjustment History
+                </button>
+              </li>
+            </ul>
+
+            <div id="branch-adj-pane-import">
+              <div class="alert alert-info small mb-3">
+                Download your branch's current stock sheet, enter either the exact physical <code>Counted Stock</code> or a signed <code>Qty Adjustment</code> (e.g. <code>-3</code> for damaged/missing or <code>+5</code> for found items), then preview and confirm. When Accounting is active, FIFO layers and Inventory Adjustment journal entries are posted automatically.
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <button type="button" class="btn btn-sm btn-outline-success" id="branch-adj-prefill-btn">
+                  <i class="bi bi-file-earmark-arrow-down me-1"></i>Download current branch stock (Excel)
+                </button>
+                <button type="button" class="btn btn-sm btn-link px-1" id="branch-adj-template-btn">
+                  <i class="bi bi-download me-1"></i>Download blank template
+                </button>
+              </div>
+              <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="branch-adj-file">1. Choose your stock count spreadsheet</label>
+                  <input type="file" class="form-control" id="branch-adj-file" accept=".xlsx,.csv">
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="branch-adj-reason">2. Default adjustment reason (optional)</label>
+                  <input type="text" class="form-control" id="branch-adj-reason" maxlength="200" placeholder="e.g. End-of-month physical stock count">
+                </div>
+              </div>
+              <div id="branch-adj-mapping" class="d-none border rounded p-3 mt-3">
+                <h6>3. Match your spreadsheet columns</h6>
+                <div id="branch-adj-columns" class="row g-2"></div>
+              </div>
+              <div id="branch-adj-working" class="d-none py-3" role="status" aria-live="polite">
+                <span class="spinner-border spinner-border-sm text-warning me-2" aria-hidden="true"></span>Processing stock count. Please wait…
+              </div>
+              <div id="branch-adj-error" class="alert alert-danger d-none mt-3" role="alert"></div>
+              <div id="branch-adj-preview" class="d-none mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                  <h6 id="branch-adj-summary" class="mb-0" role="status" aria-live="polite"></h6>
+                  <div class="form-check form-check-inline mb-0 small">
+                    <input class="form-check-input" type="checkbox" id="branch-adj-changes-only" checked>
+                    <label class="form-check-label" for="branch-adj-changes-only">Show changes &amp; errors only</label>
+                  </div>
+                </div>
+                <div id="branch-adj-warnings-box" class="alert alert-warning py-2 px-3 small d-none mb-2" role="alert">
+                  <ul id="branch-adj-warnings" class="mb-0 ps-3"></ul>
+                </div>
+                <div class="table-responsive" style="max-height: 22rem;">
+                  <table class="table table-sm table-striped align-middle">
+                    <thead><tr><th>Row</th><th>Product</th><th>Barcode / SKU / Code</th><th>Stock Change</th><th>Action</th><th>Details</th></tr></thead>
+                    <tbody id="branch-adj-rows"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div id="branch-adj-pane-history" class="d-none">
+              <p class="small text-muted">Recent bulk stock adjustments applied to this branch.</p>
+              <div id="branch-adj-history-list"></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-outline-primary" id="branch-adj-preview-btn">Preview adjustments</button>
+            <button type="button" class="btn btn-warning" id="branch-adj-confirm-btn" disabled>Apply adjustments</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Warehouse Excel import, sync & version control modal -->
+    <div class="modal fade" id="importWarehouseModal" tabindex="-1" aria-labelledby="warehouse-import-title" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="warehouse-import-title"><i class="bi bi-upload me-2"></i>Bulk warehouse Excel import, sync &amp; history</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <p class="mb-2">Target: <strong>Shared Warehouse</strong>. Every import and rollback is previewed first and saved as a version commit.</p>
+            <ul class="nav nav-tabs mb-3" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link active" id="warehouse-import-tab-import" role="tab">
+                  <i class="bi bi-file-earmark-spreadsheet me-1"></i>Import / Sync Excel
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button type="button" class="nav-link" id="warehouse-import-tab-history" role="tab">
+                  <i class="bi bi-clock-history me-1"></i>Version History
+                </button>
+              </li>
+            </ul>
+
+            <div id="warehouse-import-pane-import">
+              <div class="alert alert-info small mb-3">
+                <strong>Manage warehouse stock in Excel.</strong> Download the current warehouse batches (honouring any active search/low-stock filter), edit <code>Warehouse Qty</code> directly or enter a signed <code>Qty Adjustment</code> (e.g. <code>+50</code> or <code>-10</code>), update shelf location, cost, expiry, or notes, type <code>delete</code> in <code>Action</code> to remove a batch, or add new rows with a blank <code>Warehouse ID</code>.
+              </div>
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <button type="button" class="btn btn-sm btn-outline-success" id="warehouse-import-prefill-btn">
+                  <i class="bi bi-file-earmark-arrow-down me-1"></i>Download current warehouse stock (editable Excel)
+                </button>
+                <button type="button" class="btn btn-sm btn-link px-1" id="warehouse-import-template-btn">
+                  <i class="bi bi-download me-1"></i>Download blank template
+                </button>
+              </div>
+              <div class="row g-3 align-items-end">
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="warehouse-import-file">1. Choose your spreadsheet</label>
+                  <input type="file" class="form-control" id="warehouse-import-file" accept=".xlsx,.csv" aria-describedby="warehouse-import-file-help">
+                  <div id="warehouse-import-file-help" class="form-text">Excel .xlsx or UTF-8 CSV, up to 15 MB and 2,000 rows. Matches existing batches by Warehouse ID or Product + Batch Number.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                  <label class="form-label" for="warehouse-import-mode">2. How to apply changes</label>
+                  <select class="form-select" id="warehouse-import-mode">
+                    <option value="update" selected>Update existing batches &amp; add new (recommended for daily counts/adjustments)</option>
+                    <option value="skip">Skip existing batches (add new only; Action = delete still removes)</option>
+                    <option value="sync">Full table sync (add new, update changed, and remove batches missing from sheet)</option>
+                  </select>
+                  <div class="form-text">When accounting is active, quantity changes automatically update FIFO layers and post Inventory Adjustment entries.</div>
+                </div>
+              </div>
+              <div class="row g-3 mt-1 align-items-center">
+                <div class="col-12 col-md-6">
+                  <label class="form-label small mb-1" for="warehouse-import-commit-note">Version commit note (optional)</label>
+                  <input type="text" class="form-control form-control-sm" id="warehouse-import-commit-note" maxlength="200" placeholder="e.g. Morning warehouse stock count adjustment">
+                </div>
+              </div>
+              <div id="warehouse-import-mapping" class="d-none border rounded p-3 mt-3">
+                <h6>3. Match your spreadsheet columns</h6>
+                <p class="small text-muted">Common headings are matched automatically. Adjust if needed, then preview again.</p>
+                <div id="warehouse-import-columns" class="row g-2"></div>
+              </div>
+              <div id="warehouse-import-working" class="d-none py-3" role="status" aria-live="polite">
+                <span class="spinner-border spinner-border-sm text-success me-2" aria-hidden="true"></span>Processing spreadsheet. Please wait…
+              </div>
+              <div id="warehouse-import-error" class="alert alert-danger d-none mt-3" role="alert"></div>
+              <div id="warehouse-import-preview" class="d-none mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                  <h6 id="warehouse-import-summary" class="mb-0" role="status" aria-live="polite"></h6>
+                  <div class="form-check form-check-inline mb-0 small">
+                    <input class="form-check-input" type="checkbox" id="warehouse-import-changes-only" checked>
+                    <label class="form-check-label" for="warehouse-import-changes-only">Show changes, deletes &amp; errors only</label>
+                  </div>
+                </div>
+                <div id="warehouse-import-warnings-box" class="alert alert-warning py-2 px-3 small d-none mb-2" role="alert">
+                  <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Import Warnings</div>
+                  <ul id="warehouse-import-warnings" class="mb-0 ps-3"></ul>
+                </div>
+                <p class="small">Review the actions below. Fix all error rows in Excel and upload again before importing.</p>
+                <div class="table-responsive" style="max-height: 22rem;">
+                  <table class="table table-sm table-striped align-middle">
+                    <thead><tr><th>Excel row</th><th>Batch ID</th><th>Product</th><th>Barcode / SKU / Code</th><th>Batch #</th><th>Action</th><th>Details</th></tr></thead>
+                    <tbody id="warehouse-import-rows"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div id="warehouse-import-pane-history" class="d-none">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <p class="small text-muted mb-0">
+                  Mini version control keeps up to the last 10 warehouse commits (at least 3 commits always retained).
+                  Inspect diffs, download any past snapshot as Excel, or roll back safely.
+                </p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="warehouse-history-refresh-btn">
+                  <i class="bi bi-arrow-clockwise me-1"></i>Refresh
+                </button>
+              </div>
+              <div id="warehouse-history-working" class="d-none py-3" role="status" aria-live="polite">
+                <span class="spinner-border spinner-border-sm text-primary me-2" aria-hidden="true"></span>Loading version history…
+              </div>
+              <div id="warehouse-history-error" class="alert alert-danger d-none" role="alert"></div>
+              <div id="warehouse-history-detail" class="d-none border rounded p-3 mb-3 bg-light"></div>
+              <div id="warehouse-history-list"></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-outline-primary" id="warehouse-import-preview-btn">Preview import</button>
+            <button type="button" class="btn btn-success" id="warehouse-import-confirm-btn" disabled>Confirm import</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- MMQR Payment Modal -->
     <div class="modal fade" id="mmqrPaymentModal" tabindex="-1" aria-labelledby="mmqr-payment-title" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -9284,7 +9514,7 @@
       const CASHIER_SECTIONS = new Set(["pos", "shifts", "cashier_report", "products", "branch-inventory", "categories", "sales", "returns", "deliveries", "reports"]);
       const ACCOUNTING_SECTIONS = new Set(["accounting", "reports", "sales", "returns"]);
       const MANAGER_CAPABILITIES = new Set(["catalog.write", "deliveries.write", "labels", "debts", "branches.switch", "admin"]);
-      const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
+      const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "branchStockAdjustmentModal", "importWarehouseModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
 
       function hasCapability(capability) {
         const role = String(CURRENT_USER_ROLE || "").toLowerCase();
@@ -16509,6 +16739,65 @@
         });
       }
 
+      function warehouseImportConfirmDialog(message, summary) {
+        if (!summary || typeof summary !== "object") {
+          return showConfirmDialogAsync({
+            title: "Confirm warehouse import",
+            message,
+            confirmLabel: "Apply changes",
+            cancelLabel: "Keep reviewing",
+            variant: "success",
+            icon: "bi-upload",
+          });
+        }
+        const create = Number(summary.create) || 0;
+        const update = Number(summary.update) || 0;
+        const deletes = Number(summary.delete) || 0;
+        const skip = Number(summary.skip) || 0;
+        const errors = Number(summary.error) || 0;
+        if (summary.isRollback) {
+          const affected = create + update + deletes;
+          const verb = summary.target === "before" ? "Undo warehouse commit" : "Restore warehouse to";
+          return showConfirmDialogAsync({
+            title: "Confirm warehouse rollback",
+            message: `${verb} #${summary.commitHash || ""}? ${affected} warehouse batch change(s) will be applied.`,
+            confirmLabel: "Confirm rollback",
+            cancelLabel: "Keep reviewing",
+            variant: deletes > 0 ? "danger" : "warning",
+            icon: "bi-clock-history",
+            stats: [
+              { label: "Recreated", value: create, tone: "success" },
+              { label: "Restored", value: update, tone: "primary" },
+              { label: "Removed", value: deletes, tone: "danger" },
+              { label: "Unchanged", value: skip, tone: "secondary" },
+            ],
+            note: "This rollback is saved as a new warehouse version commit.",
+          });
+        }
+        const affected = create + update + deletes;
+        const stats = [
+          { label: "New batches", value: create, tone: "success" },
+          { label: "Updates", value: update, tone: "primary" },
+        ];
+        if (deletes > 0) stats.push({ label: "Removals", value: deletes, tone: "danger" });
+        stats.push(
+          { label: "Skipped", value: skip, tone: "secondary" },
+          { label: "Errors", value: errors, tone: "danger" }
+        );
+        return showConfirmDialogAsync({
+          title: "Confirm warehouse import",
+          message: deletes > 0
+            ? `Apply ${affected} warehouse change(s) (${create} new, ${update} updated, ${deletes} removed) to the shared warehouse?`
+            : `Apply ${affected} warehouse batch change(s) to the shared warehouse?`,
+          confirmLabel: `Apply ${affected} change(s)`,
+          cancelLabel: "Keep reviewing",
+          variant: deletes > 0 ? "danger" : "success",
+          icon: deletes > 0 ? "bi-exclamation-triangle" : "bi-upload",
+          stats,
+          note: "A version commit is saved automatically so you can inspect diffs or roll back later.",
+        });
+      }
+
       // Handle confirm button click
       document.addEventListener("DOMContentLoaded", function() {
         const confirmBtn = document.getElementById("confirmModalBtn");
@@ -22138,6 +22427,11 @@
             data-id="${product.id}" data-name="${escapeHtml(product.name)}" data-barcode="${escapeHtml(product.barcode || "")}"
             aria-label="Select ${escapeHtml(product.name)}" ${selected ? "checked" : ""} onchange="toggleProductSelection(this)" />`;
           const branchLabel = isShared ? `<small class="d-block text-muted">${escapeHtml(product.branch_name)}</small>` : "";
+          const createdRaw = product.created_at_local || product.created_at || "";
+          const createdShort = createdRaw ? String(createdRaw).slice(0, 10) : "";
+          const createdLabel = createdShort
+            ? `<small class="d-block text-muted product-created-date" style="font-size: 0.72rem;" title="Created: ${escapeHtml(createdRaw)}"><i class="bi bi-calendar3 me-1"></i>${escapeHtml(createdShort)}</small>`
+            : "";
           const actions = isShared ? "" : `<button class="btn btn-sm btn-primary me-1" onclick="editProduct(${product.id})">
             <i class="bi bi-pencil"></i></button>${deleteButton}`;
           // The MOQ badge is manager data; cashier payloads omit it, so the
@@ -22165,7 +22459,7 @@
                                   <td>${escapeHtml(product.barcode || "N/A")}</td>
                                   <td class="text-break">${escapeHtml(product.sku || "—")}</td>
                                   <td class="text-break">${escapeHtml(product.product_code || product.product_number || "—")}</td>
-                                  <td>${escapeHtml(product.name)}${branchLabel}</td>
+                                  <td>${escapeHtml(product.name)}${createdLabel}${branchLabel}</td>
                                   <td>${escapeHtml(formatMoneyCell(product.price))}</td>
                                   <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"}>${escapeHtml(costText)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
@@ -24207,9 +24501,118 @@
         }
       }
 
+      const CASH_BILL_DENOMINATIONS = [20000, 10000, 5000, 1000, 500, 200, 100, 50];
+
+      function renderCashDenominationCalculator(prefix, targetInputId) {
+        const rows = CASH_BILL_DENOMINATIONS.map((denom) => `
+          <div class="col-6 col-md-3">
+            <div class="input-group input-group-sm">
+              <span class="input-group-text fw-semibold" style="min-width: 68px;">${denom.toLocaleString()}</span>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                inputmode="numeric"
+                class="form-control text-end cash-denom-input"
+                id="${prefix}-denom-${denom}"
+                data-denom="${denom}"
+                placeholder="0"
+                aria-label="Count of ${denom} bills"
+                oninput="updateCashDenominationTotal('${prefix}', '${targetInputId}')"
+              />
+            </div>
+            <div class="text-end text-muted" style="font-size: 0.72rem;" id="${prefix}-sub-${denom}">= 0</div>
+          </div>`).join("");
+        return `
+          <div class="border rounded p-2 p-md-3 bg-body-tertiary" id="${prefix}-denom-box">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+              <span class="small fw-semibold"><i class="bi bi-cash-coin me-1 text-success"></i>Bill Denomination Counter</span>
+              <div class="d-flex align-items-center gap-2">
+                <span class="small text-muted">Tally: <strong id="${prefix}-denom-total">${escapeHtml(formatCurrency(0))}</strong></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="clearCashDenominationCounts('${prefix}', '${targetInputId}')">Clear</button>
+              </div>
+            </div>
+            <div class="row g-2">
+              ${rows}
+              <div class="col-12 col-md-6">
+                <div class="input-group input-group-sm">
+                  <span class="input-group-text">Coins / Other</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    class="form-control text-end"
+                    id="${prefix}-denom-other"
+                    placeholder="0"
+                    aria-label="Coins or other cash amount"
+                    oninput="updateCashDenominationTotal('${prefix}', '${targetInputId}')"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+
+      function computeCashDenominationTotal(prefix) {
+        let total = 0;
+        let hasAny = false;
+        const parts = [];
+        CASH_BILL_DENOMINATIONS.forEach((denom) => {
+          const inp = document.getElementById(`${prefix}-denom-${denom}`);
+          const raw = inp ? String(inp.value || "").trim() : "";
+          const count = raw === "" ? 0 : Math.max(0, Math.floor(Number(raw) || 0));
+          if (raw !== "" && count > 0) {
+            hasAny = true;
+            parts.push(`${denom}×${count}`);
+          }
+          const sub = count * denom;
+          total += sub;
+          const subEl = document.getElementById(`${prefix}-sub-${denom}`);
+          if (subEl) subEl.textContent = `= ${sub.toLocaleString()}`;
+        });
+        const otherInp = document.getElementById(`${prefix}-denom-other`);
+        const otherRaw = otherInp ? String(otherInp.value || "").trim() : "";
+        const otherVal = otherRaw === "" ? 0 : Math.max(0, Number(otherRaw) || 0);
+        if (otherRaw !== "" && otherVal > 0) {
+          hasAny = true;
+          parts.push(`Other:${otherVal}`);
+        }
+        total += otherVal;
+        return { total, hasAny, summary: parts.length ? `[Bills: ${parts.join(", ")}]` : "" };
+      }
+
+      function updateCashDenominationTotal(prefix, targetInputId) {
+        const { total, hasAny } = computeCashDenominationTotal(prefix);
+        const totalEl = document.getElementById(`${prefix}-denom-total`);
+        if (totalEl) totalEl.textContent = formatCurrency(total);
+        const target = document.getElementById(targetInputId);
+        if (target) {
+          target.value = hasAny ? String(Number(total.toFixed(2))) : "";
+        }
+      }
+
+      function clearCashDenominationCounts(prefix, targetInputId) {
+        CASH_BILL_DENOMINATIONS.forEach((denom) => {
+          const inp = document.getElementById(`${prefix}-denom-${denom}`);
+          if (inp) inp.value = "";
+        });
+        const otherInp = document.getElementById(`${prefix}-denom-other`);
+        if (otherInp) otherInp.value = "";
+        updateCashDenominationTotal(prefix, targetInputId);
+      }
+
+      function mergeBillSummaryIntoNotes(rawNotes, prefix) {
+        const base = String(rawNotes || "").trim();
+        const { summary } = computeCashDenominationTotal(prefix);
+        if (!summary) return base;
+        if (!base) return summary.slice(0, 300);
+        const combined = `${base} ${summary}`;
+        return combined.slice(0, 300);
+      }
+
       let closeShiftModalGeneration = 0;
 
-      async function openCloseShiftModal(shiftId) {
+      function openCloseShiftModal(shiftId) {
         if (!hasCapability("section.shifts")) return;
         const requestGeneration = ++closeShiftModalGeneration;
         const summaryEl = document.getElementById("close-shift-summary");
@@ -24218,79 +24621,52 @@
         const notesInput = document.getElementById("close-shift-notes");
         const previewEl = document.getElementById("close-shift-variance-preview");
         const varianceWrap = document.getElementById("close-shift-variance-wrap");
-        const isCashierUser = String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier";
         closingShiftSnapshot = null;
         if (idInput) idInput.value = String(shiftId);
         if (cashInput) {
           cashInput.value = "";
-          cashInput.placeholder = isCashierUser ? "Enter actual counted physical cash" : "";
+          cashInput.placeholder = "Enter actual counted physical cash";
         }
         if (notesInput) notesInput.value = "";
-        if (varianceWrap) varianceWrap.classList.toggle("d-none", isCashierUser);
+        // Blind cash count: hide expected drawer cash and variance until the
+        // physical cash count is actually submitted.
+        if (varianceWrap) varianceWrap.classList.add("d-none");
         if (previewEl) { previewEl.className = "fs-5 fw-bold text-muted"; previewEl.textContent = "—"; }
-        if (summaryEl) summaryEl.innerHTML = `<div class="text-muted">${isCashierUser ? "Loading shift…" : "Loading live shift totals…"}</div>`;
+        const denomContainer = document.getElementById("close-shift-denom-container");
+        if (denomContainer) denomContainer.innerHTML = renderCashDenominationCalculator("close-shift", "close-shift-cash");
+        if (summaryEl) summaryEl.innerHTML = `<div class="text-muted">Loading shift…</div>`;
 
         const modalEl = document.getElementById("closeShiftModal");
         if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
 
-        try {
-          const response = await fetch(`/api/shifts/${encodeURIComponent(shiftId)}`, { cache: "no-store" });
-          const data = await response.json().catch(() => ({}));
-          if (requestGeneration !== closeShiftModalGeneration) return;
-          if (!response.ok || !data.success || !data.shift) {
-            throw new Error(data.message || "Could not load shift summary");
-          }
-          const shift = data.shift;
-          closingShiftSnapshot = shift;
-          const isBlind = shift.report_unlocked === false;
-          if (varianceWrap) varianceWrap.classList.toggle("d-none", isBlind);
-          if (summaryEl) {
-            if (isBlind) {
+        return fetch(`/api/shifts/${encodeURIComponent(shiftId)}`, { cache: "no-store" })
+          .then((response) => response.json().catch(() => ({})).then((data) => ({ response, data })))
+          .then(({ response, data }) => {
+            if (requestGeneration !== closeShiftModalGeneration) return;
+            if (!response.ok || !data.success || !data.shift) {
+              throw new Error(data.message || "Could not load shift summary");
+            }
+            const shift = data.shift;
+            closingShiftSnapshot = shift;
+            if (varianceWrap) varianceWrap.classList.add("d-none");
+            if (summaryEl) {
               summaryEl.innerHTML = `
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                   <strong><i class="bi bi-shield-lock me-1 text-warning"></i>${escapeHtml(shift.shift_number)} · Blind Cash Count</strong>
                   <span class="text-muted">Started ${escapeHtml(shift.opened_at_local || "—")}</span>
                 </div>
-                <p class="mb-2 text-muted">Count the actual physical money in your drawer and enter the total below. Your shift sale report and any cash gap will unlock immediately after submitting.</p>
+                <p class="mb-2 text-muted">Count the actual physical money in your drawer and enter the total below. The expected drawer amount, shift sales, and any cash variance will appear immediately after submitting.</p>
                 <div class="small">Opening Cash Float: <strong>${escapeHtml(formatCurrency(shift.opening_cash))}</strong></div>`;
-            } else {
-              const cashSalesNet = Number(shift.cash_sales_total || 0);
-              const changeGivenTotal = shift.change_given_total !== null && shift.change_given_total !== undefined
-                ? Number(shift.change_given_total)
-                : Math.max(0, Number(shift.cash_received_total ?? cashSalesNet) - cashSalesNet);
-              const grossCashReceived = shift.cash_received_total !== null && shift.cash_received_total !== undefined
-                ? Number(shift.cash_received_total)
-                : cashSalesNet + changeGivenTotal;
-              summaryEl.innerHTML = `
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                  <strong>${escapeHtml(shift.shift_number)} · ${escapeHtml(shift.username || "Unknown")}</strong>
-                  <span class="text-muted">Started ${escapeHtml(shift.opened_at_local || "—")}</span>
-                </div>
-                <div class="row g-2">
-                  <div class="col-6 col-sm-3"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Cash Received (POS)</div><div class="fw-semibold" id="close-shift-cash-received">${escapeHtml(formatCurrency(grossCashReceived))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">POS Change Given</div><div class="fw-semibold text-danger" id="close-shift-change-given">${escapeHtml(formatCurrency(changeGivenTotal))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Cash Sales (Net)</div><div class="fw-semibold">${escapeHtml(formatCurrency(cashSalesNet))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Exchange Cash In</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_collected_total || 0))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Return Cash Refunds</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(shift.cash_refunds_total || 0))}</div></div>
-                  <div class="col-6 col-sm-3"><div class="text-muted">Expected Drawer Cash</div><div class="fw-bold text-success fs-6">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
-                </div>`;
             }
-          }
-          if (cashInput) {
-            if (isBlind) {
+            if (cashInput) {
               cashInput.value = "";
               cashInput.placeholder = "Enter actual counted physical cash";
-            } else {
-              cashInput.value = Number(shift.expected_cash || 0).toFixed(2);
-              updateCloseShiftVariancePreview();
             }
-          }
-        } catch (error) {
-          if (requestGeneration !== closeShiftModalGeneration) return;
-          if (summaryEl) summaryEl.innerHTML = `<div class="text-danger">${escapeHtml(error.message || "Failed to load shift")}</div>`;
-        }
+          })
+          .catch((error) => {
+            if (requestGeneration !== closeShiftModalGeneration) return;
+            if (summaryEl) summaryEl.innerHTML = `<div class="text-danger">${escapeHtml(error.message || "Failed to load shift")}</div>`;
+          });
       }
 
       function updateCloseShiftVariancePreview() {
@@ -24324,7 +24700,7 @@
         event.preventDefault();
         const shiftId = document.getElementById("close-shift-id")?.value;
         const cashVal = document.getElementById("close-shift-cash")?.value;
-        const notesVal = document.getElementById("close-shift-notes")?.value ?? "";
+        const notesVal = mergeBillSummaryIntoNotes(document.getElementById("close-shift-notes")?.value ?? "", "close-shift");
         const btn = document.getElementById("confirm-close-shift-btn");
         if (!shiftId) return;
         if (btn) btn.disabled = true;
@@ -24356,6 +24732,10 @@
           } else {
             loadCurrentShiftStatus();
             if (currentSection === "shifts") loadShifts();
+            // Immediately reveal expected drawer cash & variance after physical count is submitted
+            if (data.shift && data.shift.id) {
+              viewShiftDetails(data.shift.id);
+            }
           }
         } catch (error) {
           showToast(error.message || "Failed to end shift", "error");
@@ -24364,8 +24744,31 @@
         }
       }
 
+      let activeShiftDetailsId = null;
+
+      function printShiftsReport() {
+        if (!hasCapability("section.shifts")) return;
+        const params = new URLSearchParams();
+        const q = (document.getElementById("shifts-search")?.value || "").trim();
+        const status = (document.getElementById("shifts-status-filter")?.value || "").trim();
+        const start = (document.getElementById("shifts-start-filter")?.value || "").trim();
+        const end = (document.getElementById("shifts-end-filter")?.value || "").trim();
+        if (q) params.set("q", q);
+        if (status) params.set("status", status);
+        if (start) params.set("start", start);
+        if (end) params.set("end", end);
+        const query = params.toString();
+        window.open(`/shifts/print${query ? "?" + query : ""}`, "_blank", "noopener");
+      }
+
+      function printSingleShiftReport() {
+        if (!activeShiftDetailsId) return;
+        window.open(`/shifts/print?shift_id=${encodeURIComponent(activeShiftDetailsId)}`, "_blank", "noopener");
+      }
+
       async function viewShiftDetails(shiftId) {
         if (!hasCapability("section.shifts")) return;
+        activeShiftDetailsId = shiftId;
         const body = document.getElementById("shift-details-body");
         if (body) body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"></div></div>';
         const modalEl = document.getElementById("shiftDetailsModal");
@@ -24641,7 +25044,7 @@
       async function submitBlindCashCountUnlock(event, shiftId) {
         event.preventDefault();
         const cashVal = document.getElementById("blind-count-cash")?.value;
-        const noteVal = document.getElementById("blind-count-note")?.value ?? "";
+        const noteVal = mergeBillSummaryIntoNotes(document.getElementById("blind-count-note")?.value ?? "", "blind-count");
         const btn = document.getElementById("blind-count-submit-btn");
         if (cashVal === undefined || cashVal === null || String(cashVal).trim() === "") {
           showToast("Please enter the total actual physical cash you counted.", "warning");
@@ -24739,6 +25142,7 @@
                       </div>
                     </div>
                     <form id="blind-count-unlock-form" onsubmit="submitBlindCashCountUnlock(event, ${Number(active.id)})" class="border-top pt-3">
+                      <div class="mb-3">${renderCashDenominationCalculator("blind-count", "blind-count-cash")}</div>
                       <div class="row g-3 align-items-end">
                         <div class="col-12 col-md-5">
                           <label for="blind-count-cash" class="form-label fw-semibold">Actual Physical Cash in Drawer</label>
@@ -30270,6 +30674,8 @@
     <script src="/public/customer-display-publisher.js"></script>
     <script src="/public/myanmyanpay.js"></script>
     <script src="/public/product-import.js?v=catalog-sync-vc2"></script>
+    <script src="/public/warehouse-import.js?v=warehouse-sync-vc1"></script>
+    <script src="/public/branch-stock-adjustment.js?v=branch-adj-v1"></script>
     <script src="/public/product-differences.js?v=difference-filter-export-pn1"></script>
     <script src="/public/email-security.js"></script>
     <!-- AI Agent Widget (manager/owner only; cashiers have no assistant access) -->

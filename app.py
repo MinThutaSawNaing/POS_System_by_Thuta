@@ -1432,7 +1432,9 @@ def serialize_product(product, category_path_map=None):
         'reorder_quantity': product.reorder_quantity,
         'reorder_enabled': bool(product.reorder_enabled),
         'photo_filename': product.photo_filename,
-        'photo_url': product_photo_url(product.photo_filename)
+        'photo_url': product_photo_url(product.photo_filename),
+        'created_at': product.created_at.isoformat() if getattr(product, 'created_at', None) else None,
+        'created_at_local': audit_local_datetime(product.created_at).strftime('%Y-%m-%d %H:%M') if getattr(product, 'created_at', None) else None,
     }
     if has_request_context() and session.get('role') not in ADMIN_ROLES:
         data.pop('cost', None)
@@ -2388,6 +2390,7 @@ class Product(db.Model):
     reorder_quantity = db.Column(db.Integer, default=50)
     reorder_enabled = db.Column(db.Boolean, default=True)
     branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     unit_ref = db.relationship('Unit', backref='products')
 
@@ -3010,13 +3013,49 @@ class CatalogCommit(db.Model):
     )
 
 
+class WarehouseCommit(db.Model):
+    """Mini version-control commit for bulk warehouse Excel imports and rollbacks."""
+    __tablename__ = 'warehouse_commit'
+
+    id = db.Column(db.Integer, primary_key=True)
+    commit_hash = db.Column(db.String(16), unique=True, nullable=False, index=True)
+    parent_commit_id = db.Column(db.Integer, db.ForeignKey('warehouse_commit.id'), nullable=True)
+    kind = db.Column(db.String(20), nullable=False, default='import')  # 'import' or 'rollback'
+    message = db.Column(db.String(200), nullable=False)
+    author_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    author_username = db.Column(db.String(80), nullable=False, default='System')
+    source_filename = db.Column(db.String(200), nullable=True)
+    summary_json = db.Column(db.Text, nullable=False)
+    diff_blob = db.Column(db.LargeBinary, nullable=True)
+    before_snapshot_blob = db.Column(db.LargeBinary, nullable=False)
+    after_snapshot_blob = db.Column(db.LargeBinary, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class BranchStockCommit(db.Model):
+    """Audit/version record for bulk branch physical stock adjustments."""
+    __tablename__ = 'branch_stock_commit'
+
+    id = db.Column(db.Integer, primary_key=True)
+    commit_hash = db.Column(db.String(16), unique=True, nullable=False, index=True)
+    branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'), nullable=False, index=True)
+    message = db.Column(db.String(200), nullable=False)
+    author_user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    author_username = db.Column(db.String(80), nullable=False, default='System')
+    source_filename = db.Column(db.String(200), nullable=True)
+    summary_json = db.Column(db.Text, nullable=False)
+    diff_blob = db.Column(db.LargeBinary, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
 AUDIT_CATEGORY_BY_ENTITY = {
     'Sale': 'Sales', 'SaleItem': 'Sales',
     'ReturnExchange': 'Returns & Exchanges',
     'ReturnExchangeItem': 'Returns & Exchanges',
     'Product': 'Products', 'Category': 'Products', 'Unit': 'Products',
-    'CatalogCommit': 'Products',
+    'CatalogCommit': 'Products', 'BranchStockCommit': 'Inventory',
     'WarehouseInventory': 'Inventory', 'WarehouseTransfer': 'Inventory',
+    'WarehouseCommit': 'Inventory',
     'PurchaseOrder': 'Purchasing', 'PurchaseOrderItem': 'Purchasing',
     'GoodsReceipt': 'Purchasing', 'PurchaseInvoice': 'Purchasing',
     'Supplier': 'Purchasing', 'SupplierCommunication': 'Purchasing',
@@ -4045,7 +4084,8 @@ with app.app_context():
         ('reorder_point', 'ALTER TABLE product ADD COLUMN reorder_point INTEGER DEFAULT 10'),
         ('reorder_quantity', 'ALTER TABLE product ADD COLUMN reorder_quantity INTEGER DEFAULT 50'),
         ('reorder_enabled', 'ALTER TABLE product ADD COLUMN reorder_enabled BOOLEAN DEFAULT 1'),
-        ('unit_id', 'ALTER TABLE product ADD COLUMN unit_id INTEGER REFERENCES unit (id)')
+        ('unit_id', 'ALTER TABLE product ADD COLUMN unit_id INTEGER REFERENCES unit (id)'),
+        ('created_at', 'ALTER TABLE product ADD COLUMN created_at DATETIME')
     ]
     for column_name, migration_sql in product_migrations:
         if column_name not in product_columns:
@@ -13486,6 +13526,12 @@ def healthcheck():
 from product_import import register_product_import
 register_product_import(app, db, globals())
 
+from warehouse_import import register_warehouse_import
+register_warehouse_import(app, db, globals())
+
+from branch_stock_adjustment import register_branch_stock_adjustment
+register_branch_stock_adjustment(app, db, globals())
+
 # Loli's report schedules are delivered by one daemon poller inside this
 # process. It no-ops under pytest/Testing and when AI_SCHEDULER_ENABLED is off.
 report_scheduler.start()
@@ -13847,6 +13893,189 @@ def api_single_shift(shift_id):
             blind=is_blind,
         ),
     })
+
+
+@app.route('/shifts/print', methods=['GET'])
+@login_required
+def print_shifts_report():
+    """Printable attendance, cash reconciliation & employee KPI shift report."""
+    role = session.get('role')
+    if role not in ('cashier', 'manager', 'boss'):
+        return 'Shift print access is not available for this account role', 403
+    branch_id = get_current_branch_id()
+    branch = db.session.get(Branch, branch_id) if branch_id else None
+    suffix = get_currency_suffix()
+
+    def fmt_money(value):
+        if value is None:
+            return '—'
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return '—'
+        text_val = f'{num:,.2f}'.rstrip('0').rstrip('.') if '.' in f'{num:,.2f}' else f'{num:,.0f}'
+        return f'{text_val}{suffix}'
+
+    def fmt_duration(seconds):
+        if seconds is None:
+            return '—'
+        total = max(0, int(seconds))
+        hours, rem = divmod(total, 3600)
+        mins = rem // 60
+        return f'{hours}h {mins:02d}m'
+
+    single_id = request.args.get('shift_id', type=int)
+    if single_id:
+        shift = db.session.get(CashierShift, single_id)
+        if not shift:
+            return 'Shift not found', 404
+        if role == 'cashier' and (shift.user_id != session['user_id'] or shift.branch_id != branch_id):
+            return 'Shift not found', 404
+        if role == 'manager' and branch_id and shift.branch_id != branch_id:
+            return 'Shift not found', 404
+        is_blind = (role == 'cashier' and shift.status == 'open')
+        raw_items = [shift_operations.serialize_shift(
+            db, _shift_models(), shift, include_transactions=False, blind=is_blind,
+        )]
+        title = f'Shift Report — {shift.shift_number}'
+        filters_summary = f'Single shift ({shift.shift_number})'
+    else:
+        from werkzeug.datastructures import MultiDict
+        args = MultiDict(request.args)
+        args['page'] = '1'
+        args['per_page'] = '200'
+        result = shift_operations.list_shifts(
+            db, _shift_models(),
+            actor_user_id=session['user_id'],
+            actor_role=role,
+            branch_id=branch_id,
+            args=args,
+        )
+        raw_items = result.get('items', [])
+        title = 'Cashier Shifts, Attendance & KPI Report'
+        filter_parts = []
+        if request.args.get('q'):
+            filter_parts.append(f"Search: {request.args.get('q')}")
+        if request.args.get('status'):
+            filter_parts.append(f"Status: {request.args.get('status')}")
+        if request.args.get('start') or request.args.get('end'):
+            filter_parts.append(f"Date: {request.args.get('start') or '…'} to {request.args.get('end') or '…'}")
+        filters_summary = ' · '.join(filter_parts) if filter_parts else 'All shifts'
+
+    shifts_view = []
+    emp_groups = {}
+    total_seconds = 0
+    total_sales = 0.0
+    net_variance = 0.0
+    open_count = 0
+    closed_count = 0
+    gap_count = 0
+
+    for item in raw_items:
+        unlocked = item.get('report_unlocked') is not False
+        dur = item.get('duration_seconds') or 0
+        total_seconds += dur
+        if item.get('status') == 'open':
+            open_count += 1
+        else:
+            closed_count += 1
+        if unlocked:
+            total_sales += float(item.get('total_sales') or 0)
+            if item.get('cash_variance') is not None:
+                net_variance += float(item['cash_variance'])
+            if item.get('has_gap'):
+                gap_count += 1
+
+        var = item.get('cash_variance')
+        if var is None:
+            var_display = '—'
+        elif abs(var) < 0.005:
+            var_display = f'Balanced ({fmt_money(0)})'
+        elif var > 0:
+            var_display = f'+{fmt_money(var)} Over'
+        else:
+            var_display = f'-{fmt_money(abs(var))} Short'
+
+        notes_parts = [p for p in (item.get('opening_notes'), item.get('closing_notes')) if p]
+        enriched = dict(item)
+        enriched.update({
+            'duration_display': fmt_duration(dur),
+            'total_sales_display': fmt_money(item.get('total_sales')) if unlocked else 'Hidden',
+            'opening_cash_display': fmt_money(item.get('opening_cash')),
+            'expected_cash_display': fmt_money(item.get('expected_cash')) if unlocked else 'Hidden',
+            'closing_cash_display': fmt_money(item.get('closing_cash')),
+            'variance_display': var_display,
+            'notes_combined': ' | '.join(notes_parts) if notes_parts else '—',
+        })
+        shifts_view.append(enriched)
+
+        emp_key = item.get('username') or f"User #{item.get('user_id')}"
+        emp = emp_groups.setdefault(emp_key, {
+            'username': emp_key,
+            'role': item.get('user_role') or '',
+            'shift_count': 0,
+            'total_seconds': 0,
+            'first_clock_in': None,
+            'last_clock_out': None,
+            'sales_count': 0,
+            'total_sales': 0.0,
+            'net_variance': 0.0,
+            'gap_count': 0,
+        })
+        emp['shift_count'] += 1
+        emp['total_seconds'] += dur
+        opened_str = item.get('opened_at_local')
+        closed_str = item.get('closed_at_local')
+        if opened_str and (emp['first_clock_in'] is None or opened_str < emp['first_clock_in']):
+            emp['first_clock_in'] = opened_str
+        if closed_str and (emp['last_clock_out'] is None or closed_str > emp['last_clock_out']):
+            emp['last_clock_out'] = closed_str
+        if unlocked:
+            emp['sales_count'] += int(item.get('sales_count') or 0)
+            emp['total_sales'] += float(item.get('total_sales') or 0)
+            if var is not None:
+                emp['net_variance'] += float(var)
+            if item.get('has_gap'):
+                emp['gap_count'] += 1
+
+    employee_kpis = []
+    for emp in sorted(emp_groups.values(), key=lambda e: e['username'].lower()):
+        nv = emp['net_variance']
+        nv_disp = fmt_money(0) if abs(nv) < 0.005 else (f'+{fmt_money(nv)}' if nv > 0 else f'-{fmt_money(abs(nv))}')
+        employee_kpis.append({
+            **emp,
+            'total_hours_display': fmt_duration(emp['total_seconds']),
+            'first_clock_in': emp['first_clock_in'] or '—',
+            'last_clock_out': emp['last_clock_out'] or '—',
+            'total_sales_display': fmt_money(emp['total_sales']),
+            'net_variance_display': nv_disp,
+        })
+
+    kpi_var_disp = fmt_money(0) if abs(net_variance) < 0.005 else (
+        f'+{fmt_money(net_variance)}' if net_variance > 0 else f'-{fmt_money(abs(net_variance))}'
+    )
+    kpi = {
+        'total_shifts': len(shifts_view),
+        'open_shifts': open_count,
+        'closed_shifts': closed_count,
+        'total_hours_display': fmt_duration(total_seconds),
+        'total_sales_display': fmt_money(total_sales),
+        'net_variance': net_variance,
+        'net_variance_display': kpi_var_disp,
+        'gap_shifts': gap_count,
+    }
+    return render_template(
+        'shifts_print.html',
+        title=title,
+        brand_name=get_setting('pos_name', DEFAULT_RECEIPT_BRAND_NAME),
+        branch_name=branch.name if branch else 'All Branches',
+        filters_summary=filters_summary,
+        generated_at=audit_local_datetime(datetime.utcnow()).strftime('%Y-%m-%d %H:%M'),
+        generated_by=session.get('username') or 'Staff',
+        kpi=kpi,
+        employee_kpis=employee_kpis if not single_id else [],
+        shifts=shifts_view,
+    )
 
 
 if __name__ == '__main__':
