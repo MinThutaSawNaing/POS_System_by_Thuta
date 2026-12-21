@@ -24630,7 +24630,7 @@
         if (notesInput) notesInput.value = "";
         // Blind cash count: hide expected drawer cash and variance until the
         // physical cash count is actually submitted.
-        if (varianceWrap) varianceWrap.classList.add("d-none");
+        if (varianceWrap) varianceWrap.classList.toggle("d-none", true);
         if (previewEl) { previewEl.className = "fs-5 fw-bold text-muted"; previewEl.textContent = "—"; }
         const denomContainer = document.getElementById("close-shift-denom-container");
         if (denomContainer) denomContainer.innerHTML = renderCashDenominationCalculator("close-shift", "close-shift-cash");
@@ -24648,7 +24648,7 @@
             }
             const shift = data.shift;
             closingShiftSnapshot = shift;
-            if (varianceWrap) varianceWrap.classList.add("d-none");
+            if (varianceWrap) varianceWrap.classList.toggle("d-none", true);
             if (summaryEl) {
               summaryEl.innerHTML = `
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">

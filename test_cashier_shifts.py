@@ -515,9 +515,8 @@ def test_dashboard_template_renders_shifts_and_auth_log_filters():
     assert 'onclick="showSection(\'shifts\')"' in cashier_sidebar
     assert 'id="openShiftModal"' in cashier_html
     assert 'id="closeShiftModal"' in cashier_html
-    assert 'id="close-shift-change-given"' in cashier_html
-    assert 'id="close-shift-cash-received"' in cashier_html
-    assert 'POS Change Given' in cashier_html
+    assert 'Blind Cash Count' in cashier_html
+    assert 'Bill Denomination Counter' in cashier_html
 
     manager_html = render('manager')
     manager_sidebar = manager_html.split('<!-- Main Content -->', 1)[0]

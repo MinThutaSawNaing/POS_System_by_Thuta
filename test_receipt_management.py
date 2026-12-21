@@ -492,9 +492,10 @@ async function fetch(url, opts = {}) {
   const synced = await syncPendingReceiptProfiles(false);
   const pendingAfter = Object.keys(getPendingReceiptProfileMap());
 
-  // 4) Open End Shift modal and verify Change Given and Gross Cash Received are visible
+  // 4) Open End Shift modal and verify Blind Cash Count hides expected cash until submitted
   await openCloseShiftModal(42);
   const endShiftHtml = els["close-shift-summary"].innerHTML;
+  const endShiftCashInputVal = els["close-shift-cash"].value;
 
   console.log(JSON.stringify({
     snap,
@@ -505,6 +506,7 @@ async function fetch(url, opts = {}) {
     pendingAfter,
     putRequests,
     endShiftHtml,
+    endShiftCashInputVal,
   }));
 })().catch(e => { console.error(e); process.exit(1); });
 '''
@@ -534,9 +536,7 @@ async function fetch(url, opts = {}) {
     assert req12[0]['body']['paper_size'] == 'THERMAL_58MM'
     assert req12[0]['body']['copy_logo_from_filename'] == 'abcdef1234.png'
 
-    assert 'id="close-shift-change-given"' in out['endShiftHtml']
-    assert '3,500.00 MMK' in out['endShiftHtml']
-    assert 'id="close-shift-cash-received"' in out['endShiftHtml']
-    assert '25,000.00 MMK' in out['endShiftHtml']
-    assert 'text-danger' in out['endShiftHtml']
-    assert 'text-warning-emphasis' not in out['endShiftHtml']
+    assert 'Blind Cash Count' in out['endShiftHtml']
+    assert '32,000.00 MMK' not in out['endShiftHtml']
+    assert '25,000.00 MMK' not in out['endShiftHtml']
+    assert out['endShiftCashInputVal'] == ''
