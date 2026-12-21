@@ -11,20 +11,23 @@
       body { background: #f4f6f9; }
       .kpi-card small { font-size: 0.75rem; }
       @keyframes pos-solar-orbit-inner {
-        0%   { transform: rotate(0deg) translateX(var(--orbit-r1, 11px)) rotate(0deg); }
-        100% { transform: rotate(360deg) translateX(var(--orbit-r1, 11px)) rotate(-360deg); }
+        0%   { transform: rotate(0deg) translateX(var(--orbit-r1, 15px)) rotate(0deg); }
+        100% { transform: rotate(360deg) translateX(var(--orbit-r1, 15px)) rotate(-360deg); }
       }
       @keyframes pos-solar-orbit-outer {
-        0%   { transform: rotate(180deg) translateX(var(--orbit-r2, 16px)) rotate(-180deg); }
-        100% { transform: rotate(540deg) translateX(var(--orbit-r2, 16px)) rotate(-540deg); }
+        0%   { transform: rotate(180deg) translateX(var(--orbit-r2, 22px)) rotate(-180deg); }
+        100% { transform: rotate(540deg) translateX(var(--orbit-r2, 22px)) rotate(-540deg); }
+      }
+      @keyframes pos-solar-sun-pulse {
+        0%, 100% { transform: scale(1); opacity: 1; }
+        50%      { transform: scale(1.06); opacity: 0.92; }
       }
       .spinner-border {
-        --orbit-size: 2.35rem;
-        --orbit-sun: 32%;
-        --orbit-r1: 11px;
-        --orbit-r2: 16px;
-        --orbit-dot1: 6px;
-        --orbit-dot2: 5px;
+        --orbit-size: 3.25rem;
+        --orbit-r1: 15px;
+        --orbit-r2: 22px;
+        --orbit-dot1: 8px;
+        --orbit-dot2: 7.5px;
         position: relative;
         display: inline-block;
         width: var(--orbit-size);
@@ -32,8 +35,11 @@
         vertical-align: middle;
         border: 0 !important;
         border-radius: 50%;
-        background: radial-gradient(circle, currentColor 0 var(--orbit-sun), transparent calc(var(--orbit-sun) + 2%));
-        animation: none !important;
+        background:
+          radial-gradient(circle, #60a5fa 0%, #2563eb 18%, #1d4ed8 23%, rgba(37, 99, 235, 0.28) 28%, transparent 33%),
+          radial-gradient(circle, transparent 54%, rgba(239, 68, 68, 0.14) 56%, rgba(239, 68, 68, 0.14) 58%, transparent 60%),
+          radial-gradient(circle, transparent 81%, rgba(16, 185, 129, 0.14) 83%, rgba(16, 185, 129, 0.14) 85%, transparent 87%);
+        animation: pos-solar-sun-pulse 2s ease-in-out infinite !important;
       }
       .spinner-border::before,
       .spinner-border::after {
@@ -42,31 +48,31 @@
         top: 50%;
         left: 50%;
         border-radius: 50%;
-        background-color: currentColor;
       }
       .spinner-border::before {
         width: var(--orbit-dot1);
         height: var(--orbit-dot1);
         margin-top: calc(var(--orbit-dot1) / -2);
         margin-left: calc(var(--orbit-dot1) / -2);
-        opacity: 0.92;
-        animation: pos-solar-orbit-inner 1.15s linear infinite;
+        background: radial-gradient(circle at 35% 35%, #fca5a5, #ef4444 65%, #dc2626);
+        box-shadow: 0 0 6px rgba(239, 68, 68, 0.65);
+        animation: pos-solar-orbit-inner 1.2s linear infinite;
       }
       .spinner-border::after {
         width: var(--orbit-dot2);
         height: var(--orbit-dot2);
         margin-top: calc(var(--orbit-dot2) / -2);
         margin-left: calc(var(--orbit-dot2) / -2);
-        opacity: 0.62;
-        animation: pos-solar-orbit-outer 1.65s linear infinite;
+        background: radial-gradient(circle at 35% 35%, #6ee7b7, #10b981 65%, #059669);
+        box-shadow: 0 0 6px rgba(16, 185, 129, 0.65);
+        animation: pos-solar-orbit-outer 1.8s linear infinite;
       }
       .spinner-border.spinner-border-sm {
-        --orbit-size: 1.2rem;
-        --orbit-sun: 30%;
-        --orbit-r1: 5.5px;
-        --orbit-r2: 8px;
-        --orbit-dot1: 3.5px;
-        --orbit-dot2: 3px;
+        --orbit-size: 1.55rem;
+        --orbit-r1: 7.5px;
+        --orbit-r2: 11px;
+        --orbit-dot1: 4.5px;
+        --orbit-dot2: 4px;
       }
     </style>
   </head>
