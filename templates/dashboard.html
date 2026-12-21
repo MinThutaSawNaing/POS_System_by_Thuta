@@ -24299,9 +24299,7 @@
           bar.classList.add("is-open");
           if (dot) { dot.classList.remove("is-closed"); dot.classList.add("is-open"); }
           if (title) title.textContent = "Shift active";
-          bar.title = shift.report_unlocked === false
-            ? `${shift.shift_number} · Started ${shift.opened_at_local || "—"} · Opening ${formatCurrency(shift.opening_cash)}`
-            : `${shift.shift_number} · Started ${shift.opened_at_local || "—"} · ${shift.sales_count || 0} sale(s) (${formatCurrency(shift.total_sales)})`;
+          bar.title = `${shift.shift_number} · Started ${shift.opened_at_local || "—"} · Totals hidden until shift is closed`;
           if (meta) meta.textContent = "";
           startBtn?.classList.add("d-none");
           endBtn?.classList.remove("d-none");
@@ -24325,14 +24323,14 @@
         const banner = document.getElementById("active-shift-banner");
         if (!banner) return;
         if (shift && shift.status === "open") {
-          const isBlind = shift.report_unlocked === false;
+          const isCashierRole = String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier";
           banner.className = "card shift-active-card mb-3";
           banner.innerHTML = `
             <div class="card-body">
-              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
                 <div>
                   <span class="badge bg-success me-2">Active Shift</span>
-                  ${isBlind ? '<span class="badge bg-warning text-dark me-2"><i class="bi bi-lock-fill me-1"></i>Report Hidden</span>' : ""}
+                  <span class="badge bg-warning text-dark me-2"><i class="bi bi-lock-fill me-1"></i>Report Hidden</span>
                   <strong class="fs-5">${escapeHtml(shift.shift_number)}</strong>
                   <div class="small text-muted mt-1">
                     Cashier: <strong>${escapeHtml(shift.username || "—")}</strong> ·
@@ -24340,30 +24338,18 @@
                   </div>
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
-                  ${isBlind
+                  ${isCashierRole
                     ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">
                         <i class="bi bi-file-earmark-bar-graph me-1"></i>My Shift Report
                       </button>`
-                    : `<button type="button" class="btn btn-sm btn-outline-primary" onclick="viewShiftDetails(${Number(shift.id)})">
-                        <i class="bi bi-eye me-1"></i>Details
+                    : `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">
+                        <i class="bi bi-cash-coin me-1"></i>Count &amp; End Shift
                       </button>`}
                 </div>
               </div>
-              ${isBlind
-                ? `<div class="row g-2 small align-items-center">
-                    <div class="col-6 col-md-3"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
-                    <div class="col-12 col-md-9">
-                      <div class="text-muted"><i class="bi bi-shield-lock me-1"></i>Today's shift sales and expected drawer cash stay hidden until you count and submit your actual physical cash at the end of your shift.</div>
-                    </div>
-                  </div>`
-                : `<div class="row g-2 small">
-                    <div class="col-6 col-md-2"><div class="text-muted">Opening Cash</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.opening_cash))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Sales (${Number(shift.sales_count || 0)})</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.total_sales))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.cash_sales_total))}</div><div class="text-muted" style="font-size:0.75rem">Cash in: ${escapeHtml(formatCurrency(shift.cash_received_total ?? shift.cash_sales_total))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Non-Cash Sales</div><div class="fw-semibold">${escapeHtml(formatCurrency(shift.non_cash_sales_total))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">POS Change / Returns</div><div class="fw-semibold text-danger">${escapeHtml(formatCurrency(Number(shift.change_given_total || 0) + Number(shift.cash_refunds_total || 0)))}</div><div class="text-muted" style="font-size:0.75rem">Change: ${escapeHtml(formatCurrency(shift.change_given_total || 0))} · Ret: ${escapeHtml(formatCurrency(shift.cash_refunds_total || 0))}</div></div>
-                    <div class="col-6 col-md-2"><div class="text-muted">Expected Drawer</div><div class="fw-bold text-success">${escapeHtml(formatCurrency(shift.expected_cash))}</div></div>
-                  </div>`}
+              <div class="small text-muted">
+                <i class="bi bi-shield-lock me-1 text-warning"></i>Opening cash, shift sales, returns, and expected drawer cash stay hidden until you count and submit your actual physical cash at the end of your shift.
+              </div>
               ${shift.opening_notes ? `<div class="small text-muted mt-2"><i class="bi bi-sticky me-1"></i>${escapeHtml(shift.opening_notes)}</div>` : ""}
             </div>`;
         } else {
@@ -24460,8 +24446,9 @@
             } else {
               table.innerHTML = data.items.map((shift) => {
                 const isOpen = shift.status === "open";
-                const isBlind = shift.report_unlocked === false;
+                const isBlind = shift.report_unlocked === false || isOpen;
                 const isOwnShift = String(shift.user_id) === String(CACHE_USER_ID);
+                const isCashierRole = String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier";
                 const statusBadge = isOpen
                   ? '<span class="badge bg-success">Open</span>'
                   : '<span class="badge bg-secondary">Closed</span>';
@@ -24486,15 +24473,20 @@
                   <td class="text-nowrap"><small>${escapeHtml(shift.closed_at_local || "—")}</small></td>
                   <td class="text-end text-nowrap">${isBlind ? hiddenBadge : `${Number(shift.sales_count || 0)}<br><small class="text-muted">${escapeHtml(formatCurrency(shift.total_sales))}</small>`}</td>
                   <td class="text-end text-nowrap">${cashRefundCell}</td>
-                  <td class="text-end text-nowrap">${escapeHtml(formatCurrency(shift.opening_cash))}</td>
+                  <td class="text-end text-nowrap">${isBlind ? hiddenBadge : escapeHtml(formatCurrency(shift.opening_cash))}</td>
                   <td class="text-end text-nowrap fw-semibold">${isBlind ? hiddenBadge : escapeHtml(formatCurrency(shift.expected_cash))}</td>
                   <td class="text-end text-nowrap">${shift.closing_cash !== null && shift.closing_cash !== undefined ? escapeHtml(formatCurrency(shift.closing_cash)) : '<span class="text-muted">—</span>'}</td>
                   <td class="text-end">${isBlind ? '<span class="text-muted">—</span>' : `${formatVarianceBadge(shift.cash_variance)}${noteHint}`}</td>
                   <td class="text-nowrap">
                     ${isBlind
-                      ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">Count &amp; End</button>`
-                      : `<button type="button" class="btn btn-sm btn-outline-primary${canOverrideClose ? " me-1" : ""}" onclick="viewShiftDetails(${Number(shift.id)})">View</button>`}
-                    ${canOverrideClose ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">End</button>` : ""}
+                      ? (isOwnShift
+                          ? (isCashierRole
+                              ? `<button type="button" class="btn btn-sm btn-outline-primary" onclick="showSection('cashier_report')">Count &amp; End</button>`
+                              : `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">Count &amp; End</button>`)
+                          : (canOverrideClose
+                              ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="openCloseShiftModal(${Number(shift.id)})">End</button>`
+                              : hiddenBadge))
+                      : `<button type="button" class="btn btn-sm btn-outline-primary" onclick="viewShiftDetails(${Number(shift.id)})">View</button>`}
                   </td>
                 </tr>`;
               }).join("");
@@ -24858,7 +24850,8 @@
             throw new Error(data.message || "Could not load shift details");
           }
           const s = data.shift;
-          if (s.report_unlocked === false) {
+          if (s.report_unlocked === false || s.status === "open") {
+            const isCashierRole = String(CURRENT_USER_ROLE || "").toLowerCase() === "cashier";
             if (body) {
               body.innerHTML = `
                 <div class="text-center py-4">
@@ -24867,9 +24860,13 @@
                   <p class="text-muted small mb-3">
                     Shift <strong>${escapeHtml(s.shift_number)}</strong> is still open. Count your actual physical cash and submit it to unlock your shift sale report and review any cash gap.
                   </p>
-                  <button type="button" class="btn btn-primary" data-bs-dismiss="modal" onclick="showSection('cashier_report')">
-                    <i class="bi bi-cash-stack me-1"></i>Go to My Shift Report
-                  </button>
+                  ${isCashierRole
+                    ? `<button type="button" class="btn btn-primary" data-bs-dismiss="modal" onclick="showSection('cashier_report')">
+                        <i class="bi bi-cash-stack me-1"></i>Go to My Shift Report
+                      </button>`
+                    : `<button type="button" class="btn btn-danger" data-bs-dismiss="modal" onclick="openCloseShiftModal(${Number(s.id)})">
+                        <i class="bi bi-cash-coin me-1"></i>Count &amp; End Shift
+                      </button>`}
                 </div>`;
             }
             return;

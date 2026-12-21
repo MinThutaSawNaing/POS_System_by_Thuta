@@ -145,6 +145,13 @@ class ShiftsBlindAndPrintTestCase(unittest.TestCase):
         self.assertIn('MMQR / Card Payments', template)
         self.assertNotIn('Coins / Other', template)
         self.assertNotIn('cashInput.value = Number(shift.expected_cash || 0).toFixed(2)', template)
+        banner_fn = template.split('function renderActiveShiftBanner(shift)', 1)[1].split('async function loadCurrentShiftStatus()', 1)[0]
+        self.assertNotIn('Expected Drawer', banner_fn)
+        self.assertNotIn('Cash Sales', banner_fn)
+        self.assertNotIn('Non-Cash Sales', banner_fn)
+        self.assertNotIn('POS Change / Returns', banner_fn)
+        self.assertIn('const isBlind = shift.report_unlocked === false || isOpen;', template)
+        self.assertIn('if (s.report_unlocked === false || s.status === "open")', template)
 
 
 if __name__ == '__main__':
