@@ -125,7 +125,7 @@ TOOL_CATEGORIES = {
                      "cash variance", "cash gap", "opening cash", "closing cash", "expected cash", "drawer"]
     },
     "accounting": {
-        "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation", "get_accounting_vouchers"],
+        "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation", "get_ledger_vouchers"],
         "keywords": ["accounting", "ledger", "profit and loss", "profit & loss", "p&l", "income statement",
                      "balance sheet", "trial balance", "fifo", "valuation", "cogs", "journal", "journals",
                      "voucher", "vouchers", "double entry", "debit", "credit", "accrual",
@@ -300,7 +300,7 @@ The user can type `#remember <detail>` to store an always-on memory, `#memory` t
 ## Software knowledge (Parrot POS features)
 Answer how-to/conceptual questions from this guide without calling tools unless live data is requested:
 - **Cashier Shifts**: Shifts tab tracks opening/closing cash, sales, change, refunds, expected cash, and variance; open shifts are *blind* until closed (`get_shift_summary`, `get_shift_details`).
-- **Accrual Accounting, Vouchers & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, Voucher Double Entry modal (`SV`/`RV`/`EV`/`JV`/`PV`/`PP`/`DP`/`OB`), FIFO/COGS, P&L, Balance Sheet, Trial Balance, Ledger, Payables, Fixed Assets, period locks, payment recovery, audited boss reset (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`, `get_accounting_vouchers`; writes UI-only).
+- **Accrual Accounting, Vouchers & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, Voucher Double Entry modal (`SV`/`RV`/`EV`/`JV`/`PV`/`PP`/`DP`/`OB`), FIFO/COGS, P&L, Balance Sheet, Trial Balance, Ledger, Payables, Fixed Assets, period locks, payment recovery, audited boss reset (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`, `get_ledger_vouchers`; writes UI-only).
 - **Categories, Groups & Excel Import**: Nested category paths (`Group / Subcategory`) and Top Level Category (Group) across Products, Categories, Suppliers, and exports; cascading filters and bulk actions (Print labels, Export Excel/PDF, Set category, Delete). **Products → Import Excel** imports `.xlsx`/`.csv` (<=2,000 rows, floating `.xlsx` photos <=2 MB, separate SKU/Product Code/Barcode, path syntax check, preview-before-commit; catalog-only).
 - **Label & Receipt Profiles**: **Settings → Label Printing** stores branch roll label profiles (mm size, columns, gaps, offsets, default, conflict check; `get_label_profiles`); per-branch receipt profile & PWA printing (`get_receipt_profile`).
 - **Warehouse Transfer History**: **Warehouse → Transfer History** groups transfers by batch with `WT-` refs, immutable snapshots, filters, and A4 batch printouts (`get_warehouse_transfer_history`).
@@ -3624,7 +3624,7 @@ class AgentOrchestrator:
                         f"{p.get('width_mm')}×{p.get('height_mm')} mm, {p.get('columns')} col(s){printer_tag}"
                     )
 
-            elif func_name == "get_accounting_vouchers":
+            elif func_name == "get_ledger_vouchers":
                 vouchers = result_data.get('vouchers', [])
                 currency = result_data.get('currency') or ''
                 if not vouchers:

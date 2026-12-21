@@ -93,7 +93,7 @@ class TestAgentModesAndResources(unittest.TestCase):
             self.assertGreater(len(qa_registry), 20)
             self.assertFalse(any(meta["mutates"] for meta in qa_registry.values()))
             self.assertIn("get_label_profiles", qa_registry)
-            self.assertIn("get_accounting_vouchers", qa_registry)
+            self.assertIn("get_ledger_vouchers", qa_registry)
             self.assertNotIn("update_product_price", qa_registry)
             self.assertNotIn("delete_product", qa_registry)
 
@@ -195,8 +195,8 @@ class TestAgentModesAndResources(unittest.TestCase):
         self.assertGreaterEqual(result["total_profiles"], 1)
         self.assertTrue(any(p["is_default"] for p in result["profiles"]))
 
-    def test_get_accounting_vouchers_graceful_when_inactive(self):
-        result = self.orchestrator.ai_tools.get_accounting_vouchers()
+    def test_get_ledger_vouchers_graceful_when_inactive(self):
+        result = self.orchestrator.ai_tools.get_ledger_vouchers()
         # Either returns vouchers (if accounting is active) or a clean activation message
         self.assertTrue("vouchers" in result or "error" in result)
 

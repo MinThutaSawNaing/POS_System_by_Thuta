@@ -1372,8 +1372,8 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
             "required": []
         }
     },
-    "get_accounting_vouchers": {
-        "name": "get_accounting_vouchers",
+    "get_ledger_vouchers": {
+        "name": "get_ledger_vouchers",
         "description": "Read recent double-entry accounting vouchers/journals with debit/credit lines.",
         "parameters": {
             "type": "object",
@@ -1480,7 +1480,7 @@ _TOOL_META = {
     "get_purchase_invoices":           ("purchasing",  False,     "List recorded supplier purchase invoices matched to received purchase orders.", "medium"),
     "get_receipt_profile":             ("system",      False,     "Read a branch's receipt customization profile, paper size, branding, and override status.", "small"),
     "get_label_profiles":              ("system",      False,     "Read a branch's barcode label printing profiles, dimensions, columns, and default profile.", "small"),
-    "get_accounting_vouchers":         ("accounting",  False,     "Read recent double-entry accounting vouchers/journals with debit and credit lines.", "medium"),
+    "get_ledger_vouchers":         ("accounting",  False,     "Read recent double-entry accounting vouchers/journals with debit and credit lines.", "medium"),
 }
 
 def trusted_tool_context(context=None):
@@ -1628,7 +1628,7 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "branch_id, branch_name, paper_size, has_custom_override, receipt_customization",
     "get_label_profiles":
         "branch_id, branch_name, default_profile_id, total_profiles, profiles[] {id, name, printer_reference, enabled, is_default, width_mm, height_mm, columns}",
-    "get_accounting_vouchers":
+    "get_ledger_vouchers":
         "currency, total_vouchers, vouchers[] {journal_id, voucher_ref, date, source_type, memo, total_debit, total_credit, lines[] {account_code, account_name, side, amount}}",
 }
 
@@ -5145,7 +5145,7 @@ class AITools:
             "profiles": profiles,
         }
 
-    def get_accounting_vouchers(
+    def get_ledger_vouchers(
         self,
         source_type: Optional[str] = None,
         search: Optional[str] = None,

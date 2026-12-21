@@ -863,46 +863,6 @@ Email a report right now as an Excel and/or PDF attachment. The file is generate
 }
 ```
 
-## `get_accounting_vouchers`
-
-Read recent double-entry accounting vouchers/journals with debit/credit lines.
-
-- Category: `accounting`
-- Mutates data: `False`
-
-### Arguments
-
-```json
-{
-  "type": "object",
-  "properties": {
-    "source_type": {
-      "type": "string",
-      "description": "Filter type (sale, expense, manual, purchase-invoice, opening)."
-    },
-    "search": {
-      "type": "string",
-      "description": "Search memo or ref."
-    },
-    "start_date": {
-      "type": "string",
-      "description": "ISO YYYY-MM-DD."
-    },
-    "end_date": {
-      "type": "string",
-      "description": "ISO YYYY-MM-DD."
-    },
-    "limit": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 50,
-      "description": "Max vouchers (default 20)."
-    }
-  },
-  "required": []
-}
-```
-
 ## `get_branch_list`
 
 List all branches with active/default status.
@@ -1310,6 +1270,46 @@ Check whether accrual accounting is activated, its start date, locked-through da
 {
   "type": "object",
   "properties": {},
+  "required": []
+}
+```
+
+## `get_ledger_vouchers`
+
+Read recent double-entry accounting vouchers/journals with debit/credit lines.
+
+- Category: `accounting`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "source_type": {
+      "type": "string",
+      "description": "Filter type (sale, expense, manual, purchase-invoice, opening)."
+    },
+    "search": {
+      "type": "string",
+      "description": "Search memo or ref."
+    },
+    "start_date": {
+      "type": "string",
+      "description": "ISO YYYY-MM-DD."
+    },
+    "end_date": {
+      "type": "string",
+      "description": "ISO YYYY-MM-DD."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "Max vouchers (default 20)."
+    }
+  },
   "required": []
 }
 ```
