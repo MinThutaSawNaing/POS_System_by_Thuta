@@ -24574,7 +24574,7 @@
         }
       }
 
-      const CASH_BILL_DENOMINATIONS = [20000, 10000, 5000, 1000, 500, 200, 100, 50];
+      const CASH_BILL_DENOMINATIONS = [10000, 5000, 1000, 500, 200, 100, 50];
 
       function renderCashDenominationCalculator(prefix, targetInputId) {
         const rows = CASH_BILL_DENOMINATIONS.map((denom) => `
@@ -24590,7 +24590,7 @@
                 id="${prefix}-denom-${denom}"
                 data-denom="${denom}"
                 placeholder="0"
-                aria-label="Count of ${denom} bills"
+                aria-label="Count of ${denom} MMK bills"
                 oninput="updateCashDenominationTotal('${prefix}', '${targetInputId}')"
               />
             </div>
@@ -24599,9 +24599,10 @@
         return `
           <div class="border rounded p-2 p-md-3 bg-body-tertiary" id="${prefix}-denom-box">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-              <span class="small fw-semibold"><i class="bi bi-cash-coin me-1 text-success"></i>Bill Denomination Counter</span>
-              <div class="d-flex align-items-center gap-2">
-                <span class="small text-muted">Tally: <strong id="${prefix}-denom-total">${escapeHtml(formatCurrency(0))}</strong></span>
+              <span class="small fw-semibold"><i class="bi bi-cash-coin me-1 text-success"></i>Bill Denomination Counter (MMK)</span>
+              <div class="d-flex align-items-center flex-wrap gap-2">
+                <span class="small text-muted">Cash: <strong id="${prefix}-denom-total">${escapeHtml(formatCurrency(0))}</strong></span>
+                <span class="small text-muted d-none" id="${prefix}-denom-digital-wrap">· MMQR/Card: <strong id="${prefix}-denom-digital-total">${escapeHtml(formatCurrency(0))}</strong></span>
                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="clearCashDenominationCounts('${prefix}', '${targetInputId}')">Clear</button>
               </div>
             </div>
@@ -24609,18 +24610,19 @@
               ${rows}
               <div class="col-12 col-md-6">
                 <div class="input-group input-group-sm">
-                  <span class="input-group-text">Coins / Other</span>
+                  <span class="input-group-text"><i class="bi bi-qr-code-scan me-1"></i>MMQR / Card Payments</span>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     class="form-control text-end"
-                    id="${prefix}-denom-other"
+                    id="${prefix}-denom-digital"
                     placeholder="0"
-                    aria-label="Coins or other cash amount"
+                    aria-label="MMQR or Card payment total"
                     oninput="updateCashDenominationTotal('${prefix}', '${targetInputId}')"
                   />
                 </div>
+                <div class="text-muted" style="font-size: 0.72rem;">Recorded in shift notes (does not add to physical cash drawer).</div>
               </div>
             </div>
           </div>`;
@@ -24628,14 +24630,14 @@
 
       function computeCashDenominationTotal(prefix) {
         let total = 0;
-        let hasAny = false;
+        let hasCash = false;
         const parts = [];
         CASH_BILL_DENOMINATIONS.forEach((denom) => {
           const inp = document.getElementById(`${prefix}-denom-${denom}`);
           const raw = inp ? String(inp.value || "").trim() : "";
           const count = raw === "" ? 0 : Math.max(0, Math.floor(Number(raw) || 0));
           if (raw !== "" && count > 0) {
-            hasAny = true;
+            hasCash = true;
             parts.push(`${denom}×${count}`);
           }
           const sub = count * denom;
@@ -24643,24 +24645,26 @@
           const subEl = document.getElementById(`${prefix}-sub-${denom}`);
           if (subEl) subEl.textContent = `= ${sub.toLocaleString()}`;
         });
-        const otherInp = document.getElementById(`${prefix}-denom-other`);
-        const otherRaw = otherInp ? String(otherInp.value || "").trim() : "";
-        const otherVal = otherRaw === "" ? 0 : Math.max(0, Number(otherRaw) || 0);
-        if (otherRaw !== "" && otherVal > 0) {
-          hasAny = true;
-          parts.push(`Other:${otherVal}`);
+        const digitalInp = document.getElementById(`${prefix}-denom-digital`);
+        const digitalRaw = digitalInp ? String(digitalInp.value || "").trim() : "";
+        const digitalVal = digitalRaw === "" ? 0 : Math.max(0, Number(digitalRaw) || 0);
+        if (digitalRaw !== "" && digitalVal > 0) {
+          parts.push(`MMQR/Card:${digitalVal}`);
         }
-        total += otherVal;
-        return { total, hasAny, summary: parts.length ? `[Bills: ${parts.join(", ")}]` : "" };
+        return { total, digitalVal, hasCash, summary: parts.length ? `[Bills: ${parts.join(", ")}]` : "" };
       }
 
       function updateCashDenominationTotal(prefix, targetInputId) {
-        const { total, hasAny } = computeCashDenominationTotal(prefix);
+        const { total, digitalVal, hasCash } = computeCashDenominationTotal(prefix);
         const totalEl = document.getElementById(`${prefix}-denom-total`);
         if (totalEl) totalEl.textContent = formatCurrency(total);
+        const digitalWrap = document.getElementById(`${prefix}-denom-digital-wrap`);
+        const digitalTotalEl = document.getElementById(`${prefix}-denom-digital-total`);
+        if (digitalWrap) digitalWrap.classList.toggle("d-none", !(digitalVal > 0));
+        if (digitalTotalEl) digitalTotalEl.textContent = formatCurrency(digitalVal);
         const target = document.getElementById(targetInputId);
         if (target) {
-          target.value = hasAny ? String(Number(total.toFixed(2))) : "";
+          target.value = hasCash ? String(Number(total.toFixed(2))) : "";
         }
       }
 
@@ -24669,8 +24673,8 @@
           const inp = document.getElementById(`${prefix}-denom-${denom}`);
           if (inp) inp.value = "";
         });
-        const otherInp = document.getElementById(`${prefix}-denom-other`);
-        if (otherInp) otherInp.value = "";
+        const digitalInp = document.getElementById(`${prefix}-denom-digital`);
+        if (digitalInp) digitalInp.value = "";
         updateCashDenominationTotal(prefix, targetInputId);
       }
 

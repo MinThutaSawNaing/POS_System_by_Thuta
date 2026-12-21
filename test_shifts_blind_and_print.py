@@ -141,7 +141,9 @@ class ShiftsBlindAndPrintTestCase(unittest.TestCase):
         self.assertIn('id="shift-details-print-btn"', template)
         self.assertIn('Blind Cash Count', template)
         self.assertIn('Bill Denomination Counter', template)
-        self.assertIn('CASH_BILL_DENOMINATIONS', template)
+        self.assertIn('const CASH_BILL_DENOMINATIONS = [10000, 5000, 1000, 500, 200, 100, 50];', template)
+        self.assertIn('MMQR / Card Payments', template)
+        self.assertNotIn('Coins / Other', template)
         self.assertNotIn('cashInput.value = Number(shift.expected_cash || 0).toFixed(2)', template)
 
 
