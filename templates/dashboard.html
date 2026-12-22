@@ -4222,6 +4222,9 @@
             <button class="btn btn-success" data-capability="admin" data-bs-toggle="modal" data-bs-target="#importWarehouseModal">
               <i class="bi bi-upload"></i> <span class="d-none d-sm-inline">Import Excel</span>
             </button>
+            <button class="btn btn-primary" data-capability="admin" data-bs-toggle="modal" data-bs-target="#warehouseTransferImportModal" title="Download an Excel template and bulk transfer warehouse stock to branches">
+              <i class="bi bi-arrow-left-right"></i> <span class="d-none d-sm-inline">Transfer Excel</span>
+            </button>
             <button type="button" class="btn btn-outline-secondary" data-capability="admin" id="warehouse-excel-history-btn" title="View warehouse Excel commit history and roll back changes">
               <i class="bi bi-clock-history"></i> <span class="d-none d-sm-inline">History</span>
             </button>
@@ -4335,6 +4338,9 @@
             </div>
             <div class="d-flex align-items-center gap-2 flex-wrap mt-2">
               <button id="warehouse-transfer-selected" class="btn btn-sm btn-success" onclick="showWarehouseBulkTransferModal()">Transfer Selected</button>
+              <button type="button" class="btn btn-sm btn-outline-primary" data-capability="admin" data-bs-toggle="modal" data-bs-target="#warehouseTransferImportModal">
+                <i class="bi bi-file-earmark-spreadsheet"></i> Transfer via Excel
+              </button>
               <span id="warehouse-selection-count" class="small text-muted" aria-live="polite">0 selected</span>
               <button class="btn btn-sm btn-outline-secondary" onclick="clearWarehouseSelection()">Clear selection</button>
               <button class="btn btn-sm btn-outline-warning" onclick="showWarehouseBulkTransferModal(true)">Resume saved bulk transfer</button>
@@ -9431,6 +9437,87 @@
       </div>
     </div>
 
+    <!-- Warehouse bulk transfer to branches via Excel modal -->
+    <div class="modal fade" id="warehouseTransferImportModal" tabindex="-1" aria-labelledby="warehouse-tx-title" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="warehouse-tx-title"><i class="bi bi-arrow-left-right me-2"></i>Bulk transfer to branches (Excel)</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="alert alert-info small mb-3">
+              <strong>Transfer many products at once using Excel.</strong> Download the current active warehouse stock (honouring any active search/low-stock filter), enter <code>Transfer Qty</code> for the items you want to send (leave blank or <code>0</code> to skip), and optionally set <code>Target Branch</code> per row (or pick a default branch below). Every transfer is previewed first and committed atomically.
+            </div>
+            <div class="row g-3 align-items-end mb-3">
+              <div class="col-12 col-md-5">
+                <label class="form-label" for="warehouse-tx-target-branch">Default Target Branch</label>
+                <select class="form-select" id="warehouse-tx-target-branch"></select>
+                <div class="form-text">Pre-fills downloaded templates and applies to any Excel row where <code>Target Branch</code> is blank.</div>
+              </div>
+              <div class="col-12 col-md-7">
+                <label class="form-label d-block">Download Excel template</label>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-success" id="warehouse-tx-prefill-btn">
+                    <i class="bi bi-file-earmark-arrow-down me-1"></i>Download current warehouse stock (transfer template)
+                  </button>
+                  <button type="button" class="btn btn-sm btn-link px-1" id="warehouse-tx-template-btn">
+                    <i class="bi bi-download me-1"></i>Download blank template
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="row g-3 align-items-end">
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="warehouse-tx-file">1. Choose your transfer spreadsheet</label>
+                <input type="file" class="form-control" id="warehouse-tx-file" accept=".xlsx,.csv" aria-describedby="warehouse-tx-file-help">
+                <div id="warehouse-tx-file-help" class="form-text">Excel .xlsx or UTF-8 CSV, up to 15 MB and 2,000 rows. Matches by Warehouse ID, Product ID, Barcode, SKU, Product Code, or Name.</div>
+              </div>
+              <div class="col-12 col-md-6">
+                <label class="form-label" for="warehouse-tx-notes">2. Default transfer notes (optional)</label>
+                <input type="text" class="form-control" id="warehouse-tx-notes" maxlength="200" placeholder="e.g. Weekly branch replenishment">
+                <div class="form-text">Used for rows whose <code>Notes</code> cell is blank.</div>
+              </div>
+            </div>
+            <div id="warehouse-tx-mapping" class="d-none border rounded p-3 mt-3">
+              <h6>3. Match your spreadsheet columns</h6>
+              <p class="small text-muted">Common headings are matched automatically. Adjust if needed, then preview again.</p>
+              <div id="warehouse-tx-columns" class="row g-2"></div>
+            </div>
+            <div id="warehouse-tx-working" class="d-none py-3" role="status" aria-live="polite">
+              <span class="spinner-border spinner-border-sm text-primary me-2" aria-hidden="true"></span>Processing transfer spreadsheet. Please wait…
+            </div>
+            <div id="warehouse-tx-error" class="alert alert-danger d-none mt-3" role="alert"></div>
+            <div id="warehouse-tx-preview" class="d-none mt-3">
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                <h6 id="warehouse-tx-summary" class="mb-0" role="status" aria-live="polite"></h6>
+                <div class="form-check form-check-inline mb-0 small">
+                  <input class="form-check-input" type="checkbox" id="warehouse-tx-active-only" checked>
+                  <label class="form-check-label" for="warehouse-tx-active-only">Show transfers &amp; errors only</label>
+                </div>
+              </div>
+              <div id="warehouse-tx-warnings-box" class="alert alert-warning py-2 px-3 small d-none mb-2" role="alert">
+                <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle me-1"></i>Transfer Warnings</div>
+                <ul id="warehouse-tx-warnings" class="mb-0 ps-3"></ul>
+              </div>
+              <p class="small">Review every line below. Fix any error rows in Excel and upload again before transferring.</p>
+              <div class="table-responsive" style="max-height: 22rem;">
+                <table class="table table-sm table-striped align-middle">
+                  <thead><tr><th>Excel row</th><th>Product</th><th>Barcode / SKU / Code</th><th>Batch</th><th>Transfer Qty</th><th>Target Branch</th><th>Status</th><th>Details</th></tr></thead>
+                  <tbody id="warehouse-tx-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+            <button type="button" class="btn btn-outline-primary" id="warehouse-tx-preview-btn">Preview transfer</button>
+            <button type="button" class="btn btn-success" id="warehouse-tx-confirm-btn" disabled>Confirm transfer</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- MMQR Payment Modal -->
     <div class="modal fade" id="mmqrPaymentModal" tabindex="-1" aria-labelledby="mmqr-payment-title" aria-hidden="true">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -9587,7 +9674,7 @@
       const CASHIER_SECTIONS = new Set(["pos", "shifts", "cashier_report", "products", "branch-inventory", "categories", "sales", "returns", "deliveries", "reports"]);
       const ACCOUNTING_SECTIONS = new Set(["accounting", "reports", "sales", "returns"]);
       const MANAGER_CAPABILITIES = new Set(["catalog.write", "deliveries.write", "labels", "debts", "branches.switch", "admin"]);
-      const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "branchStockAdjustmentModal", "importWarehouseModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
+      const MANAGER_MODAL_IDS = new Set(["addProductModal", "editProductModal", "importProductsModal", "branchStockAdjustmentModal", "importWarehouseModal", "warehouseTransferImportModal", "productDifferencesModal", "addCategoryModal", "editCategoryModal", "barcodeLabelModal", "addDebtModal", "makePaymentModal", "debtDetailsModal", "addCommunicationModal", "createDeliveryModal", "updateDeliveryModal", "addCouponModal"]);
 
       function hasCapability(capability) {
         const role = String(CURRENT_USER_ROLE || "").toLowerCase();
@@ -30750,6 +30837,7 @@
     <script src="/public/product-import.js?v=catalog-sync-vc2"></script>
     <script src="/public/warehouse-import.js?v=warehouse-sync-vc1"></script>
     <script src="/public/branch-stock-adjustment.js?v=branch-adj-v1"></script>
+    <script src="/public/warehouse-transfer-import.js?v=warehouse-transfer-excel-v1"></script>
     <script src="/public/product-differences.js?v=difference-filter-export-pn1"></script>
     <script src="/public/email-security.js"></script>
     <!-- AI Agent Widget (manager/owner only; cashiers have no assistant access) -->

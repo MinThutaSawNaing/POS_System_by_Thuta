@@ -13532,6 +13532,9 @@ register_warehouse_import(app, db, globals())
 from branch_stock_adjustment import register_branch_stock_adjustment
 register_branch_stock_adjustment(app, db, globals())
 
+from warehouse_transfer_import import register_warehouse_transfer_import
+register_warehouse_transfer_import(app, db, globals())
+
 # Loli's report schedules are delivered by one daemon poller inside this
 # process. It no-ops under pytest/Testing and when AI_SCHEDULER_ENABLED is off.
 report_scheduler.start()
