@@ -3435,7 +3435,7 @@
               <i class="bi bi-download"></i> <span>Download Excel</span>
             </button>
           </div>
-          <p class="report-note mb-0">Excel workbook includes the full sales register, daily summary and payment summary.</p>
+          <p class="report-note mb-0">Excel workbook includes the full sales register, item sales breakdown, daily summary and payment summary.</p>
           {% endif %}
         </div>
 
@@ -8728,6 +8728,85 @@
             <button class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
             <button id="warehouse-bulk-skip" class="btn btn-outline-warning" hidden onclick="skipRejectedWarehouseBulkItem()">Skip rejected item</button>
             <button id="warehouse-bulk-confirm" class="btn btn-success" onclick="confirmWarehouseBulkTransfer()">Transfer / Retry Remaining</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Item Stock-In & Sales History Modal -->
+    <div class="modal fade" id="itemHistoryModal" tabindex="-1" aria-labelledby="itemHistoryTitle" aria-hidden="true">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title mb-0" id="itemHistoryTitle">Item Stock-In &amp; Sales History</h5>
+              <small class="text-muted" id="itemHistorySubtitle"></small>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-2 mb-3 align-items-end">
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="item-history-shop">Shop / Location</label>
+                <select id="item-history-shop" class="form-select form-select-sm" onchange="loadItemHistory()">
+                  <option value="all">All shops &amp; warehouse</option>
+                  <option value="warehouse">Warehouse only</option>
+                </select>
+              </div>
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="item-history-direction">Movement</label>
+                <select id="item-history-direction" class="form-select form-select-sm" onchange="loadItemHistory()">
+                  <option value="all">All (In &amp; Sold)</option>
+                  <option value="in">Stock In only</option>
+                  <option value="out">Sold / Out only</option>
+                </select>
+              </div>
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="item-history-start">From</label>
+                <input type="date" id="item-history-start" class="form-control form-control-sm" onchange="loadItemHistory()" />
+              </div>
+              <div class="col-6 col-md-2">
+                <label class="form-label small mb-1" for="item-history-end">To</label>
+                <input type="date" id="item-history-end" class="form-control form-control-sm" onchange="loadItemHistory()" />
+              </div>
+              <div class="col-12 col-md-2">
+                <label class="form-label small mb-1" for="item-history-search">Voucher / Notes</label>
+                <input type="text" id="item-history-search" class="form-control form-control-sm" placeholder="Search voucher..." oninput="loadItemHistory()" />
+              </div>
+              <div class="col-12 col-md-2 d-flex gap-1">
+                <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" onclick="exportItemHistory('xlsx')" title="Download Excel">
+                  <i class="bi bi-file-earmark-excel"></i> Excel
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary flex-fill" onclick="exportItemHistory('pdf')" title="Download PDF">
+                  <i class="bi bi-file-earmark-pdf"></i> PDF
+                </button>
+              </div>
+            </div>
+            <div id="item-history-summary" class="row g-2 mb-3"></div>
+            <div class="table-responsive">
+              <table class="table table-sm table-hover align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th>Date &amp; Time</th>
+                    <th>In / Out</th>
+                    <th>Type</th>
+                    <th>Shop / Location</th>
+                    <th>Voucher / Ref</th>
+                    <th class="text-end">Qty In</th>
+                    <th class="text-end">Qty Out</th>
+                    <th class="text-end">Unit Price</th>
+                    <th class="text-end">Amount</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody id="item-history-table">
+                  <tr><td colspan="10" class="text-center text-muted py-4">Select an item to view history.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
           </div>
         </div>
       </div>
@@ -22531,6 +22610,15 @@
             [item.name, item.sku, item.product_code || item.product_number, item.barcode, item.stock, item.unit_symbol, stockStatus].forEach((value, index) => {
               const cell = row.insertCell();
               cell.textContent = value ?? "—";
+              if (index === 0) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "btn btn-link btn-sm p-0 ms-2 text-info";
+                btn.title = "View stock-in & sales history";
+                btn.innerHTML = '<i class="bi bi-clock-history"></i>';
+                btn.addEventListener("click", () => openItemHistoryModal(item.id));
+                cell.appendChild(btn);
+              }
               if (index === 4) cell.className = "text-end fw-semibold";
             });
           }
@@ -22592,7 +22680,11 @@
           const createdLabel = createdShort
             ? `<small class="d-block text-muted product-created-date" style="font-size: 0.72rem;" title="Created: ${escapeHtml(createdRaw)}"><i class="bi bi-calendar3 me-1"></i>${escapeHtml(createdShort)}</small>`
             : "";
-          const actions = isShared ? "" : `<button class="btn btn-sm btn-primary me-1" onclick="editProduct(${product.id})">
+          const inlineHistoryButton = hasCapability("catalog.write")
+            ? ""
+            : ` <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-info" title="Stock-in &amp; Sales History" onclick="openItemHistoryModal(${product.id})"><i class="bi bi-clock-history"></i></button>`;
+          const historyButton = `<button type="button" class="btn btn-sm btn-outline-info me-1" title="Stock-in &amp; Sales History" onclick="openItemHistoryModal(${product.id})"><i class="bi bi-clock-history"></i></button>`;
+          const actions = isShared ? historyButton : `${historyButton}<button class="btn btn-sm btn-primary me-1" onclick="editProduct(${product.id})">
             <i class="bi bi-pencil"></i></button>${deleteButton}`;
           // The MOQ badge is manager data; cashier payloads omit it, so the
           // guard keeps their table unchanged.
@@ -22619,7 +22711,7 @@
                                   <td>${escapeHtml(product.barcode || "N/A")}</td>
                                   <td class="text-break">${escapeHtml(product.sku || "—")}</td>
                                   <td class="text-break">${escapeHtml(product.product_code || product.product_number || "—")}</td>
-                                  <td>${escapeHtml(product.name)}${createdLabel}${branchLabel}</td>
+                                  <td>${escapeHtml(product.name)}${inlineHistoryButton}${createdLabel}${branchLabel}</td>
                                   <td>${escapeHtml(formatMoneyCell(product.price))}</td>
                                   <td data-capability="admin" ${hasCapability("admin") ? "" : "hidden"}>${escapeHtml(costText)}</td>
                                   <td>${product.stock}${lowStockBadge}</td>
@@ -24067,7 +24159,57 @@
         const allocated = Object.values(payments).reduce((value, stats) => value + stats.cents, 0);
         const kpis = [["Sales", money(total)], ["Tax", money(sum("tax"))],
           ["Change given", money(sum("refund_amount"))], ["Transactions", data.length]];
-        const recent = [...data].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 5);
+        const sortedSales = [...data].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        const recent = sortedSales.slice(0, 5);
+        const itemRows = [];
+        for (const sale of sortedSales) {
+          for (const item of (Array.isArray(sale.items) ? sale.items : [])) {
+            itemRows.push({
+              date: item.date || sale.date,
+              transaction_id: item.transaction_id || sale.transaction_id,
+              branch_name: item.branch_name || sale.branch_name || "Unknown",
+              item_name: item.item_name || "Unknown",
+              quantity: Number(item.quantity || 0),
+              discount_cents: toCents(item.discount),
+              selling_price_cents: toCents(item.selling_price),
+              total_amount_cents: toCents(item.total_amount),
+            });
+          }
+        }
+        const totalItemQty = itemRows.reduce((acc, r) => acc + r.quantity, 0);
+        const totalItemDiscount = itemRows.reduce((acc, r) => acc + r.discount_cents, 0);
+        const totalItemAmount = itemRows.reduce((acc, r) => acc + r.total_amount_cents, 0);
+        const itemTableHtml = itemRows.length ? `
+          <h5 class="mt-4">Item sales details</h5>
+          <p class="report-note">Showing all ${itemRows.length} sold item lines for this period and scope.</p>
+          <div class="table-responsive"><table class="table align-middle table-sm"><caption>Item-level sales breakdown</caption>
+          <thead><tr>
+            <th scope="col">Date sold</th>
+            <th scope="col">Shop</th>
+            <th scope="col">Voucher</th>
+            <th scope="col">Item sold</th>
+            <th scope="col" class="text-end">Quantity</th>
+            <th scope="col" class="text-end">Discount</th>
+            <th scope="col" class="text-end">Selling price</th>
+            <th scope="col" class="text-end">Total amount</th>
+          </tr></thead>
+          <tbody>${itemRows.map((row) => `<tr>
+            <td>${escape(new Date(row.date).toLocaleString())}</td>
+            <td>${escape(row.branch_name)}</td>
+            <td><code>${escape(row.transaction_id)}</code></td>
+            <td>${escape(row.item_name)}</td>
+            <td class="text-end report-number">${row.quantity}</td>
+            <td class="text-end report-number">${money(row.discount_cents)}</td>
+            <td class="text-end report-number">${money(row.selling_price_cents)}</td>
+            <td class="text-end report-number">${money(row.total_amount_cents)}</td>
+          </tr>`).join("")}</tbody>
+          <tfoot><tr class="fw-semibold">
+            <td colspan="4">Total</td>
+            <td class="text-end report-number">${totalItemQty}</td>
+            <td class="text-end report-number">${money(totalItemDiscount)}</td>
+            <td></td>
+            <td class="text-end report-number">${money(totalItemAmount)}</td>
+          </tr></tfoot></table></div>` : "";
         return `<div class="row g-3 mb-3">${kpis.map(([label, value]) =>
           `<div class="col-6 col-xl-3"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>
           <p class="report-note">Change given is checkout change, not refunds or returns.</p>
@@ -24077,10 +24219,11 @@
           <div class="table-responsive"><table class="table align-middle"><caption>Payment summary for the full report period</caption>
           <thead><tr><th scope="col">Method</th><th scope="col" class="text-end">Transactions</th><th scope="col" class="text-end">Allocated amount</th><th scope="col" class="text-end">Share</th></tr></thead>
           <tbody>${Object.entries(payments).map(([method, stats]) => `<tr><td>${escape(method)}</td><td class="text-end report-number">${stats.count}</td><td class="text-end report-number">${money(stats.cents)}</td><td class="text-end report-number">${allocated ? (stats.cents / allocated * 100).toFixed(1) : "0.0"}%</td></tr>`).join("")}</tbody></table></div>
-          <h5>Latest transactions</h5><p class="report-note">Showing latest ${recent.length} of ${data.length} transactions, newest first. Download Excel for the full register.</p>
+          ${itemTableHtml}
+          <h5 class="mt-4">Latest transactions</h5><p class="report-note">Showing latest ${recent.length} of ${data.length} transactions, newest first. Download Excel for the full register.</p>
           <div class="table-responsive"><table class="table align-middle"><caption>Latest transactions (maximum 5)</caption>
-          <thead><tr><th scope="col">Transaction ID</th><th scope="col">Date</th><th scope="col" class="text-end">Sales</th><th scope="col" class="text-end">Change given</th><th scope="col">Payment</th></tr></thead>
-          <tbody>${recent.map((sale) => `<tr><td>${escape(sale.transaction_id)}</td><td>${escape(new Date(sale.date).toLocaleString())}</td><td class="text-end report-number">${money(toCents(sale.total))}</td><td class="text-end report-number">${money(toCents(sale.refund_amount))}</td><td>${escape(sale.payment_method)}</td></tr>`).join("")}</tbody></table></div>`}`;
+          <thead><tr><th scope="col">Transaction ID</th><th scope="col">Date</th><th scope="col">Shop</th><th scope="col" class="text-end">Sales</th><th scope="col" class="text-end">Change given</th><th scope="col">Payment</th></tr></thead>
+          <tbody>${recent.map((sale) => `<tr><td>${escape(sale.transaction_id)}</td><td>${escape(new Date(sale.date).toLocaleString())}</td><td>${escape(sale.branch_name || "")}</td><td class="text-end report-number">${money(toCents(sale.total))}</td><td class="text-end report-number">${money(toCents(sale.refund_amount))}</td><td>${escape(sale.payment_method)}</td></tr>`).join("")}</tbody></table></div>`}`;
       }
 
       async function generateReport() {
@@ -30124,6 +30267,9 @@
                 <td class="d-none d-md-table-cell"><small>${escapeHtml(item.batch_number || '-')}</small></td>
                 <td class="d-none d-lg-table-cell"><small>${item.received_date ? new Date(item.received_date).toLocaleDateString() : '-'}</small></td>
                 <td>
+                  <button type="button" class="btn btn-sm btn-outline-info me-1 warehouse-history-btn" title="View item stock-in &amp; sales history">
+                    <i class="bi bi-clock-history"></i>
+                  </button>
                   <button class="btn btn-sm btn-success warehouse-restock-btn" title="Transfer to a branch">
                     <i class="bi bi-box-arrow-in-up"></i> Transfer
                   </button>
@@ -30138,6 +30284,9 @@
                 else warehouseSelection.delete(String(item.id));
                 syncWarehouseSelectionUi();
               });
+              row.querySelector(".warehouse-history-btn").addEventListener("click", () =>
+                openItemHistoryModal(item.product_id)
+              );
               row.querySelector(".warehouse-restock-btn").addEventListener("click", () =>
                 showRestockModal(item.product_id, item.product_name, item.quantity, item.main_stock, item.batch_number)
               );
@@ -30661,6 +30810,138 @@
         }
       }
       // ===== END WAREHOUSE BULK TRANSFER =====
+
+      // ===== ITEM STOCK-IN & SALES HISTORY =====
+      const itemHistoryState = { productId: null, request: 0 };
+
+      function openItemHistoryModal(productId) {
+        if (!productId) return;
+        itemHistoryState.productId = productId;
+        const shopSel = document.getElementById("item-history-shop");
+        const dirSel = document.getElementById("item-history-direction");
+        const startEl = document.getElementById("item-history-start");
+        const endEl = document.getElementById("item-history-end");
+        const searchEl = document.getElementById("item-history-search");
+        if (shopSel) shopSel.value = "all";
+        if (dirSel) dirSel.value = "all";
+        if (startEl) startEl.value = "";
+        if (endEl) endEl.value = "";
+        if (searchEl) searchEl.value = "";
+        const modalEl = document.getElementById("itemHistoryModal");
+        if (modalEl && typeof bootstrap !== "undefined") {
+          bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+        loadItemHistory(true);
+      }
+
+      function buildItemHistoryParams() {
+        const params = new URLSearchParams();
+        const shop = document.getElementById("item-history-shop")?.value || "all";
+        const dir = document.getElementById("item-history-direction")?.value || "all";
+        const start = document.getElementById("item-history-start")?.value || "";
+        const end = document.getElementById("item-history-end")?.value || "";
+        const q = (document.getElementById("item-history-search")?.value || "").trim();
+        if (shop && shop !== "all") params.set("branch_id", shop);
+        if (dir && dir !== "all") params.set("direction", dir);
+        if (start) params.set("start", start);
+        if (end) params.set("end", end);
+        if (q) params.set("q", q);
+        return params;
+      }
+
+      async function loadItemHistory(populateShops = false) {
+        const productId = itemHistoryState.productId;
+        if (!productId) return;
+        const reqId = ++itemHistoryState.request;
+        const tbody = document.getElementById("item-history-table");
+        const summaryEl = document.getElementById("item-history-summary");
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="10" class="text-center py-4"><div class="spinner-border spinner-border-sm text-primary"></div> Loading history...</td></tr>';
+        }
+        try {
+          const params = buildItemHistoryParams();
+          const res = await fetch(`/api/products/${encodeURIComponent(productId)}/history?${params}`, { cache: "no-store" });
+          const data = await res.json();
+          if (reqId !== itemHistoryState.request) return;
+          if (!res.ok || !data.success) {
+            if (tbody) tbody.innerHTML = `<tr><td colspan="10" class="text-center text-danger py-4">${escapeHtml(data.message || "Failed to load item history")}</td></tr>`;
+            return;
+          }
+          const prod = data.product || {};
+          const titleEl = document.getElementById("itemHistoryTitle");
+          const subEl = document.getElementById("itemHistorySubtitle");
+          if (titleEl) titleEl.textContent = `Item History — ${prod.name || "Item"}`;
+          if (subEl) {
+            const meta = [
+              prod.barcode ? `Barcode: ${prod.barcode}` : null,
+              prod.sku ? `SKU: ${prod.sku}` : null,
+              prod.product_number ? `Code: ${prod.product_number}` : null,
+              `Current stock: ${prod.current_stock ?? 0}`,
+            ].filter(Boolean);
+            subEl.textContent = meta.join(" · ");
+          }
+          if (populateShops) {
+            const shopSel = document.getElementById("item-history-shop");
+            if (shopSel) {
+              const prev = shopSel.value || "all";
+              const opts = [
+                '<option value="all">All shops &amp; warehouse</option>',
+                '<option value="warehouse">Warehouse only</option>',
+                ...(data.branches || []).map((b) => `<option value="${escapeHtml(String(b.branch_id))}">${escapeHtml(b.shop)} (Stock: ${Number(b.stock || 0)})</option>`),
+              ];
+              shopSel.innerHTML = opts.join("");
+              shopSel.value = prev;
+            }
+          }
+          const s = data.summary || {};
+          if (summaryEl) {
+            summaryEl.innerHTML = `
+              <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Total In</small><strong class="text-success">+${Number(s.total_in || 0)}</strong></div></div>
+              <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Total Sold</small><strong class="text-danger">-${Number(s.total_sold || 0)}</strong></div></div>
+              <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Sales Amount</small><strong>${escapeHtml(formatCurrency(Number(s.sales_amount || 0)))}</strong></div></div>
+              <div class="col-6 col-md-3"><div class="p-2 border rounded bg-light"><small class="text-muted d-block">Events</small><strong>${Number(s.event_count || 0)}</strong></div></div>
+            `;
+          }
+          const rows = data.movements || [];
+          if (!rows.length) {
+            if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">No stock-in or sales movements found for these filters.</td></tr>';
+            return;
+          }
+          if (tbody) {
+            tbody.innerHTML = rows.map((m) => {
+              const isIn = m.direction === "in";
+              const badge = isIn ? '<span class="badge bg-success">IN</span>' : '<span class="badge bg-danger">OUT</span>';
+              const qtyIn = isIn ? `<span class="text-success fw-semibold">+${Number(m.quantity || 0)}</span>` : "—";
+              const qtyOut = !isIn ? `<span class="text-danger fw-semibold">-${Number(m.quantity || 0)}</span>` : "—";
+              const priceCell = m.unit_price !== null && m.unit_price !== undefined ? escapeHtml(formatCurrency(Number(m.unit_price))) : "—";
+              const amtCell = m.total_amount !== null && m.total_amount !== undefined ? escapeHtml(formatCurrency(Number(m.total_amount))) : "—";
+              return `<tr>
+                <td class="text-nowrap"><small>${escapeHtml(m.date_time || "")}</small></td>
+                <td>${badge}</td>
+                <td><small>${escapeHtml(m.movement_label || m.movement_type || "")}</small></td>
+                <td>${escapeHtml(m.shop || "")}</td>
+                <td><code>${escapeHtml(m.voucher || "—")}</code></td>
+                <td class="text-end">${qtyIn}</td>
+                <td class="text-end">${qtyOut}</td>
+                <td class="text-end">${priceCell}</td>
+                <td class="text-end">${amtCell}</td>
+                <td><small class="text-muted">${escapeHtml(m.notes || "")}</small></td>
+              </tr>`;
+            }).join("");
+          }
+        } catch (err) {
+          if (reqId !== itemHistoryState.request) return;
+          if (tbody) tbody.innerHTML = '<tr><td colspan="10" class="text-center text-danger py-4">Failed to load item history.</td></tr>';
+        }
+      }
+
+      function exportItemHistory(format) {
+        const productId = itemHistoryState.productId;
+        if (!productId) return;
+        const params = buildItemHistoryParams();
+        params.set("format", format === "pdf" ? "pdf" : "xlsx");
+        openReportDownload(`/api/products/${encodeURIComponent(productId)}/history/export?${params}`);
+      }
 
       // ===== WAREHOUSE TRANSFER HISTORY =====
       const transferHistoryState = {request: 0, page: 1, filters: null, identity: null, ids: new Set()};

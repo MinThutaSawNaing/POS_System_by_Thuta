@@ -162,6 +162,7 @@ def _models(db):
         source_type = db.Column(db.String(48), nullable=False, index=True)
         date = db.Column(db.Date, nullable=False, index=True)
         memo = db.Column(db.String(1000), nullable=False, default='')
+        job = db.Column(db.String(200))
         currency = db.Column(db.String(12), nullable=False)
         actor_id = db.Column(db.Integer)
         reversal_of = db.Column(db.Integer, db.ForeignKey('accounting_journal.id'), unique=True)
@@ -180,6 +181,7 @@ def _models(db):
         account_code = db.Column(db.String(40), nullable=False, index=True)
         amount_minor = db.Column(db.BigInteger, nullable=False)
         reference = db.Column(db.String(200))
+        job = db.Column(db.String(200))
         journal = db.relationship(Journal, back_populates='lines')
         __table_args__ = (
             db.CheckConstraint(f'amount_minor != 0 AND amount_minor BETWEEN {-MAX_MINOR} AND {MAX_MINOR}'),
@@ -324,6 +326,43 @@ class AccountingService:
         self.__dict__.update(_models(db))
         self._insert_token = object()
         self._mutation_token = object()
+        self._schema_ensured_engines = set()
+
+    def ensure_schema(self):
+        """Idempotently add newer optional columns (e.g., job) to existing DBs."""
+        engine = self.db.engine
+        opts = {'_accounting_guard_token': self._mutation_token}
+
+        def _upgrade(conn):
+            insp = inspect(conn)
+            tables = set(insp.get_table_names())
+            ensured_all = True
+            for table_name in ('accounting_journal', 'accounting_line'):
+                if table_name not in tables:
+                    ensured_all = False
+                    continue
+                cols = {c['name'] for c in insp.get_columns(table_name)}
+                if 'job' not in cols:
+                    conn.execute(
+                        text(f'ALTER TABLE {table_name} ADD COLUMN job VARCHAR(200)').execution_options(**opts)
+                    )
+            return ensured_all
+
+        if self.db.session().in_transaction():
+            ensured_all = _upgrade(self.db.session.connection())
+        else:
+            with engine.begin() as conn:
+                ensured_all = _upgrade(conn)
+        if ensured_all:
+            self._schema_ensured_engines.add(id(engine))
+
+    def _ensure_schema_once(self):
+        engine = self.db.engine
+        if id(engine) in self._schema_ensured_engines:
+            return
+        if self.db.session()._flushing:
+            return
+        self.ensure_schema()
 
     @staticmethod
     def today():
@@ -342,6 +381,7 @@ class AccountingService:
             raise AccountingError('Invalid calendar date') from None
 
     def config(self):
+        self._ensure_schema_once()
         with self.db.session.no_autoflush:
             pending = next((o for o in self.db.session.new if isinstance(o, self.Config)), None)
             if pending is not None:
@@ -538,6 +578,7 @@ class AccountingService:
 
     def ensure_rollups_synced(self, commit=True):
         """O(1) single-query watermark check; catches up upgraded or bulk-seeded DBs."""
+        self._ensure_schema_once()
         row = self.db.session.execute(text(
             'SELECT '
             'COALESCE((SELECT last_line_id FROM accounting_rollup_state WHERE id = 1), 0), '
@@ -618,18 +659,30 @@ class AccountingService:
                     return obj
             return cls.query.filter_by(source_key=source_key).first()
 
-    def post(self, source_key, source_type, date, memo, lines, *, reversal_of=None, actor_id=None):
+    def post(self, source_key, source_type, date, memo, lines, *, reversal_of=None, actor_id=None, job=None):
         config = self.require_config()
         source_key = _string(source_key, 'Source key', 200)
         source_type = _string(source_type, 'Source type', 48)
         date = self.external_date(date)
         memo = _string(memo, 'Memo', 1000, empty=True)
+        header_job = _string(job, 'Job', 200, empty=True) or None if job is not None else None
         if not isinstance(lines, list) or not 2 <= len(lines) <= 1000:
             raise AccountingError('A journal requires 2–1000 lines')
         cleaned, totals = [], defaultdict(int)
         with self.db.session.no_autoflush:
             for line in lines:
-                _shape(line, ('location_id', 'account_code', 'amount_minor'), ('reference',))
+                if isinstance(line, (tuple, list)):
+                    if len(line) not in (3, 4, 5):
+                        raise AccountingError('Line tuple must have 3, 4, or 5 elements')
+                    line = {
+                        'location_id': line[0],
+                        'account_code': line[1],
+                        'amount_minor': line[2],
+                        'reference': line[3] if len(line) >= 4 else None,
+                        'job': line[4] if len(line) >= 5 else None,
+                    }
+                else:
+                    _shape(line, ('location_id', 'account_code', 'amount_minor'), ('reference', 'job'))
                 loc = self.require_location(line['location_id'])
                 code = line['account_code']
                 if not isinstance(code, str) or code not in ACCOUNTS:
@@ -638,24 +691,34 @@ class AccountingService:
                 reference = line.get('reference')
                 if reference is not None:
                     reference = _string(reference, 'Reference', 200, empty=True) or None
+                raw_line_job = line.get('job')
+                if raw_line_job is not None:
+                    line_job = _string(raw_line_job, 'Job', 200, empty=True) or None
+                else:
+                    line_job = None
+                effective_job = line_job if line_job is not None else header_job
                 if amount:
                     cleaned.append(dict(location_id=loc.id, account_code=code,
-                                        amount_minor=amount, reference=reference))
+                                        amount_minor=amount, reference=reference, job=effective_job))
                     totals[loc.id] += amount
         if len(cleaned) < 2 or any(totals.values()):
             raise AccountingError('Journal must balance separately at every location')
-        canonical = lambda rows: sorted((r['location_id'], r['account_code'], r['amount_minor'], r.get('reference') or '') for r in rows)
+        canonical = lambda rows: sorted(
+            (r['location_id'], r['account_code'], r['amount_minor'], r.get('reference') or '', r.get('job') or '')
+            for r in rows
+        )
         previous = self._find_source(self.Journal, source_key)
         if previous:
             previous_lines = [dict(location_id=l.location_id, account_code=l.account_code,
-                                   amount_minor=l.amount_minor, reference=l.reference) for l in previous.lines]
-            if (previous.source_type, previous.date, previous.memo, previous.currency, canonical(previous_lines)) != (
-                    source_type, date, memo, config.currency, canonical(cleaned)):
+                                   amount_minor=l.amount_minor, reference=l.reference, job=l.job) for l in previous.lines]
+            if (previous.source_type, previous.date, previous.memo, previous.currency, previous.job or '',
+                    canonical(previous_lines)) != (
+                    source_type, date, memo, config.currency, header_job or '', canonical(cleaned)):
                 raise AccountingError('Source key was already used for different journal content', 409)
             return previous
         self.validate_date(date)
         journal = self.Journal(source_key=source_key, source_type=source_type, date=date,
-                               memo=memo, currency=config.currency,
+                               memo=memo, job=header_job, currency=config.currency,
                                actor_id=actor_id if actor_id is not None else (
                                    session.get('user_id') if has_request_context() else None),
                                reversal_of=reversal_of)
@@ -671,22 +734,24 @@ class AccountingService:
         date = self.external_date(date)
         previous = self._find_source(self.Journal, source_key)
         lines = [dict(location_id=line.location_id, account_code=line.account_code,
-                      amount_minor=-line.amount_minor, reference=line.reference)
+                      amount_minor=-line.amount_minor, reference=line.reference, job=line.job)
                  for line in original.lines]
         if previous:
             if (previous.source_type, previous.date, previous.reversal_of, previous.memo, previous.currency,
-                    sorted((line.location_id, line.account_code, line.amount_minor, line.reference or '')
+                    previous.job or '',
+                    sorted((line.location_id, line.account_code, line.amount_minor, line.reference or '', line.job or '')
                            for line in previous.lines)) != (
                     'reversal', date, original.id, 'Reversal of journal ' + str(original.id),
-                    original.currency,
-                    sorted((line['location_id'], line['account_code'], line['amount_minor'], line['reference'] or '')
+                    original.currency, original.job or '',
+                    sorted((line['location_id'], line['account_code'], line['amount_minor'],
+                            line['reference'] or '', line['job'] or '')
                            for line in lines)):
                 raise AccountingError('Reversal key was already used for different content', 409)
             return previous
         if self.Journal.query.filter_by(reversal_of=original.id).first():
             raise AccountingError('Journal was already reversed', 409)
         return self.post(source_key, 'reversal', date, 'Reversal of journal ' + str(original.id), lines,
-                         reversal_of=original.id)
+                         reversal_of=original.id, job=original.job)
 
     def document(self, kind, source_key, location_id, date, total_minor, snapshot):
         self.require_config()
@@ -720,11 +785,12 @@ class AccountingService:
 
     def journal_dict(self, journal):
         return dict(id=journal.id, date=journal.date.isoformat(), memo=journal.memo,
+                    job=journal.job,
                     source_type=journal.source_type, source_key=journal.source_key,
                     currency=journal.currency, reversal_of=journal.reversal_of,
                     lines=[dict(location_id=l.location_id, account_code=l.account_code,
                                 debit=money(max(l.amount_minor, 0)), credit=money(max(-l.amount_minor, 0)),
-                                reference=l.reference) for l in journal.lines])
+                                reference=l.reference, job=l.job or journal.job) for l in journal.lines])
 
     def asset_dict(self, asset):
         return dict(id=asset.id, location_id=asset.location_id, name=asset.name, category=asset.category,
@@ -1324,8 +1390,9 @@ def _register_routes(service):
         if start and end and start > end:
             raise AccountingError('Start date must not follow end date')
 
-        journal_cols = (s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.source_type,
-                        s.Journal.source_key, s.Journal.currency, s.Journal.reversal_of)
+        journal_cols = (s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.job,
+                        s.Journal.source_type, s.Journal.source_key, s.Journal.currency,
+                        s.Journal.reversal_of)
 
         def fetch_headers_by_ids(ordered_ids):
             if not ordered_ids:
@@ -1420,15 +1487,21 @@ def _register_routes(service):
         ) if ids else {}
         if expenses:
             lines_by_journal = defaultdict(list)
+            loc_ids_exp = set()
             if ids:
                 line_q = db.session.query(
                     s.Line.journal_id, s.Line.location_id, s.Line.account_code,
-                    s.Line.amount_minor, s.Line.reference,
+                    s.Line.amount_minor, s.Line.reference, s.Line.job,
                 ).filter(s.Line.journal_id.in_(ids))
                 if location_id is not None:
                     line_q = line_q.filter(s.Line.location_id == location_id)
-                for jid, loc_id, code, amt, ref in line_q.order_by(s.Line.journal_id, s.Line.id).all():
-                    lines_by_journal[jid].append((loc_id, code, amt, ref))
+                for jid, loc_id, code, amt, ref, ljob in line_q.order_by(s.Line.journal_id, s.Line.id).all():
+                    lines_by_journal[jid].append((loc_id, code, amt, ref, ljob))
+                    loc_ids_exp.add(loc_id)
+            loc_names_exp = dict(
+                db.session.query(s.Location.id, s.Location.name)
+                .filter(s.Location.id.in_(loc_ids_exp)).all()
+            ) if loc_ids_exp else {}
             items = []
             for row in headers:
                 jlines = lines_by_journal.get(row.id, ())
@@ -1436,8 +1509,11 @@ def _register_routes(service):
                 payment = next((l for l in jlines if l[1] in ('CASH', 'BANK')), None)
                 payee, separator, description = row.memo.partition(': ')
                 amt_minor = abs(int(expense[2])) if expense else 0
+                exp_loc_id = expense[0] if expense else None
+                exp_job = (expense[4] if expense else None) or row.job
                 items.append(dict(
                     id=row.id, date=row.date.isoformat(), memo=row.memo,
+                    job=exp_job,
                     source_type=row.source_type, source_key=row.source_key,
                     currency=row.currency, reversal_of=row.reversal_of,
                     reversed_by=reversals.get(row.id),
@@ -1445,7 +1521,8 @@ def _register_routes(service):
                     account_code=expense[1] if expense else None,
                     paid_from=payment[1] if payment else None,
                     amount=money(amt_minor),
-                    location_id=expense[0] if expense else None,
+                    location_id=exp_loc_id,
+                    location_name=loc_names_exp.get(exp_loc_id, f'Location {exp_loc_id}') if exp_loc_id is not None else None,
                 ))
             return jsonify(page_response(items, size, has_more, next_values))
 
@@ -1458,23 +1535,25 @@ def _register_routes(service):
 
         lines_map = defaultdict(list)
         if include_lines and ids:
+            header_jobs = {row.id: row.job for row in headers}
             line_q = db.session.query(
                 s.Line.journal_id, s.Line.location_id, s.Line.account_code,
-                s.Line.amount_minor, s.Line.reference,
+                s.Line.amount_minor, s.Line.reference, s.Line.job,
             ).filter(s.Line.journal_id.in_(ids))
             if location_id is not None:
                 line_q = line_q.filter(s.Line.location_id == location_id)
-            for jid, loc_id, code, amt, ref in line_q.order_by(s.Line.journal_id, s.Line.id).all():
+            for jid, loc_id, code, amt, ref, ljob in line_q.order_by(s.Line.journal_id, s.Line.id).all():
                 lines_map[jid].append(dict(
                     location_id=loc_id, account_code=code,
                     debit=money(max(amt, 0)), credit=money(max(-amt, 0)),
-                    reference=ref,
+                    reference=ref, job=ljob or header_jobs.get(jid),
                 ))
 
         items = []
         for row in headers:
             entry = dict(
                 id=row.id, date=row.date.isoformat(), memo=row.memo,
+                job=row.job,
                 source_type=row.source_type, source_key=row.source_key,
                 currency=row.currency, reversal_of=row.reversal_of,
                 reversed_by=reversals.get(row.id),
@@ -1492,7 +1571,7 @@ def _register_routes(service):
     @route('/journals/<int:journal_id>/lines')
     def journal_lines(journal_id):
         query_fields(('location_id', 'cursor', 'per_page'))
-        exists = db.session.query(s.Journal.id).filter(s.Journal.id == journal_id).first()
+        exists = db.session.query(s.Journal.id, s.Journal.job).filter(s.Journal.id == journal_id).first()
         if exists is None:
             raise AccountingError('Journal not found', 404)
         location_id = location_filter()
@@ -1501,7 +1580,7 @@ def _register_routes(service):
         cursor_id = cursor_tuple[0] if cursor_tuple else None
         query = db.session.query(
             s.Line.id, s.Line.location_id, s.Line.account_code,
-            s.Line.amount_minor, s.Line.reference,
+            s.Line.amount_minor, s.Line.reference, s.Line.job,
         ).filter(s.Line.journal_id == journal_id)
         if location_id is not None:
             query = query.filter(s.Line.location_id == location_id)
@@ -1509,7 +1588,7 @@ def _register_routes(service):
         items = [
             dict(id=row.id, location_id=row.location_id, account_code=row.account_code,
                  debit=money(max(row.amount_minor, 0)), credit=money(max(-row.amount_minor, 0)),
-                 reference=row.reference)
+                 reference=row.reference, job=row.job or exists.job)
             for row in rows
         ]
         next_values = [rows[-1].id] if has_more and rows else None
@@ -1561,7 +1640,7 @@ def _register_routes(service):
         config = s.require_config()
         currency = config.currency
         journal_cols = (
-            s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.source_type,
+            s.Journal.id, s.Journal.date, s.Journal.memo, s.Journal.job, s.Journal.source_type,
             s.Journal.source_key, s.Journal.currency, s.Journal.reversal_of,
         )
         max_voucher_journals = 50
@@ -1752,7 +1831,7 @@ def _register_routes(service):
             jid = headers[0].id
             lq = db.session.query(
                 s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
-                s.Line.amount_minor, s.Line.reference,
+                s.Line.amount_minor, s.Line.reference, s.Line.job,
             ).filter(s.Line.journal_id == jid)
             lrows, has_more_lines = seek_asc_id(lq, s.Line.id, size, cursor_id)
             raw_lines_by_journal[jid] = lrows
@@ -1767,7 +1846,7 @@ def _register_routes(service):
             if total_line_count <= size:
                 all_lrows = db.session.query(
                     s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
-                    s.Line.amount_minor, s.Line.reference,
+                    s.Line.amount_minor, s.Line.reference, s.Line.job,
                 ).filter(s.Line.journal_id.in_(journal_ids)).order_by(s.Line.journal_id.asc(), s.Line.id.asc()).all()
                 for row in all_lrows:
                     raw_lines_by_journal[row.journal_id].append(row)
@@ -1777,7 +1856,7 @@ def _register_routes(service):
                 for h in headers:
                     lq = db.session.query(
                         s.Line.id, s.Line.journal_id, s.Line.location_id, s.Line.account_code,
-                        s.Line.amount_minor, s.Line.reference,
+                        s.Line.amount_minor, s.Line.reference, s.Line.job,
                     ).filter(s.Line.journal_id == h.id)
                     lrows, has_more_lines = seek_asc_id(lq, s.Line.id, size, None)
                     raw_lines_by_journal[h.id] = lrows
@@ -1816,6 +1895,7 @@ def _register_routes(service):
                     account_type=acct.get('type', 'other'),
                     description=h.memo,
                     reference=row.reference,
+                    job=row.job or h.job,
                     debit=money(max(amt, 0)),
                     credit=money(max(-amt, 0)),
                     side='debit' if amt > 0 else 'credit',
@@ -1828,6 +1908,7 @@ def _register_routes(service):
                 source_type=h.source_type,
                 source_key=h.source_key,
                 memo=h.memo,
+                job=h.job,
                 currency=h.currency,
                 reversal_of=h.reversal_of,
                 reversed_by=reversals.get(h.id),
@@ -1854,13 +1935,14 @@ def _register_routes(service):
 
     @route('/journals', ('POST',))
     def create_journal():
-        data = payload(('key', 'date', 'memo', 'lines'))
+        data = payload(('key', 'date', 'memo', 'lines'), ('job',))
         def perform():
             if not isinstance(data['lines'], list) or not 2 <= len(data['lines']) <= 1000:
                 raise AccountingError('A journal requires 2–1000 lines')
+            header_job = _string(data['job'], 'Job', 200, empty=True) or None if data.get('job') is not None else None
             values = []
             for row in data['lines']:
-                _shape(row, ('location_id', 'account_code', 'debit', 'credit'))
+                _shape(row, ('location_id', 'account_code', 'debit', 'credit'), ('reference', 'job'))
                 loc = s.require_location(row['location_id'], active=True)
                 code = row['account_code']
                 if not isinstance(code, str) or code not in ACCOUNTS or ACCOUNTS[code]['control']:
@@ -1868,8 +1950,11 @@ def _register_routes(service):
                 debit, credit = parse_money(row['debit']), parse_money(row['credit'])
                 if bool(debit) == bool(credit):
                     raise AccountingError('Each line must have exactly one nonzero debit or credit')
-                values.append(dict(location_id=loc.id, account_code=code, amount_minor=debit - credit))
-            return s.post('manual:' + data['key'], 'manual', data['date'], data['memo'], values)
+                ref = _string(row['reference'], 'Reference', 200, empty=True) or None if row.get('reference') is not None else None
+                line_job = _string(row['job'], 'Job', 200, empty=True) or None if row.get('job') is not None else None
+                values.append(dict(location_id=loc.id, account_code=code, amount_minor=debit - credit,
+                                   reference=ref, job=line_job))
+            return s.post('manual:' + data['key'], 'manual', data['date'], data['memo'], values, job=header_job)
         return command('manual', data, perform)
 
     @route('/journals/<int:journal_id>/reverse', ('POST',))
@@ -1897,15 +1982,17 @@ def _register_routes(service):
 
     @route('/expenses', ('POST',))
     def create_expense():
-        data = payload(('key', 'date', 'location_id', 'account_code', 'amount', 'paid_from', 'payee', 'description'))
+        data = payload(('key', 'date', 'location_id', 'account_code', 'amount', 'paid_from', 'payee', 'description'),
+                       ('job',))
         def perform():
             loc = s.require_location(data['location_id'], active=True)
             amount = positive_money(data['amount'])
             code, cash = expense_account(data['account_code']), cash_account(data['paid_from'])
             payee = _string(data['payee'], 'Payee', 160)
             description = _string(data['description'], 'Description', 600)
+            job_val = _string(data['job'], 'Job', 200, empty=True) or None if data.get('job') is not None else None
             return s.post('expense:' + data['key'], 'expense', data['date'], f'{payee}: {description}',
-                          lines(loc.id, (code, amount, payee), (cash, -amount, payee)))
+                          lines(loc.id, (code, amount, payee), (cash, -amount, payee)), job=job_val)
         return command('expense', data, perform)
 
     @route('/assets')
@@ -1944,7 +2031,8 @@ def _register_routes(service):
 
     @route('/assets', ('POST',))
     def create_asset():
-        data = payload(('key', 'date', 'location_id', 'name', 'category', 'cost', 'salvage_value', 'life_months', 'paid_from'))
+        data = payload(('key', 'date', 'location_id', 'name', 'category', 'cost', 'salvage_value', 'life_months', 'paid_from'),
+                       ('job',))
         def perform():
             loc = s.require_location(data['location_id'], active=True)
             date = s.validate_date(data['date'])
@@ -1957,6 +2045,7 @@ def _register_routes(service):
                     raise AccountingError('Opening assets must be dated on the activation date')
             else:
                 cash_account(paid_from)
+            job_val = _string(data['job'], 'Job', 200, empty=True) or None if data.get('job') is not None else None
             asset = s.Asset(location_id=loc.id, acquired_on=date, name=_string(data['name'], 'Asset name', 160),
                             category=_string(data['category'], 'Category', 100), cost_minor=cost,
                             salvage_minor=salvage, life_months=_integer(data['life_months'], 'Useful life', 1, 1200),
@@ -1966,7 +2055,8 @@ def _register_routes(service):
             reference = f'asset:{asset.id}'
             journal = s.post('asset:' + data['key'], 'asset-acquisition', date,
                              ('Reviewed opening asset: ' if paid_from == 'OPENING_EQUITY' else 'Asset acquisition: ') + asset.name,
-                             lines(loc.id, ('FIXED_ASSETS', cost, reference), (paid_from, -cost, reference)))
+                             lines(loc.id, ('FIXED_ASSETS', cost, reference), (paid_from, -cost, reference)),
+                             job=job_val)
             return dict(asset=s.asset_dict(asset), journal=s.journal_dict(journal))
         return command('asset', data, perform)
 
@@ -2064,7 +2154,7 @@ def _register_routes(service):
 
     @route('/payables', ('POST',))
     def create_payable():
-        data = payload(('key', 'date', 'supplier_id', 'reference', 'amount', 'expense_account'), ('due_date',))
+        data = payload(('key', 'date', 'supplier_id', 'reference', 'amount', 'expense_account'), ('due_date', 'job'))
         def perform():
             date = s.validate_date(data['date'])
             loc = s.location(None)
@@ -2076,6 +2166,7 @@ def _register_routes(service):
             due = s.external_date(data['due_date']) if data.get('due_date') else None
             if due and due < date:
                 raise AccountingError('Due date cannot precede invoice date')
+            job_val = _string(data['job'], 'Job', 200, empty=True) or None if data.get('job') is not None else None
             payable = s.Payable(location_id=loc.id, supplier_id=supplier_id,
                                 reference=_string(data['reference'], 'Supplier reference', 120), invoice_date=date,
                                 due_date=due, total_minor=amount, balance_minor=amount, source_key='bill:' + data['key'])
@@ -2083,7 +2174,8 @@ def _register_routes(service):
             db.session.flush()
             reference = f'payable:{payable.id}'
             journal = s.post('bill:' + data['key'], 'supplier-bill', date, 'Supplier expense bill: ' + payable.reference,
-                             lines(loc.id, (code, amount, reference), ('AP', -amount, reference)))
+                             lines(loc.id, (code, amount, reference), ('AP', -amount, reference)),
+                             job=job_val)
             return dict(payable=s.payable_dict(payable), journal=s.journal_dict(journal))
         return command('bill', data, perform)
 
@@ -2376,9 +2468,276 @@ def _register_routes(service):
         columns = [('section', 'Section', 15, 'left'), ('code', 'Account', 22, 'left'), ('label', 'Name', 35, 'left')]
         columns += [('debit', 'Debit', 18, 'right'), ('credit', 'Credit', 18, 'right')] if result['kind'] == 'trial-balance' else [
             ('amount', 'Amount', 22, 'right')]
+        loc_name = 'Consolidated'
+        if result['location_id'] is not None:
+            loc_obj = db.session.get(s.Location, result['location_id'])
+            loc_name = loc_obj.name if loc_obj else f"Location {result['location_id']}"
         return export_report(result['title'], result['rows'], columns,
                              [dict(label='From', value=result['start']), dict(label='Through', value=result['end']),
-                              dict(label='Location', value=str(result['location_id'] or 'Consolidated'))], result['totals'])
+                              dict(label='Location', value=loc_name)], result['totals'])
+
+    def _contains_pattern(value):
+        return '%' + value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+
+    def _ledger_description(memo, reference):
+        memo_s = (memo or '').strip()
+        ref_s = (reference or '').strip()
+        if memo_s and ref_s:
+            return memo_s if ref_s in memo_s else f'{memo_s} — {ref_s}'
+        return memo_s or ref_s
+
+    def _query_ledger(export_mode=False):
+        allowed = ('account_code', 'location_id', 'start', 'end', 'job', 'q')
+        if export_mode:
+            allowed += ('format',)
+        else:
+            allowed += ('cursor', 'per_page', 'limit')
+        query_fields(allowed)
+
+        config = s.require_config()
+        raw_account = (request.args.get('account_code') or '').strip()
+        if not raw_account or raw_account.lower() == 'all':
+            account_code = None
+        else:
+            if raw_account not in ACCOUNTS:
+                raise AccountingError('Unknown account code')
+            account_code = raw_account
+
+        location_id = location_filter()
+        loc_name = 'All locations'
+        if location_id is not None:
+            loc_obj = db.session.get(s.Location, location_id)
+            loc_name = loc_obj.name if loc_obj else f'Location {location_id}'
+
+        start = s.external_date(request.args['start']) if request.args.get('start') else None
+        end = s.external_date(request.args['end']) if request.args.get('end') else None
+        if start and end and start > end:
+            raise AccountingError('Start date must not follow end date')
+
+        raw_job = request.args.get('job')
+        job_filter = _string(raw_job, 'Job', 200, empty=True) if raw_job not in (None, '') else ''
+        q = search_query(AccountingError)
+
+        eff_job = func.coalesce(s.Line.job, s.Journal.job, '')
+
+        def build_query(apply_dates=True):
+            query = db.session.query(
+                s.Line.id.label('line_id'),
+                s.Line.journal_id.label('journal_id'),
+                s.Journal.date.label('date'),
+                s.Line.account_code.label('account_code'),
+                s.Journal.memo.label('memo'),
+                s.Line.reference.label('reference'),
+                s.Line.amount_minor.label('amount_minor'),
+                s.Line.location_id.label('location_id'),
+                s.Line.job.label('line_job'),
+                s.Journal.job.label('journal_job'),
+                s.Journal.source_type.label('source_type'),
+                s.Journal.source_key.label('source_key'),
+            ).join(s.Journal, s.Line.journal_id == s.Journal.id)
+            if account_code is not None:
+                query = query.filter(s.Line.account_code == account_code)
+            if location_id is not None:
+                query = query.filter(s.Line.location_id == location_id)
+            if job_filter:
+                query = query.filter(eff_job.ilike(_contains_pattern(job_filter), escape='\\'))
+            if q:
+                pat = _contains_pattern(q)
+                query = query.filter(
+                    s.Journal.memo.ilike(pat, escape='\\')
+                    | func.coalesce(s.Line.reference, '').ilike(pat, escape='\\')
+                    | eff_job.ilike(pat, escape='\\')
+                    | s.Journal.source_type.ilike(pat, escape='\\')
+                    | s.Line.account_code.ilike(pat, escape='\\')
+                )
+            if apply_dates:
+                if start is not None:
+                    query = query.filter(s.Journal.date >= start)
+                if end is not None:
+                    query = query.filter(s.Journal.date <= end)
+            return query
+
+        opening_balance_minor = None
+        if account_code is not None:
+            if start is not None:
+                open_q = build_query(apply_dates=False).filter(s.Journal.date < start).with_entities(
+                    func.coalesce(func.sum(s.Line.amount_minor), 0)
+                )
+                opening_balance_minor = int(open_q.scalar() or 0)
+            else:
+                opening_balance_minor = 0
+
+        agg_row = build_query(apply_dates=True).with_entities(
+            func.count(s.Line.id),
+            func.coalesce(func.sum(case((s.Line.amount_minor > 0, s.Line.amount_minor), else_=0)), 0),
+            func.coalesce(func.sum(case((s.Line.amount_minor < 0, -s.Line.amount_minor), else_=0)), 0),
+            func.coalesce(func.sum(s.Line.amount_minor), 0),
+        ).one()
+        row_count = int(agg_row[0] or 0)
+        total_debit_minor = int(agg_row[1] or 0)
+        total_credit_minor = int(agg_row[2] or 0)
+        net_period_minor = int(agg_row[3] or 0)
+        closing_balance_minor = (
+            opening_balance_minor + net_period_minor
+            if opening_balance_minor is not None
+            else net_period_minor
+        )
+
+        if export_mode:
+            size = 5000
+            cursor_tuple = None
+        else:
+            if request.args.get('per_page') not in (None, ''):
+                size = bounded_page_size(AccountingError)
+            elif request.args.get('limit') not in (None, ''):
+                raw_lim = request.args.get('limit')
+                if not re.fullmatch(r'[1-9][0-9]{0,8}', raw_lim):
+                    raise AccountingError('Invalid limit')
+                size = min(int(raw_lim), ACCOUNTING_PAGE_SIZE)
+            else:
+                size = ACCOUNTING_PAGE_SIZE
+            cursor_tuple = decode_cursor(('date', 'int', 'int'), AccountingError)
+
+        rows_q = build_query(apply_dates=True)
+        running = opening_balance_minor if account_code is not None else None
+        if cursor_tuple is not None:
+            c_date, c_jid, c_lid = cursor_tuple
+            if account_code is not None:
+                prior_delta = build_query(apply_dates=True).filter(
+                    (s.Journal.date < c_date)
+                    | ((s.Journal.date == c_date) & (
+                        (s.Journal.id < c_jid)
+                        | ((s.Journal.id == c_jid) & (s.Line.id <= c_lid))
+                    ))
+                ).with_entities(func.coalesce(func.sum(s.Line.amount_minor), 0)).scalar() or 0
+                running = opening_balance_minor + int(prior_delta)
+            rows_q = rows_q.filter(
+                (s.Journal.date > c_date)
+                | ((s.Journal.date == c_date) & (
+                    (s.Journal.id > c_jid)
+                    | ((s.Journal.id == c_jid) & (s.Line.id > c_lid))
+                ))
+            )
+
+        fetched = rows_q.order_by(s.Journal.date.asc(), s.Journal.id.asc(), s.Line.id.asc()).limit(size + 1).all()
+        has_more = len(fetched) > size
+        rows = fetched[:size]
+
+        loc_ids = {r.location_id for r in rows}
+        locations_map = dict(
+            db.session.query(s.Location.id, s.Location.name)
+            .filter(s.Location.id.in_(loc_ids)).all()
+        ) if loc_ids else {}
+
+        items = []
+        for r in rows:
+            amt = int(r.amount_minor)
+            deb = max(amt, 0)
+            cred = max(-amt, 0)
+            if running is not None:
+                running += amt
+            acct = ACCOUNTS.get(r.account_code, {})
+            resolved_job = r.line_job or r.journal_job or ''
+            items.append(dict(
+                id=r.line_id,
+                journal_id=r.journal_id,
+                date=r.date.isoformat(),
+                account_code=r.account_code,
+                account_name=acct.get('name', r.account_code),
+                memo=r.memo or '',
+                reference=r.reference or '',
+                description=_ledger_description(r.memo, r.reference),
+                debit_minor=deb,
+                credit_minor=cred,
+                amount_minor=amt,
+                debit=money(deb),
+                credit=money(cred),
+                amount=money(amt),
+                running_balance_minor=running,
+                running_balance=money(running) if running is not None else None,
+                location_id=r.location_id,
+                location_name=locations_map.get(r.location_id, f'Location {r.location_id}'),
+                job=resolved_job,
+                source_type=r.source_type,
+                source_key=r.source_key,
+            ))
+
+        next_values = [rows[-1].date, rows[-1].journal_id, rows[-1].line_id] if has_more and rows else None
+        meta = dict(
+            account_code=account_code,
+            account_name=ACCOUNTS[account_code]['name'] if account_code else 'All accounts',
+            location_id=location_id,
+            location_name=loc_name,
+            start=start.isoformat() if start else None,
+            end=end.isoformat() if end else None,
+            job=job_filter,
+            currency=config.currency,
+            opening_balance_minor=opening_balance_minor,
+            opening_balance=money(opening_balance_minor) if opening_balance_minor is not None else None,
+            total_debit_minor=total_debit_minor,
+            total_debit=money(total_debit_minor),
+            total_credit_minor=total_credit_minor,
+            total_credit=money(total_credit_minor),
+            closing_balance_minor=closing_balance_minor,
+            closing_balance=money(closing_balance_minor),
+            row_count=row_count,
+        )
+        return items, size, has_more, next_values, meta
+
+    @route('/ledger')
+    def ledger():
+        items, size, has_more, next_values, meta = _query_ledger(export_mode=False)
+        return jsonify(page_response(items, size, has_more, next_values, **meta))
+
+    @route('/ledger/export')
+    def export_ledger():
+        items, _size, _has_more, _next_values, meta = _query_ledger(export_mode=True)
+        single = meta['account_code'] is not None
+        title = (
+            f"Account Ledger — {meta['account_code']} ({meta['account_name']})"
+            if single else 'General Ledger — All Accounts'
+        )
+        export_rows = []
+        for item in items:
+            export_rows.append(dict(
+                date=item['date'],
+                journal=f"#{item['journal_id']}",
+                account=f"{item['account_code']} — {item['account_name']}",
+                description=item['description'],
+                location=item['location_name'],
+                job=item['job'],
+                debit=item['debit'],
+                credit=item['credit'],
+                amount=item['amount'],
+                balance=item['running_balance'] if item['running_balance'] is not None else '',
+            ))
+        columns = [
+            ('date', 'Date', 11, 'left'),
+            ('journal', 'Journal', 9, 'left'),
+            ('account', 'Account', 18, 'left'),
+            ('description', 'Description', 28, 'left'),
+            ('location', 'Location', 16, 'left'),
+            ('job', 'Job', 14, 'left'),
+            ('debit', 'Debit', 13, 'right'),
+            ('credit', 'Credit', 13, 'right'),
+            ('amount', 'Amount', 13, 'right'),
+        ]
+        if single:
+            columns.append(('balance', 'Balance', 14, 'right'))
+        report_meta = [
+            dict(label='Account', value=f"{meta['account_code']} — {meta['account_name']}" if single else 'All accounts'),
+            dict(label='Location', value=meta['location_name']),
+            dict(label='From', value=meta['start'] or s.config().start_date.isoformat()),
+            dict(label='Through', value=meta['end'] or s.today().isoformat()),
+            dict(label='Job', value=meta['job'] or 'All'),
+        ]
+        totals = {}
+        if single:
+            totals['opening_balance'] = meta['opening_balance']
+        totals['total_debit'] = meta['total_debit']
+        totals['total_credit'] = meta['total_credit']
+        totals['closing_balance'] = meta['closing_balance']
+        return export_report(title, export_rows, columns, report_meta, totals)
 
     @route('/period-lock', ('POST',))
     def period_lock():

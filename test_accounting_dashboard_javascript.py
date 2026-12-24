@@ -317,7 +317,7 @@ def test_accounting_navigation_and_filters_keep_space_on_narrow_screens():
     assert 'overflow-y: hidden;' in source
     assert 'scrollbar-width: none;' in source
     assert '#accounting-tabs::-webkit-scrollbar { display: none; }' in source
-    assert source.count('class="col-12 col-sm-6 col-lg-3"') == 2
+    assert source.count('class="col-12 col-sm-6 col-lg-3"') == 3
     assert 'class="col-12 col-sm-auto"><button type="submit" class="btn btn-outline-primary w-100">' in source
     assert 'class="alert alert-warning mt-3"' in source
 
@@ -721,12 +721,12 @@ async function request(url) {{
     assert out['modalShown'] is True
     assert out['urls'] == ['/api/accounting/double-entry?voucher_type=payable&voucher_id=5&per_page=120']
     assert out['ref'] == 'ACV-11225'
-    assert out['headers'] == ['Ref', 'Code', 'Account Description', 'Description', 'Location', 'Local DR (MMK)', 'Local CR (MMK)']
+    assert out['headers'] == ['Ref', 'Code', 'Account Description', 'Description', 'Location', 'Job', 'Local DR (MMK)', 'Local CR (MMK)']
     # Debit row has Local DR populated and Local CR blank; credit row has Local DR blank and Local CR populated.
-    assert out['rows'][0][5] == '987,000.00'
-    assert out['rows'][0][6] == ''
-    assert out['rows'][1][5] == ''
-    assert out['rows'][1][6] == '987,000.00'
+    assert out['rows'][0][6] == '987,000.00'
+    assert out['rows'][0][7] == ''
+    assert out['rows'][1][6] == ''
+    assert out['rows'][1][7] == '987,000.00'
     assert out['footer'] == ['Total', '987,000.00', '987,000.00']
     assert 'Accounts payable (AP)' in out['drChips']
     assert 'Cash (CASH)' in out['crChips']
@@ -928,6 +928,125 @@ console.log(JSON.stringify({{
     assert 'Remaining depreciable 400.00' in out['depHelp']
     assert out['overDeprBlocked'] is True
     assert out['depPayload'] == {'date': '2026-12-18', 'amount': '400.00'}
+
+
+def test_ledger_tab_and_job_fields_in_template_and_js():
+    template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+    assert "('ledger', 'Ledger', 'bi-book')" in template
+    assert 'id="accounting-job"' in template
+    assert 'id="accounting-job-group"' in template
+
+    source = SOURCE.read_text(encoding='utf-8')
+    helpers = '\n'.join(_function(source, name) for name in (
+        'node', 'button', 'id', 'cents', 'fromCents', 'money', 'displayMoney',
+        'date', 'postingDate', 'options', 'field', 'removableLine',
+        'table', 'newExpense', 'newJournal', 'renderLedger'))
+    script = f"""
+const state = {{
+  serial: 0, list: 1, live: true,
+  status: {{currency: 'MMK', start_date: '2026-12-01', today: '2026-12-18', locked_through: null,
+    locations: [{{id: 1, name: 'Main Shop', kind: 'branch', branch_id: 1}}],
+    accounts: [{{code: 'CASH', name: 'Cash', type: 'asset', control: false}},
+               {{code: 'RENT', name: 'Rent', type: 'expense', control: false}}]}},
+}};
+const cashOptions = [['CASH', 'Cash'], ['BANK', 'Bank']];
+const elements = {{}};
+class Node {{
+  constructor(tag) {{
+    this.tag = tag; this.children = []; this.attributes = {{}}; this.listeners = {{}};
+    this.className = ''; this.textContent = ''; this.value = '';
+  }}
+  append(...items) {{ items.forEach(item => {{ if (item?.tag === 'fragment') this.children.push(...item.children); else this.children.push(item); }}); }}
+  replaceChildren(...items) {{ this.children = []; this.append(...items); }}
+  setAttribute(k, v) {{ this.attributes[k] = v; }}
+  addEventListener(k, fn) {{ this.listeners[k] = fn; }}
+  dispatchEvent() {{}}
+  remove() {{}}
+  querySelector(sel) {{
+    const m = sel.match(/\\[name="([^"]+)"\\]/);
+    if (!m) return null;
+    const find = n => {{
+      if (n.name === m[1]) return n;
+      for (const c of (n.children || [])) {{ const found = find(c); if (found) return found; }}
+      return null;
+    }};
+    return find(this);
+  }}
+}}
+const document = {{ createElement: tag => new Node(tag), createDocumentFragment: () => new Node('fragment') }};
+function Option(label, value) {{ return {{label, value}}; }}
+function el(id) {{ return elements[id] ||= new Node('div'); }}
+el('location').value = '1';
+const today = () => state.status.today;
+const locations = () => state.status.locations;
+const locationName = v => locations().find(x => String(x.id) === String(v))?.name || String(v);
+const locationOptions = () => locations().map(x => [x.id, x.name]);
+const accountOptions = () => state.status.accounts.map(a => [a.code, a.name]);
+const value = (parent, name) => parent.querySelector(`[name="${{name}}"]`).value.trim();
+function dated(row) {{ return field(row, 'date', 'Posting date', 'date', today()); }}
+function rowActions() {{ return new Node('div'); }}
+const exported = [];
+function exportLinks(parent, path, params) {{ exported.push({{path, params}}); }}
+const captured = [];
+function openEditor(title, help, path, buildFields, buildPayload, opts = {{}}) {{
+  const row = new Node('div'), fields = new Node('fieldset');
+  const controls = buildFields(row, fields);
+  captured.push({{title, path, controls, buildPayload, opts}});
+}}
+{helpers}
+
+// 1. Expense with job
+newExpense();
+const expCap = captured[0];
+expCap.controls.account.value = 'RENT';
+expCap.controls.amount.value = '5000.00';
+expCap.controls.payee.value = 'Landlord';
+expCap.controls.description.value = 'Dec rent';
+expCap.controls.job.value = 'JOB-RENT-12';
+const expPayload = expCap.buildPayload(expCap.controls, {{location: 1}});
+
+// 2. Manual journal with header job and per-line job
+newJournal();
+const jCap = captured[1];
+jCap.controls.memo.value = 'Site work';
+jCap.controls.job.value = 'JOB-SITE-A';
+const [l1, l2] = jCap.controls.lines.children;
+l1.querySelector('[name="account"]').value = 'RENT';
+l1.querySelector('[name="debit"]').value = '1000.00';
+l1.querySelector('[name="credit"]').value = '';
+l2.querySelector('[name="account"]').value = 'CASH';
+l2.querySelector('[name="debit"]').value = '';
+l2.querySelector('[name="credit"]').value = '1000.00';
+l2.querySelector('[name="job"]').value = 'JOB-CASH-B';
+const jPayload = jCap.buildPayload(jCap.controls);
+
+// 3. Render single-account ledger table
+renderLedger({{
+  account_code: 'CASH', account_name: 'Cash', location_name: 'Main Shop', currency: 'MMK',
+  opening_balance: '10000.00', total_debit: '0.00', total_credit: '1000.00', closing_balance: '9000.00', row_count: 1,
+  items: [{{
+    id: 1, journal_id: 4, date: '2026-12-18', account_code: 'CASH', account_name: 'Cash',
+    description: 'Site work', location_id: 1, location_name: 'Main Shop', job: 'JOB-CASH-B',
+    debit: '0.00', credit: '1000.00', amount: '-1000.00', running_balance: '9000.00',
+  }}],
+}}, {{account_code: 'CASH', location_id: '1', cursor: 'abc', per_page: 120}});
+const ledgerCard = elements.results.children[1];
+const headers = ledgerCard.children[1].children[0].children[1].children[0].children.map(th => th.textContent);
+const rowCells = ledgerCard.children[1].children[0].children[2].children[0].children.map(td => td.textContent);
+
+console.log(JSON.stringify({{expPayload, jPayload, headers, rowCells, exported}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['expPayload']['job'] == 'JOB-RENT-12'
+    assert out['jPayload']['job'] == 'JOB-SITE-A'
+    assert out['jPayload']['lines'][1]['job'] == 'JOB-CASH-B'
+    assert 'job' not in out['jPayload']['lines'][0]
+    assert out['headers'] == ['Date', 'Journal', 'Account', 'Description', 'Location', 'Job', 'Debit', 'Credit', 'Amount', 'Balance', 'Actions']
+    assert out['rowCells'][:10] == ['2026-12-18', '#4', 'CASH — Cash', 'Site work', 'Main Shop', 'JOB-CASH-B', '', '1,000.00', '-1,000.00', '9,000.00']
+    assert out['exported'] == [{'path': '/ledger/export', 'params': {'account_code': 'CASH', 'location_id': '1'}}]
+
 
 
 

@@ -922,6 +922,7 @@ def register_warehouse_import(app, db, models):
     User = models['User']
     WarehouseInventory = models['WarehouseInventory']
     WarehouseCommit = models['WarehouseCommit']
+    record_stock_movement = models.get('record_stock_movement')
 
     signer = URLSafeTimedSerializer(app.config['SECRET_KEY'], salt='warehouse-import-v1')
     restore_signer = URLSafeTimedSerializer(app.config['SECRET_KEY'], salt='warehouse-import-restore-v1')
@@ -1104,6 +1105,14 @@ def register_warehouse_import(app, db, models):
                 accounting.post_warehouse_adjustment(
                     batch, target_qty, batch.unit_cost,
                     reason_note, f'wh-excel:{commit_key}:new:{batch.id}:{seq}',
+                )
+            if record_stock_movement is not None and target_qty > 0:
+                record_stock_movement(
+                    prod, 'in', 'warehouse_import', target_qty,
+                    branch_id=None,
+                    voucher=batch.batch_number or f'WH-IMPORT-{commit_key}',
+                    notes=batch.notes or reason_note,
+                    occurred_at=batch.received_date or datetime.utcnow(),
                 )
             diff_items.append({
                 'action': 'create',

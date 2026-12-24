@@ -428,7 +428,7 @@ def test_export_workbook_identity_period_and_currency(world, scope, brand):
     disposition = response.headers['Content-Disposition']
     assert disposition.startswith('attachment;') and '.xlsx' in disposition
     workbook = Workbook(response.data)
-    assert set(workbook.paths) == {'Sales Register', 'Daily Summary',
+    assert set(workbook.paths) == {'Sales Register', 'Item Sales', 'Daily Summary',
                                     'Payment Summary', 'Report Info'}
     text = workbook.text()
     for expected in (brand, 'sales-manager', '2026-09-21', 'MMK'):
@@ -447,6 +447,77 @@ def test_export_remains_xlsx_and_empty_workbook(world):
     empty = c.get(EXPORT, query_string=dict(start='2027-01-01', end='2027-01-01', format='xlsx'))
     assert export_ids(empty) == set()
     workbook = Workbook(empty.data)
-    for name in ('Sales Register', 'Daily Summary', 'Payment Summary'):
+    for name in ('Sales Register', 'Item Sales', 'Daily Summary', 'Payment Summary'):
         assert all(int(row.attrib['r']) <= 4 for row in
                    workbook.sheet(name).findall('m:sheetData/m:row', NS))
+
+
+def test_sales_report_includes_item_details_shop_and_discounts(world):
+    m = world['m']
+    with m.app.app_context():
+        b0 = world['branches'][0]
+        p = m.Product(
+            name='Premium Coffee', barcode='COF-001', price=100.0, cost=40.0,
+            stock=20, branch_id=b0
+        )
+        m.db.session.add(p)
+        m.db.session.flush()
+        sale = m.Sale(
+            transaction_id='ITEM-DISC-1',
+            date=datetime(2026, 9, 21, 14, 30, 0),
+            total=150.0,
+            tax=0.0,
+            cash_received=150.0,
+            refund_amount=0.0,
+            payment_method='cash',
+            coupon_code='SAVE10',
+            coupon_discount=10.0,
+            user_id=world['users']['manager'],
+            branch_id=b0,
+        )
+        m.db.session.add(sale)
+        m.db.session.flush()
+        # Normal price 100, promo price 80 (promo discount 20 * 2 = 40), plus coupon discount 10 => total discount 50, total amount 150
+        si = m.SaleItem(
+            sale_id=sale.id,
+            product_id=p.id,
+            quantity=2,
+            price=80.0,
+            original_price=100.0,
+            discount_amount=40.0,
+            tax=0.0,
+        )
+        m.db.session.add(si)
+        m.db.session.commit()
+
+    c = client(world)
+    api_resp = c.get(API, query_string=dict(DAY, scope='all'))
+    assert api_resp.status_code == 200
+    payload = api_resp.get_json()
+    match = next(row for row in payload if row['transaction_id'] == 'ITEM-DISC-1')
+    assert match['branch_name'] == 'Alpha'
+    assert match['coupon_discount'] == 10.0
+    assert match['discount_total'] == 50.0
+    assert len(match['items']) == 1
+    item = match['items'][0]
+    assert item['item_name'] == 'Premium Coffee'
+    assert item['branch_name'] == 'Alpha'
+    assert item['quantity'] == 2
+    assert item['selling_price'] == 80.0
+    assert item['discount'] == 50.0
+    assert item['total_amount'] == 150.0
+
+    xlsx_resp = c.get(EXPORT, query_string=dict(DAY, scope='all', format='xlsx'))
+    assert xlsx_resp.status_code == 200
+    wb = Workbook(xlsx_resp.data)
+    assert 'Item Sales' in wb.paths
+    item_rows = wb.rows('Item Sales')
+    flat_text = '\n'.join(str(cell) for row in item_rows for cell in row if cell is not None)
+    assert 'Premium Coffee' in flat_text
+    assert 'ITEM-DISC-1' in flat_text
+    assert 'Alpha' in flat_text
+    assert any(
+        'Premium Coffee' in [str(c) for c in row if c is not None]
+        and 2.0 in row and 50.0 in row and 80.0 in row and 150.0 in row
+        for row in item_rows
+    )

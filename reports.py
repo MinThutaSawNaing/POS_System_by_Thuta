@@ -403,6 +403,149 @@ def build_sales_payment_summary_sheet(report):
     }
 
 
+SALES_ITEM_COLUMNS = (
+    column('date', 'Date sold', width=22),
+    column('transaction_id', 'Voucher / Txn ID', width=32),
+    column('branch_name', 'Shop', width=22),
+    column('item_name', 'Item sold', width=32),
+    column('quantity', 'Quantity', width=14, align='right', kind='int'),
+    column('discount', 'Discount', width=18, align='right', kind='money'),
+    column('selling_price', 'Selling price', width=18, align='right', kind='money'),
+    column('total_amount', 'Total amount', width=18, align='right', kind='money'),
+)
+
+
+def build_sales_item_details_sheet(item_records, report):
+    """Build an item-level sales breakdown sheet for the sales workbook."""
+    rows = []
+    total_qty = 0
+    total_discount = _sales_money(0)
+    total_amount = _sales_money(0)
+    for record in item_records or ():
+        date_val = record.get('date')
+        date_text = (
+            date_val.strftime('%Y-%m-%d %H:%M:%S')
+            if isinstance(date_val, datetime)
+            else str(date_val or '').replace('T', ' ')[:19]
+        )
+        qty = int(record.get('quantity') or 0)
+        discount = _sales_money(record.get('discount'))
+        selling_price = _sales_money(record.get('selling_price'))
+        line_total = _sales_money(record.get('total_amount'))
+        total_qty += qty
+        total_discount += discount
+        total_amount += line_total
+        rows.append({
+            'date': date_text,
+            'transaction_id': str(record.get('transaction_id') or ''),
+            'branch_name': str(record.get('branch_name') or 'Unknown'),
+            'item_name': str(record.get('item_name') or 'Unknown'),
+            'quantity': qty,
+            'discount': discount,
+            'selling_price': selling_price,
+            'total_amount': line_total,
+        })
+    return {
+        'name': 'Item Sales',
+        'sheet_name': 'Item Sales',
+        'title': 'Item Sales Breakdown',
+        'currency_suffix': report['currency_suffix'],
+        'meta': report['meta'],
+        'columns': list(SALES_ITEM_COLUMNS),
+        'rows': rows,
+        'totals': {
+            'quantity': total_qty,
+            'discount': total_discount,
+            'total_amount': total_amount,
+        },
+    }
+
+
+ITEM_HISTORY_COLUMNS = (
+    column('date_time', 'Date / time', width=22),
+    column('direction_label', 'In / Out', width=12),
+    column('movement_label', 'Type', width=22),
+    column('shop', 'Shop / Location', width=22),
+    column('voucher', 'Voucher / Ref', width=32),
+    column('qty_in', 'Qty In', width=12, align='right', kind='int'),
+    column('qty_out', 'Qty Out', width=12, align='right', kind='int'),
+    column('unit_price', 'Unit price', width=16, align='right', kind='money'),
+    column('total_amount', 'Amount', width=18, align='right', kind='money'),
+    column('notes', 'Notes', width=36),
+)
+
+
+def build_item_history_report(
+    movements,
+    *,
+    product_info=None,
+    brand=None,
+    branch_name='',
+    generated_by='',
+    filters_text='',
+    currency_suffix='$',
+    generated_at=None,
+):
+    """Build per-item stock-in and sales history report for Excel/PDF export."""
+    product_info = dict(product_info or {})
+    brand = dict(brand or {})
+    brand['name'] = brand.get('name') or brand.get('brand_name') or ''
+    rows = []
+    total_in = 0
+    total_out = 0
+    total_amount = _sales_money(0)
+    for m in movements or ():
+        is_in = m.get('direction') == 'in'
+        qty = int(m.get('quantity') or 0)
+        qty_in = qty if is_in else 0
+        qty_out = qty if not is_in else 0
+        total_in += qty_in
+        total_out += qty_out
+        amt = _sales_money(m.get('total_amount')) if m.get('total_amount') is not None else None
+        if amt is not None:
+            total_amount += amt
+        rows.append({
+            'date_time': str(m.get('date_time') or ''),
+            'direction_label': 'IN' if is_in else 'OUT',
+            'movement_label': str(m.get('movement_label') or m.get('movement_type') or ''),
+            'shop': str(m.get('shop') or 'Unknown'),
+            'voucher': str(m.get('voucher') or ''),
+            'qty_in': qty_in,
+            'qty_out': qty_out,
+            'unit_price': _sales_money(m.get('unit_price')) if m.get('unit_price') is not None else '',
+            'total_amount': amt if amt is not None else '',
+            'notes': str(m.get('notes') or ''),
+        })
+    item_label = product_info.get('name') or 'Item'
+    meta = _report_meta(branch_name, generated_by, filters_text, generated_at)
+    meta.extend({'label': k, 'value': str(v)} for k, v in (
+        ('Item', item_label),
+        ('Barcode', product_info.get('barcode') or '—'),
+        ('SKU', product_info.get('sku') or '—'),
+        ('Product Code', product_info.get('product_number') or '—'),
+        ('Currency', currency_suffix),
+    ))
+    return _common_report_fields(
+        title=f'Item History — {item_label}',
+        subtitle='Stock-in and sales movements by shop and voucher',
+        sheet_name='Item History',
+        file_stem=f"item_history_{product_info.get('id') or 'item'}",
+        columns=ITEM_HISTORY_COLUMNS,
+        rows=rows,
+        totals={'qty_in': total_in, 'qty_out': total_out, 'total_amount': total_amount},
+        summary=[
+            {'label': 'Events', 'value': str(len(rows))},
+            {'label': 'Total In', 'value': str(total_in)},
+            {'label': 'Total Out / Sold', 'value': str(total_out)},
+            {'label': 'Sales Amount', 'value': f'{total_amount:,.2f} {currency_suffix}'},
+        ],
+        meta=meta,
+        notes=['All dates and times are shown in Asia/Yangon local time.'],
+        brand=brand,
+        currency_suffix=currency_suffix,
+    )
+
+
 
 
 def build_warehouse_stock_report(

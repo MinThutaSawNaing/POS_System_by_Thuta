@@ -387,6 +387,7 @@ def register_branch_stock_adjustment(app, db, models):
     Branch = models['Branch']
     User = models['User']
     BranchStockCommit = models['BranchStockCommit']
+    record_stock_movement = models.get('record_stock_movement')
 
     signer = URLSafeTimedSerializer(app.config['SECRET_KEY'], salt='branch-stock-adj-v1')
 
@@ -558,6 +559,16 @@ def register_branch_stock_adjustment(app, db, models):
                     })
                 else:
                     product.stock = after_stock
+                if record_stock_movement is not None and delta:
+                    record_stock_movement(
+                        product,
+                        'in' if delta > 0 else 'out',
+                        'branch_stock_import',
+                        abs(delta),
+                        branch_id=branch.id,
+                        voucher=f'ADJ-{commit_hash}',
+                        notes=row_reason or f'Excel stock adjustment ({before_stock} -> {after_stock})',
+                    )
                 diff_items.append({
                     'product_id': product.id,
                     'name': product.name,

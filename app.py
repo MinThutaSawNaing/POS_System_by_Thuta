@@ -87,7 +87,9 @@ from reports import (
     build_warehouse_stock_report,
     build_sales_report,
     build_sales_daily_summary_sheet,
+    build_sales_item_details_sheet,
     build_sales_payment_summary_sheet,
+    build_item_history_report,
     delivery_courier_performance,
     describe_filters,
     normalize_report_format,
@@ -1668,6 +1670,7 @@ ACCOUNTING_API_METHODS = {
     'api_report_sales': {'GET'}, 'export_sales_report': {'GET'},
     'api_returns_exchanges': {'GET'}, 'api_single_return_exchange': {'GET'},
     'print_return_exchange_receipt': {'GET'}, 'export_returns_exchanges': {'GET'},
+    'api_product_history': {'GET'}, 'export_product_history': {'GET'},
 }
 
 
@@ -1682,6 +1685,7 @@ CASHIER_API_METHODS = {
     'api_product_summary': {'GET'},
     'api_branch_inventory': {'GET'},
     'api_single_product': {'GET'}, 'api_search_products': {'GET'},
+    'api_product_history': {'GET'}, 'export_product_history': {'GET'},
     'api_create_sale': {'POST'}, 'api_sales': {'GET'}, 'api_single_sale': {'GET'},
     # Coupons are managed by managers, but cashiers must be able to validate one
     # at checkout (the sale itself re-validates and consumes the use atomically).
@@ -2565,6 +2569,63 @@ class WarehouseTransfer(db.Model):
     performer = db.relationship('User', backref='warehouse_transfers')
 
 
+class StockMovement(db.Model):
+    """Durable per-item stock-in / stock-out log for manual and bulk stock changes."""
+    id = db.Column(db.Integer, primary_key=True)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=True, index=True)
+    catalog_id = db.Column(db.String(32), index=True)
+    branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'), nullable=True, index=True)
+    direction = db.Column(db.String(8), nullable=False, index=True)  # 'in' or 'out'
+    movement_type = db.Column(db.String(40), nullable=False, index=True)
+    quantity = db.Column(db.Integer, nullable=False)
+    voucher = db.Column(db.String(128))
+    notes = db.Column(db.String(300))
+    actor_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    occurred_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+
+
+_UNSET_BRANCH = object()
+
+
+def record_stock_movement(
+    product,
+    direction,
+    movement_type,
+    quantity,
+    *,
+    branch_id=_UNSET_BRANCH,
+    voucher=None,
+    notes=None,
+    actor_id=None,
+    occurred_at=None,
+):
+    """Record a durable stock-in/out event for a product (caller commits)."""
+    qty = int(quantity or 0)
+    if qty <= 0 or product is None:
+        return None
+    resolved_actor = actor_id
+    if resolved_actor is None:
+        try:
+            resolved_actor = session.get('user_id')
+        except RuntimeError:
+            resolved_actor = None
+    resolved_branch = product.branch_id if branch_id is _UNSET_BRANCH else branch_id
+    movement = StockMovement(
+        product_id=product.id,
+        catalog_id=product.catalog_id,
+        branch_id=resolved_branch,
+        direction='in' if direction == 'in' else 'out',
+        movement_type=str(movement_type or 'manual_adjustment'),
+        quantity=qty,
+        voucher=str(voucher or '')[:128] or None,
+        notes=str(notes or '')[:300] or None,
+        actor_id=resolved_actor,
+        occurred_at=occurred_at or datetime.utcnow(),
+    )
+    db.session.add(movement)
+    return movement
+
+
 def snapshot_warehouse_transfer(transfer):
     """Capture once, including empty values; later catalog edits must not leak in."""
     if transfer.history_snapshot:
@@ -2740,6 +2801,7 @@ class Sale(db.Model):
     branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'))
     shift_id = db.Column(db.Integer, db.ForeignKey('cashier_shift.id'), nullable=True, index=True)
     coupon_code = db.Column(db.String(40))
+    coupon_discount = db.Column(db.Float, default=0.0)
     user = db.relationship('User', backref='sales')
     shift = db.relationship('CashierShift', backref='sales')
 
@@ -2814,6 +2876,8 @@ class SaleItem(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'))
     quantity = db.Column(db.Integer, nullable=False)
     price = db.Column(db.Float, nullable=False)
+    original_price = db.Column(db.Float)
+    discount_amount = db.Column(db.Float, default=0.0)
     tax = db.Column(db.Float, nullable=False)
 
 class ReturnExchange(db.Model):
@@ -3899,10 +3963,22 @@ with app.app_context():
         if 'coupon_code' not in sale_columns:
             db.session.execute(text('ALTER TABLE sale ADD COLUMN coupon_code VARCHAR(40)'))
             db.session.commit()
+        if 'coupon_discount' not in sale_columns:
+            db.session.execute(text('ALTER TABLE sale ADD COLUMN coupon_discount FLOAT DEFAULT 0.0'))
+            db.session.commit()
         db.session.execute(text(
             'CREATE INDEX IF NOT EXISTS idx_sale_customer_date ON sale (customer_id, date)'
         ))
         db.session.commit()
+
+    if inspector.has_table('sale_item'):
+        sale_item_columns = [col['name'] for col in inspector.get_columns('sale_item')]
+        if 'original_price' not in sale_item_columns:
+            db.session.execute(text('ALTER TABLE sale_item ADD COLUMN original_price FLOAT'))
+            db.session.commit()
+        if 'discount_amount' not in sale_item_columns:
+            db.session.execute(text('ALTER TABLE sale_item ADD COLUMN discount_amount FLOAT DEFAULT 0.0'))
+            db.session.commit()
     
     # Branch table migration for multi-branch support
     if not inspector.has_table('branch'):
@@ -7063,6 +7139,16 @@ def api_products():
                     'date': datetime.now(AUDIT_TIMEZONE).date().isoformat(),
                     'reason': 'Initial stock from product creation',
                 })
+            if stock and int(stock) > 0:
+                record_stock_movement(
+                    product,
+                    'in',
+                    'initial_stock',
+                    int(stock),
+                    branch_id=branch_id,
+                    voucher='INITIAL-STOCK',
+                    notes='Initial stock on product creation',
+                )
             db.session.commit()
         except AccountingError as error:
             db.session.rollback()
@@ -7468,6 +7554,9 @@ def remove_product_catalog_records(product):
     for transfer in WarehouseTransfer.query.filter_by(product_id=product.id).all():
         snapshot_warehouse_transfer(transfer)
         transfer.product = None
+    StockMovement.query.filter_by(product_id=product.id).update(
+        {'product_id': None}, synchronize_session=False
+    )
     removed = {
         'warehouse_inventory': WarehouseInventory.query.filter_by(
             product_id=product.id).delete(synchronize_session=False),
@@ -7497,6 +7586,417 @@ def remove_product_catalog_records(product):
         )
     removed['purchase_orders_recalculated'] = len(purchase_order_ids)
     return removed
+
+
+def _to_yangon_timestamp(value, *, already_local=False):
+    """Normalize a UTC or Yangon datetime into naive Asia/Yangon wall-clock datetime."""
+    if value is None:
+        return None
+    yangon = pytz.timezone('Asia/Yangon')
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        except ValueError:
+            return None
+    if value.tzinfo is not None:
+        return value.astimezone(yangon).replace(tzinfo=None)
+    if already_local:
+        return value
+    return pytz.utc.localize(value).astimezone(yangon).replace(tzinfo=None)
+
+
+MOVEMENT_LABELS = {
+    'sale': 'Sale',
+    'return': 'Customer Return',
+    'exchange': 'Exchange Out',
+    'po_receive': 'PO Received (Warehouse)',
+    'warehouse_transfer': 'Transfer In (Warehouse -> Shop)',
+    'initial_stock': 'Initial Stock',
+    'manual_adjustment': 'Manual Adjustment',
+    'warehouse_import': 'Warehouse Import',
+    'branch_stock_import': 'Branch Stock Import',
+}
+
+
+def build_item_history_payload(
+    product,
+    *,
+    allow_all_branches=True,
+    current_branch_id=None,
+    branch_filter=None,
+    direction_filter=None,
+    start_date=None,
+    end_date=None,
+    search_q='',
+):
+    """Collect per-item stock-in and sales movements across shops and vouchers."""
+    if product.catalog_id and allow_all_branches:
+        peer_products = Product.query.filter_by(catalog_id=product.catalog_id).all()
+    else:
+        peer_products = [product]
+    if not allow_all_branches and current_branch_id is not None:
+        peer_products = [p for p in peer_products if p.branch_id == current_branch_id]
+    product_ids = {p.id for p in peer_products}
+    branches = {b.id: b.name for b in Branch.query.all()}
+
+    movements = []
+
+    # 1. Sales (stock out by shop and voucher, with Yangon wall-clock date & time)
+    if product_ids:
+        sale_rows = (
+            db.session.query(SaleItem, Sale, User.username)
+            .join(Sale, Sale.id == SaleItem.sale_id)
+            .outerjoin(User, User.id == Sale.user_id)
+            .filter(SaleItem.product_id.in_(product_ids))
+            .all()
+        )
+        for si, sale, username in sale_rows:
+            if not allow_all_branches and current_branch_id is not None and sale.branch_id != current_branch_id:
+                continue
+            dt = _to_yangon_timestamp(sale.date, already_local=True)
+            qty = int(si.quantity or 0)
+            unit_price = money_float(si.price)
+            line_total = money_float(to_decimal(si.price or 0) * qty + to_decimal(si.tax or 0))
+            movements.append({
+                '_dt': dt,
+                'date_time': dt.strftime('%Y-%m-%d %H:%M:%S') if dt else '',
+                'date': dt.strftime('%Y-%m-%d') if dt else '',
+                'time': dt.strftime('%H:%M:%S') if dt else '',
+                'direction': 'out',
+                'movement_type': 'sale',
+                'movement_label': MOVEMENT_LABELS['sale'],
+                'quantity': qty,
+                'branch_id': sale.branch_id,
+                'shop': branches.get(sale.branch_id, 'Unknown'),
+                'voucher': sale.transaction_id or '',
+                'unit_price': unit_price,
+                'total_amount': line_total,
+                'notes': f"Cashier: {username or 'Unknown'}" + (f" · {sale.payment_method}" if sale.payment_method else ''),
+            })
+
+        # 2. Returns (in) and Exchanges (out)
+        rx_rows = (
+            db.session.query(ReturnExchangeItem, ReturnExchange)
+            .join(ReturnExchange, ReturnExchange.id == ReturnExchangeItem.return_exchange_id)
+            .filter(ReturnExchangeItem.product_id.in_(product_ids))
+            .all()
+        )
+        rx_sale_ids = {
+            sid for _, rx in rx_rows
+            for sid in (rx.original_sale_id, rx.adjustment_sale_id) if sid is not None
+        }
+        rx_sales = (
+            {s.id: s for s in Sale.query.filter(Sale.id.in_(rx_sale_ids)).all()}
+            if rx_sale_ids else {}
+        )
+        for rxi, rx in rx_rows:
+            orig_sale = rx_sales.get(rx.original_sale_id)
+            adj_sale = rx_sales.get(rx.adjustment_sale_id)
+            rx_branch_id = orig_sale.branch_id if orig_sale else None
+            if not allow_all_branches and current_branch_id is not None and rx_branch_id != current_branch_id:
+                continue
+            dt = _to_yangon_timestamp(rx.created_at, already_local=False)
+            is_return = rxi.movement == 'return'
+            voucher_ref = (
+                (orig_sale.transaction_id if orig_sale else rx.workflow_id)
+                if is_return else
+                (adj_sale.transaction_id if adj_sale else (orig_sale.transaction_id if orig_sale else rx.workflow_id))
+            )
+            qty = int(rxi.quantity or 0)
+            unit_price = money_float(rxi.unit_price) if rxi.unit_price is not None else None
+            movements.append({
+                '_dt': dt,
+                'date_time': dt.strftime('%Y-%m-%d %H:%M:%S') if dt else '',
+                'date': dt.strftime('%Y-%m-%d') if dt else '',
+                'time': dt.strftime('%H:%M:%S') if dt else '',
+                'direction': 'in' if is_return else 'out',
+                'movement_type': 'return' if is_return else 'exchange',
+                'movement_label': MOVEMENT_LABELS['return' if is_return else 'exchange'],
+                'quantity': qty,
+                'branch_id': rx_branch_id,
+                'shop': branches.get(rx_branch_id, 'Unknown'),
+                'voucher': voucher_ref or '',
+                'unit_price': unit_price,
+                'total_amount': money_float(rxi.line_total) if rxi.line_total is not None else None,
+                'notes': rx.reason or rx.workflow_id or '',
+            })
+
+        # 3. PO Goods Receipts into Warehouse (stock in)
+        if allow_all_branches:
+            for gr in GoodsReceipt.query.order_by(GoodsReceipt.created_at.desc()).all():
+                snap = gr.snapshot if isinstance(gr.snapshot, dict) else {}
+                po_num = snap.get('po_number') or ''
+                supplier_name = snap.get('supplier_name') or ''
+                for line in (snap.get('items') or []):
+                    if line.get('product_id') not in product_ids:
+                        continue
+                    qty = int(line.get('received_qty') or 0)
+                    if qty <= 0:
+                        continue
+                    dt = _to_yangon_timestamp(gr.created_at, already_local=False)
+                    unit_cost = None
+                    if line.get('unit_cost') not in (None, ''):
+                        try:
+                            unit_cost = money_float(line.get('unit_cost'))
+                        except Exception:
+                            unit_cost = None
+                    voucher_text = f"{gr.number} ({po_num})" if po_num else gr.number
+                    movements.append({
+                        '_dt': dt,
+                        'date_time': dt.strftime('%Y-%m-%d %H:%M:%S') if dt else '',
+                        'date': dt.strftime('%Y-%m-%d') if dt else '',
+                        'time': dt.strftime('%H:%M:%S') if dt else '',
+                        'direction': 'in',
+                        'movement_type': 'po_receive',
+                        'movement_label': MOVEMENT_LABELS['po_receive'],
+                        'quantity': qty,
+                        'branch_id': None,
+                        'shop': 'Warehouse',
+                        'voucher': voucher_text,
+                        'unit_price': unit_cost,
+                        'total_amount': money_float(to_decimal(unit_cost) * qty) if unit_cost is not None else None,
+                        'notes': f"Supplier: {supplier_name}" if supplier_name else (f"PO {po_num}" if po_num else ''),
+                    })
+
+        # 4. Warehouse -> Shop Transfers (stock in to destination shop)
+        wt_rows = (
+            WarehouseTransfer.query
+            .filter(
+                WarehouseTransfer.product_id.in_(product_ids) |
+                WarehouseTransfer.target_product_id.in_(product_ids)
+            )
+            .all()
+        )
+        for wt in wt_rows:
+            if not allow_all_branches and current_branch_id is not None and wt.branch_id != current_branch_id:
+                continue
+            dt = _to_yangon_timestamp(wt.created_at, already_local=False)
+            note_parts = []
+            if wt.batch_number:
+                note_parts.append(f"Batch: {wt.batch_number}")
+            if wt.notes:
+                note_parts.append(wt.notes)
+            movements.append({
+                '_dt': dt,
+                'date_time': dt.strftime('%Y-%m-%d %H:%M:%S') if dt else '',
+                'date': dt.strftime('%Y-%m-%d') if dt else '',
+                'time': dt.strftime('%H:%M:%S') if dt else '',
+                'direction': 'in',
+                'movement_type': 'warehouse_transfer',
+                'movement_label': MOVEMENT_LABELS['warehouse_transfer'],
+                'quantity': int(wt.quantity or 0),
+                'branch_id': wt.branch_id,
+                'shop': branches.get(wt.branch_id, 'Unknown'),
+                'voucher': f"WT-{wt.id:08d}",
+                'unit_price': None,
+                'total_amount': None,
+                'notes': ' · '.join(note_parts),
+            })
+
+    # 5. Durable StockMovement rows (initial stock, manual edits, imports)
+    sm_filters = []
+    if product_ids:
+        sm_filters.append(StockMovement.product_id.in_(product_ids))
+    if product.catalog_id:
+        sm_filters.append(StockMovement.catalog_id == product.catalog_id)
+    if sm_filters:
+        sm_query = StockMovement.query.filter(db.or_(*sm_filters))
+        if not allow_all_branches and current_branch_id is not None:
+            sm_query = sm_query.filter(StockMovement.branch_id == current_branch_id)
+        for sm in sm_query.all():
+            dt = _to_yangon_timestamp(sm.occurred_at, already_local=False)
+            movements.append({
+                '_dt': dt,
+                'date_time': dt.strftime('%Y-%m-%d %H:%M:%S') if dt else '',
+                'date': dt.strftime('%Y-%m-%d') if dt else '',
+                'time': dt.strftime('%H:%M:%S') if dt else '',
+                'direction': sm.direction,
+                'movement_type': sm.movement_type,
+                'movement_label': MOVEMENT_LABELS.get(sm.movement_type, sm.movement_type.replace('_', ' ').title()),
+                'quantity': int(sm.quantity or 0),
+                'branch_id': sm.branch_id,
+                'shop': 'Warehouse' if sm.branch_id is None else branches.get(sm.branch_id, 'Unknown'),
+                'voucher': sm.voucher or '',
+                'unit_price': None,
+                'total_amount': None,
+                'notes': sm.notes or '',
+            })
+
+    # Apply filters
+    filtered = []
+    q_lower = (search_q or '').strip().lower()
+    for m in movements:
+        if branch_filter == 'warehouse':
+            if m['branch_id'] is not None:
+                continue
+        elif isinstance(branch_filter, int):
+            if m['branch_id'] != branch_filter:
+                continue
+        if direction_filter in ('in', 'out') and m['direction'] != direction_filter:
+            continue
+        dt = m['_dt']
+        if start_date and (dt is None or dt.date() < start_date):
+            continue
+        if end_date and (dt is None or dt.date() > end_date):
+            continue
+        if q_lower:
+            haystack = ' '.join(str(m.get(k) or '') for k in ('voucher', 'shop', 'movement_label', 'notes')).lower()
+            if q_lower not in haystack:
+                continue
+        filtered.append(m)
+
+    filtered.sort(key=lambda m: m['_dt'] or datetime.min, reverse=True)
+    for m in filtered:
+        m.pop('_dt', None)
+
+    total_in = sum(m['quantity'] for m in filtered if m['direction'] == 'in')
+    total_sold = sum(m['quantity'] for m in filtered if m['movement_type'] == 'sale')
+    total_out = sum(m['quantity'] for m in filtered if m['direction'] == 'out')
+    sales_amount = sum(
+        (to_decimal(m['total_amount']) for m in filtered if m['movement_type'] == 'sale' and m['total_amount'] is not None),
+        Decimal('0.00'),
+    )
+    branch_stocks = [
+        {
+            'branch_id': p.branch_id,
+            'shop': branches.get(p.branch_id, 'Unknown'),
+            'product_id': p.id,
+            'stock': int(p.stock or 0),
+        }
+        for p in sorted(peer_products, key=lambda x: branches.get(x.branch_id, ''))
+    ]
+    return {
+        'product': {
+            'id': product.id,
+            'name': product.name,
+            'barcode': product.barcode,
+            'sku': product.sku,
+            'product_number': product.product_number,
+            'catalog_id': product.catalog_id,
+            'current_stock': sum(int(p.stock or 0) for p in peer_products),
+        },
+        'branches': branch_stocks,
+        'summary': {
+            'total_in': total_in,
+            'total_sold': total_sold,
+            'total_out': total_out,
+            'net_movement': total_in - total_out,
+            'event_count': len(filtered),
+            'sales_amount': money_float(sales_amount),
+        },
+        'movements': filtered,
+    }
+
+
+def _parse_item_history_filters(allow_all_branches):
+    branch_raw = (request.args.get('branch_id') or '').strip().lower()
+    branch_filter = None
+    if allow_all_branches and branch_raw and branch_raw != 'all':
+        if branch_raw == 'warehouse':
+            branch_filter = 'warehouse'
+        elif branch_raw.isdigit():
+            branch_filter = int(branch_raw)
+        else:
+            raise ValueError('Invalid branch filter.')
+    direction_raw = (request.args.get('direction') or 'all').strip().lower()
+    if direction_raw not in ('all', 'in', 'out'):
+        raise ValueError('Invalid direction filter.')
+    direction_filter = None if direction_raw == 'all' else direction_raw
+    dates = []
+    for key in ('start', 'end'):
+        raw = (request.args.get(key) or '').strip()
+        if not raw:
+            dates.append(None)
+            continue
+        try:
+            parsed = datetime.strptime(raw, '%Y-%m-%d').date()
+            if parsed.isoformat() != raw:
+                raise ValueError()
+        except ValueError:
+            raise ValueError('Invalid date format. Use YYYY-MM-DD.') from None
+        dates.append(parsed)
+    start_date, end_date = dates
+    if start_date and end_date and start_date > end_date:
+        raise ValueError('Start date must not be after end date.')
+    search_q = (request.args.get('q') or request.args.get('voucher') or '').strip()
+    return branch_filter, direction_filter, start_date, end_date, search_q
+
+
+@app.route('/api/products/<int:product_id>/history', methods=['GET'])
+def api_product_history(product_id):
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+    role = session.get('role')
+    allow_all = role in ('manager', 'boss', 'accounting')
+    current_branch_id = get_current_branch_id()
+    product = db.session.get(Product, product_id)
+    if not product or (not allow_all and product.branch_id != current_branch_id):
+        return jsonify({'success': False, 'message': 'Product not found'}), 404
+    try:
+        branch_filter, direction_filter, start_date, end_date, search_q = _parse_item_history_filters(allow_all)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+    payload = build_item_history_payload(
+        product,
+        allow_all_branches=allow_all,
+        current_branch_id=current_branch_id,
+        branch_filter=branch_filter,
+        direction_filter=direction_filter,
+        start_date=start_date,
+        end_date=end_date,
+        search_q=search_q,
+    )
+    return jsonify({'success': True, **payload})
+
+
+@app.route('/api/products/<int:product_id>/history/export', methods=['GET'])
+def export_product_history(product_id):
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+    role = session.get('role')
+    allow_all = role in ('manager', 'boss', 'accounting')
+    current_branch_id = get_current_branch_id()
+    product = db.session.get(Product, product_id)
+    if not product or (not allow_all and product.branch_id != current_branch_id):
+        return jsonify({'success': False, 'message': 'Product not found'}), 404
+    try:
+        branch_filter, direction_filter, start_date, end_date, search_q = _parse_item_history_filters(allow_all)
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+    payload = build_item_history_payload(
+        product,
+        allow_all_branches=allow_all,
+        current_branch_id=current_branch_id,
+        branch_filter=branch_filter,
+        direction_filter=direction_filter,
+        start_date=start_date,
+        end_date=end_date,
+        search_q=search_q,
+    )
+    branch = db.session.get(Branch, current_branch_id) if current_branch_id else None
+    report = build_item_history_report(
+        payload['movements'],
+        product_info=payload['product'],
+        brand=get_receipt_identity(branch),
+        branch_name='All shops' if allow_all else (branch.name if branch else ''),
+        generated_by=session.get('username') or '',
+        filters_text=describe_filters({
+            'Shop': request.args.get('branch_id') or 'All',
+            'Type': request.args.get('direction') or 'All',
+            'From': request.args.get('start'),
+            'To': request.args.get('end'),
+            'Search': search_q or None,
+        }),
+        currency_suffix=get_currency_suffix(),
+    )
+    fmt = normalize_report_format(request.args.get('format') or 'xlsx')
+    content = build_report_pdf(report) if fmt == 'pdf' else build_report_xlsx(report)
+    response = make_response(content)
+    response.headers['Content-Type'] = report_content_type(fmt)
+    response.headers['Content-Disposition'] = report_disposition(
+        report_filename(report['file_stem'], fmt), fmt
+    )
+    return response
 
 
 @app.route('/api/products/<int:product_id>', methods=['GET', 'PUT', 'DELETE'])
@@ -7581,6 +8081,7 @@ def api_single_product(product_id):
                 return jsonify({'success': False, 'message': 'Cost cannot be negative'}), 400
             product.cost = new_cost
         new_stock = None
+        previous_stock_for_movement = int(product.stock or 0)
         if 'stock' in data:
             try:
                 new_stock = int(data.get('stock'))
@@ -7668,6 +8169,17 @@ def api_single_product(product_id):
                     'date': datetime.now(AUDIT_TIMEZONE).date().isoformat(),
                     'reason': 'Stock level updated through product edit',
                 })
+            if new_stock is not None and new_stock != previous_stock_for_movement:
+                delta = new_stock - previous_stock_for_movement
+                record_stock_movement(
+                    product,
+                    'in' if delta > 0 else 'out',
+                    'manual_adjustment',
+                    abs(delta),
+                    branch_id=branch_id,
+                    voucher='MANUAL-ADJUST',
+                    notes=f'Manual stock edit ({previous_stock_for_movement} -> {new_stock})',
+                )
             db.session.commit()
         except AccountingError as error:
             db.session.rollback()
@@ -8484,9 +8996,12 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             subtotal += item_total
             tax_total += item_tax
             
+            item_discount = round_money(max(normal_price - price, Decimal('0')) * quantity)
             items.append({
                 'product': product,
                 'price': round_money(price),
+                'original_price': round_money(normal_price),
+                'discount_amount': item_discount,
                 'quantity': quantity,
                 'tax': item_tax
             })
@@ -8612,7 +9127,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             user_id=session['user_id'],
             branch_id=sale_branch_id,
             shift_id=active_shift.id if active_shift else None,
-            coupon_code=applied_coupon.code if applied_coupon else None
+            coupon_code=applied_coupon.code if applied_coupon else None,
+            coupon_discount=round_money(coupon_discount)
         )
         db.session.add(sale)
         db.session.flush()  # To get the sale.id before commit
@@ -8638,6 +9154,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
                 product_id=item['product'].id,
                 quantity=item['quantity'],
                 price=item['price'],
+                original_price=item['original_price'],
+                discount_amount=item['discount_amount'],
                 tax=round_money(item['tax'])
             )
             db.session.add(sale_item)
@@ -9817,6 +10335,121 @@ def sales_report_query(branch_id):
     return query
 
 
+def _sale_coupon_discount_decimal(sale):
+    """Return sale-level coupon discount, falling back to receipt_snapshot for legacy sales."""
+    if getattr(sale, 'coupon_discount', None):
+        return to_decimal(sale.coupon_discount)
+    if sale.receipt_snapshot:
+        try:
+            snap = json.loads(sale.receipt_snapshot)
+            raw = snap.get('coupon_discount')
+            if raw:
+                return to_decimal(raw)
+        except Exception:
+            pass
+    return Decimal('0.00')
+
+
+def _allocate_cents_proportionally(total_cents, weights):
+    """Allocate integer cents across weights using largest-remainder method."""
+    if total_cents <= 0 or not weights:
+        return [0] * len(weights)
+    weight_sum = sum(weights)
+    if weight_sum <= 0:
+        alloc = [0] * len(weights)
+        alloc[0] = total_cents
+        return alloc
+    exact = [(total_cents * w) / weight_sum for w in weights]
+    floors = [int(v) for v in exact]
+    remainder = total_cents - sum(floors)
+    order = sorted(range(len(weights)), key=lambda i: (exact[i] - floors[i], weights[i]), reverse=True)
+    for idx in order[:remainder]:
+        floors[idx] += 1
+    return floors
+
+
+def build_sale_item_report_rows(sales, branches):
+    """Build per-sale item lists and a flat item-level list for sales reports."""
+    if not sales:
+        return {}, []
+    sale_ids = [s.id for s in sales]
+    all_items = (
+        SaleItem.query
+        .filter(SaleItem.sale_id.in_(sale_ids))
+        .order_by(SaleItem.sale_id.asc(), SaleItem.id.asc())
+        .all()
+    )
+    product_ids = {si.product_id for si in all_items if si.product_id is not None}
+    products_by_id = (
+        {p.id: p for p in Product.query.filter(Product.id.in_(product_ids)).all()}
+        if product_ids else {}
+    )
+    items_by_sale = {}
+    for si in all_items:
+        items_by_sale.setdefault(si.sale_id, []).append(si)
+
+    per_sale = {}
+    flat_rows = []
+    for s in sales:
+        sale_items = items_by_sale.get(s.id, [])
+        branch_name = branches.get(s.branch_id, 'Unknown')
+        snap_names = {}
+        if s.receipt_snapshot:
+            try:
+                snap = json.loads(s.receipt_snapshot)
+                for snap_item in (snap.get('items') or []):
+                    pid = snap_item.get('product_id')
+                    if pid is not None and snap_item.get('name'):
+                        snap_names[pid] = snap_item['name']
+            except Exception:
+                pass
+        coupon_disc = _sale_coupon_discount_decimal(s)
+        coupon_cents = int((coupon_disc * 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+        line_gross_weights = [
+            int(((to_decimal(si.price or 0) * int(si.quantity or 0) + to_decimal(si.tax or 0)) * 100)
+                .quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+            for si in sale_items
+        ]
+        allocated_coupon_cents = _allocate_cents_proportionally(coupon_cents, line_gross_weights)
+
+        serialized_items = []
+        for idx, si in enumerate(sale_items):
+            prod = products_by_id.get(si.product_id)
+            item_name = (
+                prod.name if prod else snap_names.get(si.product_id) or DELETED_PRODUCT_LABEL
+            )
+            qty = int(si.quantity or 0)
+            selling_price = to_decimal(si.price or 0)
+            orig_price = to_decimal(si.original_price) if si.original_price is not None else selling_price
+            item_promo_disc = (
+                to_decimal(si.discount_amount)
+                if si.discount_amount is not None
+                else max(orig_price - selling_price, Decimal('0')) * qty
+            )
+            alloc_coupon = Decimal(allocated_coupon_cents[idx]) / Decimal('100')
+            total_line_discount = round_money(item_promo_disc + alloc_coupon)
+            line_tax = to_decimal(si.tax or 0)
+            line_total = round_money(max((selling_price * qty) + line_tax - alloc_coupon, Decimal('0')))
+            row = {
+                'date': s.date.isoformat() if isinstance(s.date, datetime) else str(s.date or ''),
+                'transaction_id': s.transaction_id,
+                'branch_id': s.branch_id,
+                'branch_name': branch_name,
+                'product_id': si.product_id,
+                'item_name': item_name,
+                'quantity': qty,
+                'original_price': money_float(orig_price),
+                'selling_price': money_float(selling_price),
+                'discount': money_float(total_line_discount),
+                'tax': money_float(line_tax),
+                'total_amount': money_float(line_total),
+            }
+            serialized_items.append(row)
+            flat_rows.append(row)
+        per_sale[s.id] = serialized_items
+    return per_sale, flat_rows
+
+
 # --- Excel Export ---
 @app.route('/api/reports/sales/export', methods=['GET'])
 @accounting_access_required
@@ -9828,13 +10461,15 @@ def export_sales_report():
         return jsonify({'success': False, 'message': str(error)}), 400
     branch = db.session.get(Branch, branch_id) if branch_id else None
     branches = {b.id: b.name for b in Branch.query.all()}
+    sales_list = query.order_by(Sale.date, Sale.id).all()
     rows = [{
         'transaction_id': s.transaction_id, 'date': s.date, 'total': s.total,
         'tax': s.tax, 'cash_received': s.cash_received, 'refund_amount': s.refund_amount,
         'payment_method': s.payment_method, 'payment_breakdown': get_sale_payment_breakdown(s),
         'username': s.user.username if s.user else 'Unknown',
         'branch_name': branches.get(s.branch_id, 'Unknown'),
-    } for s in query.order_by(Sale.date, Sale.id).all()]
+    } for s in sales_list]
+    _, item_rows = build_sale_item_report_rows(sales_list, branches)
     report = build_sales_report(
         rows, brand=get_receipt_identity(branch),
         branch_name=branch.name if branch else 'All branches',
@@ -9844,7 +10479,9 @@ def export_sales_report():
                                       'To': request.args.get('end'), 'Search': request.args.get('q')}),
         currency_suffix=get_currency_suffix())
     response = make_response(build_report_xlsx(report, extra_sheets=[
-        build_sales_daily_summary_sheet(report), build_sales_payment_summary_sheet(report)]))
+        build_sales_item_details_sheet(item_rows, report),
+        build_sales_daily_summary_sheet(report),
+        build_sales_payment_summary_sheet(report)]))
     response.headers['Content-Type'] = report_content_type('xlsx')
     response.headers['Content-Disposition'] = report_disposition(
         report_filename(report['file_stem'], 'xlsx'), 'xlsx')
@@ -9866,30 +10503,45 @@ def api_report_sales():
             query = query.filter(Sale.user_id == session['user_id'])
 
         query = query.order_by(Sale.date.desc())
+        branches = {b.id: b.name for b in Branch.query.all()}
 
-        def serialize_sale_row(s):
-            return {
-                'id': s.id,
-                'transaction_id': s.transaction_id,
-                'date': s.date.isoformat(),
-                'total': money_float(s.total),
-                'tax': money_float(s.tax),
-                'cash_received': money_float(s.cash_received),
-                'refund_amount': money_float(s.refund_amount or 0),
-                'payment_method': s.payment_method,
-                'payment_breakdown': get_sale_payment_breakdown(s),
-                'user_id': s.user_id,
-                'username': s.user.username if s.user else 'Unknown',
-                'has_delivery': hasattr(s, 'delivery') and s.delivery is not None,
-                'branch_id': s.branch_id,
-                'report_scope': scope
-            }
+        def serialize_sales_batch(sales_batch):
+            per_sale_items, _ = build_sale_item_report_rows(sales_batch, branches)
+            result = []
+            for s in sales_batch:
+                sale_items = per_sale_items.get(s.id, [])
+                coupon_disc = _sale_coupon_discount_decimal(s)
+                discount_total = sum((to_decimal(it['discount']) for it in sale_items), Decimal('0.00'))
+                if not sale_items and coupon_disc:
+                    discount_total = coupon_disc
+                result.append({
+                    'id': s.id,
+                    'transaction_id': s.transaction_id,
+                    'date': s.date.isoformat(),
+                    'total': money_float(s.total),
+                    'tax': money_float(s.tax),
+                    'cash_received': money_float(s.cash_received),
+                    'refund_amount': money_float(s.refund_amount or 0),
+                    'coupon_code': s.coupon_code,
+                    'coupon_discount': money_float(coupon_disc),
+                    'discount_total': money_float(discount_total),
+                    'payment_method': s.payment_method,
+                    'payment_breakdown': get_sale_payment_breakdown(s),
+                    'user_id': s.user_id,
+                    'username': s.user.username if s.user else 'Unknown',
+                    'has_delivery': hasattr(s, 'delivery') and s.delivery is not None,
+                    'branch_id': s.branch_id,
+                    'branch_name': branches.get(s.branch_id, 'Unknown'),
+                    'report_scope': scope,
+                    'items': sale_items,
+                })
+            return result
 
         if page and per_page:
             safe_per_page = max(1, min(per_page, 100))
             pagination = query.paginate(page=page, per_page=safe_per_page, error_out=False)
             return jsonify({
-                'items': [serialize_sale_row(s) for s in pagination.items],
+                'items': serialize_sales_batch(pagination.items),
                 'page': pagination.page,
                 'per_page': safe_per_page,
                 'total': pagination.total,
@@ -9897,7 +10549,7 @@ def api_report_sales():
             })
 
         sales = query.all()
-        return jsonify([serialize_sale_row(s) for s in sales])
+        return jsonify(serialize_sales_batch(sales))
 
     except ValueError as e:
         app.logger.error(f"Date parsing error: {str(e)}")

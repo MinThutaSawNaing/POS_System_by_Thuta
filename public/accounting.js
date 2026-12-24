@@ -6,9 +6,10 @@
   const el = name => document.getElementById(`accounting-${name}`);
   const API = "/api/accounting";
   const PAGE_SIZE = 120;
-  const PAGED_TABS = new Set(["journals", "expenses", "assets", "receivables", "payables", "inventory", "invoices"]);
-  const DATE_TABS = new Set(["statements", "journals", "expenses", "invoices"]);
+  const PAGED_TABS = new Set(["ledger", "journals", "expenses", "assets", "receivables", "payables", "inventory", "invoices"]);
+  const DATE_TABS = new Set(["statements", "ledger", "journals", "expenses", "invoices"]);
   const SEARCH_PLACEHOLDERS = {
+    ledger: "Search description, reference, job, or account",
     journals: "Search memo prefix or #ID",
     expenses: "Search payee prefix or #ID",
     assets: "Search asset name prefix or #ID",
@@ -649,8 +650,13 @@
       date: dated(row), account: field(row, "account", "Expense account", "text", "", accountOptions(true)),
       amount: field(row, "amount", "Amount", "money"), paid: field(row, "paid", "Pay from", "text", "CASH", cashOptions),
       payee: field(row, "payee", "Payee"), description: field(row, "description", "Description"),
-    }), (c, op) => ({date: postingDate(c.date.value), location_id: op.location, account_code: c.account.value,
-      amount: money(c.amount.value, true), paid_from: c.paid.value, payee: c.payee.value.trim(), description: c.description.value.trim()}));
+      job: field(row, "job", "Job (optional)", "text", "", null, false),
+    }), (c, op) => {
+      const job = c.job.value.trim();
+      return {date: postingDate(c.date.value), location_id: op.location, account_code: c.account.value,
+        amount: money(c.amount.value, true), paid_from: c.paid.value, payee: c.payee.value.trim(),
+        description: c.description.value.trim(), ...(job ? {job} : {})};
+    });
   }
   function newAsset() {
     openEditor("Register fixed asset", "Register a purchase or a reviewed opening asset. Opening asset uses opening equity instead of cash/bank. Depreciation is posted manually after review, not on an automatic schedule.", "/assets", row => {
@@ -661,12 +667,15 @@
         cost: field(row, "cost", "Cost", "money"), salvage: field(row, "salvage", "Salvage value", "money", "0.00", null, false),
         life,
         paid: field(row, "paid", "Funding", "text", "CASH", [...cashOptions, ["OPENING_EQUITY", "Opening asset — opening equity (no cash payment)"]]),
+        job: field(row, "job", "Job (optional)", "text", "", null, false),
       };
     }, (c, op) => {
       const cost = money(c.cost.value, true), salvage = money(c.salvage.value || "0");
       if (cents(salvage) > cents(cost)) throw new Error("Salvage value cannot exceed cost.");
+      const job = c.job.value.trim();
       return {date: postingDate(c.date.value), location_id: op.location, name: c.name.value.trim(), category: c.category.value.trim(),
-        cost, salvage_value: salvage, life_months: id(c.life.value, "Useful life"), paid_from: c.paid.value};
+        cost, salvage_value: salvage, life_months: id(c.life.value, "Useful life"), paid_from: c.paid.value,
+        ...(job ? {job} : {})};
     });
   }
   function assetAction(item, dispose) {
@@ -692,12 +701,21 @@
       date: dated(row), supplier: supplierFields(row), reference: field(row, "reference", "Supplier reference"),
       due: field(row, "due", "Due date", "date", "", null, false), amount: field(row, "amount", "Amount", "money"),
       account: field(row, "account", "Non-stock expense account", "text", "", accountOptions(true)),
-    }), c => ({date: postingDate(c.date.value), supplier_id: id(c.supplier.value, "Supplier"), reference: c.reference.value.trim(),
-      ...(c.due.value ? {due_date: date(c.due.value)} : {}), amount: money(c.amount.value, true), expense_account: c.account.value}), {centralOnly: true});
+      job: field(row, "job", "Job (optional)", "text", "", null, false),
+    }), c => {
+      const job = c.job.value.trim();
+      return {date: postingDate(c.date.value), supplier_id: id(c.supplier.value, "Supplier"), reference: c.reference.value.trim(),
+        ...(c.due.value ? {due_date: date(c.due.value)} : {}), amount: money(c.amount.value, true), expense_account: c.account.value,
+        ...(job ? {job} : {})};
+    }, {centralOnly: true});
   }
   function newJournal() {
     openEditor("Post manual journal", "Control accounts are excluded. Every location must balance separately; a debit in one shop cannot balance a credit in another.", "/journals", (row, fields) => {
-      const controls = {date: dated(row), memo: field(row, "memo", "Memo / reason")};
+      const controls = {
+        date: dated(row),
+        memo: field(row, "memo", "Memo / reason"),
+        job: field(row, "job", "Job (optional)", "text", "", null, false),
+      };
       const lines = node("div", null, "accounting-lines mt-3"), totals = node("p", "", "fw-semibold mb-0");
       totals.setAttribute("role", "status"); totals.setAttribute("aria-live", "polite");
       const update = () => {
@@ -716,7 +734,8 @@
         const {row: line} = removableLine(lines, "Journal line");
         field(line, "location", "Location", "text", el("location").value, locationOptions());
         field(line, "account", "Account (non-control)", "text", "", accountOptions());
-        field(line, "debit", "Debit", "money", "0.00", null, false); field(line, "credit", "Credit", "money", "0.00", null, false); update();
+        field(line, "debit", "Debit", "money", "0.00", null, false); field(line, "credit", "Credit", "money", "0.00", null, false);
+        field(line, "job", "Job (optional)", "text", "", null, false); update();
       };
       const lineActions = node("div", null, "d-flex flex-wrap gap-2 mb-3");
       lineActions.append(button("Add journal line", add));
@@ -728,10 +747,12 @@
         const location = id(value(line, "location"), "Location"), debit = money(value(line, "debit") || "0"), credit = money(value(line, "credit") || "0");
         if ((debit !== "0.00") === (credit !== "0.00")) throw new Error("Every journal line needs either a debit or a credit, not both.");
         sums.set(location, (sums.get(location) || 0n) + cents(debit) - cents(credit));
-        return {location_id: location, account_code: value(line, "account"), debit, credit};
+        const lineJob = line.querySelector('[name="job"]')?.value?.trim() || "";
+        return {location_id: location, account_code: value(line, "account"), debit, credit, ...(lineJob ? {job: lineJob} : {})};
       });
       if (lines.length < 2 || [...sums.values()].some(sum => sum !== 0n)) throw new Error("The journal must contain at least two lines and balance separately at every location.");
-      return {date: postingDate(c.date.value), memo: c.memo.value.trim(), lines};
+      const headerJob = c.job?.value?.trim() || "";
+      return {date: postingDate(c.date.value), memo: c.memo.value.trim(), ...(headerJob ? {job: headerJob} : {}), lines};
     });
   }
   function correctActivationBalance() {
@@ -895,10 +916,11 @@
       parent.append(link);
     });
   }
-  const labels = {statements: "Statements", journals: "Journals", expenses: "Expenses", assets: "Assets",
+  const labels = {statements: "Statements", ledger: "Ledger", journals: "Journals", expenses: "Expenses", assets: "Assets",
     receivables: "Receivables", payables: "Payables", inventory: "Inventory", invoices: "Invoices"};
   const helps = {
     statements: "Review period statements, export PDF / Excel, or explicitly lock a reviewed period.",
+    ledger: "Detailed account and general ledger showing Date, Description, Amounts, Location, and Job. Export to PDF or Excel.",
     journals: "Live ledger entries. Only manual and expense journals can be reversed here; source transactions stay in their original workflows.",
     expenses: "Paid operating expenses by location. Use Payables for supplier bills purchased on credit.",
     assets: "Fixed assets, carrying values and reviewed manual depreciation. No depreciation schedule runs automatically.",
@@ -907,7 +929,7 @@
     inventory: "Remaining FIFO valuation, not editable catalog cost. Shop count corrections update stock and journal together.",
     invoices: "Immutable invoice snapshots for sales, sales returns, purchases and purchase returns. Export the selected snapshot to PDF or Excel.",
   };
-  function configureTab() {
+  function configureTab(presetAccount = null) {
     tabs.forEach(tab => { const active = tab.dataset.accountingTab === state.tab;
       tab.classList.toggle("active", active); tab.setAttribute("aria-selected", String(active)); tab.tabIndex = active ? 0 : -1; });
     el("panel").setAttribute("aria-labelledby", `accounting-tab-${state.tab}`);
@@ -922,23 +944,31 @@
       if (!el("start").value || (state.status?.start_date && el("start").value < state.status.start_date)) el("start").value = defaultStart;
       if (!el("end").value || el("end").value > defaultEnd || el("end").value < el("start").value) el("end").value = defaultEnd;
     }
+    const ledgerAccounts = [["all", "All accounts (General ledger)"],
+      ...(state.status?.accounts || []).map(a => [a.code, `${a.code} — ${a.name}`])];
     const kinds = state.tab === "statements" ? [["profit-loss", "Profit and loss"], ["balance-sheet", "Balance sheet"], ["trial-balance", "Trial balance"]] :
+      state.tab === "ledger" ? ledgerAccounts :
       state.tab === "invoices" ? [["", "All document types"], ["sales", "Sales"], ["sales-return", "Sales returns"], ["purchase", "Purchases"], ["purchase-return", "Purchase returns"]] :
       state.tab === "assets" ? [["", "All statuses"], ["active", "Active only"], ["disposed", "Disposed only"]] :
       state.tab === "payables" ? [["", "All bills"], ["true", "Unpaid balance only"]] : [];
-    const kindLabels = {statements: "Report type", invoices: "Document type", assets: "Asset status", payables: "Payment status"};
+    const kindLabels = {statements: "Report type", ledger: "Account", invoices: "Document type", assets: "Asset status", payables: "Payment status"};
     if (el("kind-label")) el("kind-label").textContent = kindLabels[state.tab] || "Filter";
     el("kind-group").hidden = !kinds.length; options(el("kind"), kinds);
+    if (state.tab === "ledger" && presetAccount) el("kind").value = presetAccount;
+    const isLedger = state.tab === "ledger";
+    if (el("job-group")) el("job-group").hidden = !isLedger;
+    if (el("job") && !isLedger) el("job").value = "";
     const searchable = Boolean(SEARCH_PLACEHOLDERS[state.tab]);
     if (el("search-group")) el("search-group").hidden = !searchable;
     if (el("search")) {
       el("search").value = "";
       el("search").placeholder = SEARCH_PLACEHOLDERS[state.tab] || "Search prefix or #ID";
     }
-    if (el("filter-wrap")) el("filter-wrap").hidden = !dates && !kinds.length && !searchable;
+    if (el("filter-wrap")) el("filter-wrap").hidden = !dates && !kinds.length && !searchable && !isLedger;
     const toolbar = el("toolbar"); toolbar.replaceChildren();
     const actions = {
       statements: [["Lock period…", periodLock, "btn btn-outline-danger", "bi-lock"]],
+      ledger: [],
       journals: [["New manual journal", newJournal, "btn btn-primary", "bi-plus-lg"]],
       expenses: [["Record expense", newExpense, "btn btn-primary", "bi-plus-lg"]],
       assets: [["Register asset", newAsset, "btn btn-primary", "bi-plus-lg"]],
@@ -952,6 +982,13 @@
     };
     actions[state.tab].forEach(([label, action, variant, icon]) => toolbar.append(button(label, action, variant, icon)));
     updateScope(); syncControls();
+  }
+  function openAccountLedger(accountCode) {
+    if (!acknowledgeDraft() || state.pending || !usable()) return;
+    state.tab = "ledger";
+    resetPaging();
+    configureTab(accountCode || "all");
+    loadList();
   }
   function updateScope() {
     const loc = selectedLocation();
@@ -968,6 +1005,10 @@
     }
     if (state.tab === "statements" || state.tab === "invoices") {
       if (el("kind").value) result.kind = el("kind").value;
+    } else if (state.tab === "ledger") {
+      if (el("kind").value && el("kind").value !== "all") result.account_code = el("kind").value;
+      const jobVal = el("job")?.value?.trim();
+      if (jobVal) result.job = jobVal;
     } else if (state.tab === "assets" && el("kind").value) {
       result.status = el("kind").value;
     } else if (state.tab === "payables" && el("kind").value) {
@@ -998,6 +1039,7 @@
     const bodyHost = node("div");
     detail.append(bodyHost);
     const cols = [["Location", line => locationName(line.location_id)], ["Account", line => line.account_code],
+      ["Job", line => line.job || "—"], ["Description / Ref", line => line.reference || "—"],
       ["Debit", line => displayMoney(line.debit), true], ["Credit", line => displayMoney(line.credit), true]];
     const t = token(), seq = state.list, locId = el("location").value;
     const linePaging = emptyPaging();
@@ -1074,6 +1116,8 @@
             : []),
         ])]],
       expenses: [["Date", x => x.date], ["Payee", x => x.payee], ["Description", x => x.description], ["Account", x => x.account_code],
+        ["Location", x => x.location_name || (x.location_id != null ? locationName(x.location_id) : "—")],
+        ["Job", x => x.job || "—"],
         ["Paid from", x => {
           if (!x.reversed_by) return badge(x.paid_from || "—", "neutral");
           const wrap = node("div", null, "d-flex flex-wrap gap-1 align-items-center");
@@ -1134,6 +1178,51 @@
     const caption = `${labels[state.tab]} · ${selectedLocation()?.name || "All locations"} · ${state.status.currency}`;
     el("results").append(table(caption, definitions[state.tab], data.items));
   }
+  function renderLedger(data, params) {
+    const currency = data.currency || state.status?.currency || "";
+    const single = Boolean(data.account_code);
+    const kpiGrid = node("div", null, "accounting-kpi-grid");
+    const kpis = [];
+    if (single && data.opening_balance != null) {
+      kpis.push(["Opening balance", `${displayMoney(data.opening_balance)} ${currency}`.trim()]);
+    }
+    kpis.push(
+      ["Total debit", `${displayMoney(data.total_debit ?? "0.00")} ${currency}`.trim()],
+      ["Total credit", `${displayMoney(data.total_credit ?? "0.00")} ${currency}`.trim()],
+      [single ? "Closing balance" : "Net amount", `${displayMoney(data.closing_balance ?? "0.00")} ${currency}`.trim()],
+      ["Entries", Number(data.row_count ?? (data.items || []).length).toLocaleString()],
+    );
+    kpis.forEach(([label, val]) => {
+      const card = node("div", null, "accounting-kpi-card");
+      card.append(node("div", label, "accounting-kpi-label"), node("div", val, "accounting-kpi-value"));
+      kpiGrid.append(card);
+    });
+    el("results").append(kpiGrid);
+
+    const columns = [
+      ["Date", x => x.date],
+      ["Journal", x => `#${x.journal_id}`],
+      ["Account", x => `${x.account_code} — ${x.account_name}`],
+      ["Description", x => x.description || "—"],
+      ["Location", x => x.location_name || locationName(x.location_id)],
+      ["Job", x => x.job || "—"],
+      ["Debit", x => (x.debit && x.debit !== "0.00") ? displayMoney(x.debit) : "", true],
+      ["Credit", x => (x.credit && x.credit !== "0.00") ? displayMoney(x.credit) : "", true],
+      ["Amount", x => displayMoney(x.amount), true],
+      ...(single ? [["Balance", x => x.running_balance != null ? displayMoney(x.running_balance) : "—", true]] : []),
+      ["Actions", x => rowActions(x, [
+        ["Double Entry", item => openDoubleEntry("journal", item.journal_id), "btn btn-outline-secondary btn-sm", "bi-journal-check"],
+      ])],
+    ];
+    const title = single
+      ? `Account Ledger · ${data.account_code} (${data.account_name}) · ${data.location_name || "All locations"} · ${currency}`
+      : `General Ledger · All accounts · ${data.location_name || "All locations"} · ${currency}`;
+    el("results").append(table(title, columns, data.items || []));
+    const exportParams = {...params};
+    delete exportParams.cursor;
+    delete exportParams.per_page;
+    exportLinks(el("toolbar"), "/ledger/export", exportParams);
+  }
   function renderStatements(data, params) {
     const scope = selectedLocation()?.name || "All locations";
     const totalEntries = Object.entries(data.totals || {});
@@ -1149,11 +1238,16 @@
       });
       el("results").append(kpiGrid);
     }
+    const ledgerLinkCol = typeof openAccountLedger === "function"
+      ? [["Ledger", row => (row.code && row.code !== "RETAINED_EARNINGS")
+          ? button("View ledger", () => openAccountLedger(row.code), "btn btn-outline-primary btn-sm", "bi-book")
+          : "—"]]
+      : [];
     const statementColumns = data.kind === "trial-balance"
       ? [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label],
-         ["Debit", row => displayMoney(row.debit), true], ["Credit", row => displayMoney(row.credit), true]]
+         ["Debit", row => displayMoney(row.debit), true], ["Credit", row => displayMoney(row.credit), true], ...ledgerLinkCol]
       : [["Section", row => row.section], ["Account", row => row.code], ["Description", row => row.label],
-         ["Amount", row => displayMoney(row.amount), true]];
+         ["Amount", row => displayMoney(row.amount), true], ...ledgerLinkCol];
     el("results").append(table(`${data.title} · ${scope} · ${data.start || params.start} through ${data.end || params.end} · ${data.currency}`,
       statementColumns, data.rows || []));
     exportLinks(el("toolbar"), "/statements/export", params);
@@ -1193,7 +1287,7 @@
   async function loadList() {
     clearResults(); message(el("error"), "");
     if (!state.live || !online() || !usable()) { error("Reconnect and refresh to load live accounting records."); return; }
-    if (!selectedLocation() && !["statements", "inventory", "invoices", "journals", "expenses", "assets", "receivables", "payables"].includes(state.tab)) {
+    if (!selectedLocation() && !["statements", "ledger", "inventory", "invoices", "journals", "expenses", "assets", "receivables", "payables"].includes(state.tab)) {
       el("results").append(node("p", "Choose a specific location to view this operational register.", "alert alert-info")); return;
     }
     let params;
@@ -1207,7 +1301,12 @@
       if (!current(t) || seq !== state.list || tab !== state.tab) return;
       el("results").replaceChildren();
       if (tab === "statements") renderStatements(data, params);
-      else {
+      else if (tab === "ledger") {
+        if (!Array.isArray(data.items)) throw new Error("The accounting ledger response must contain items.");
+        state.items = data.items.slice(0, PAGE_SIZE);
+        renderLedger({...data, items: state.items}, params);
+        paginate(data);
+      } else {
         if (!Array.isArray(data.items)) throw new Error("The accounting list response must contain items.");
         state.items = data.items.slice(0, PAGE_SIZE);
         renderList({...data, items: state.items});
@@ -1357,6 +1456,7 @@
             ["Account Description", ""],
             ["Description", ""],
             ["Location", ""],
+            ["Job", ""],
             [`Local DR${currency ? ` (${currency})` : ""}`, "text-end"],
             [`Local CR${currency ? ` (${currency})` : ""}`, "text-end"],
           ].forEach(([label, cls]) => {
@@ -1394,6 +1494,7 @@
             tr.append(descTd);
 
             tr.append(node("td", line.location_name || locationName(line.location_id), "text-break"));
+            tr.append(node("td", line.job || entry.job || "—", "text-break"));
             tr.append(node("td", isDebit ? displayMoney(line.debit) : "", "accounting-de-dr"));
             tr.append(node("td", isCredit ? displayMoney(line.credit) : "", "accounting-de-cr"));
             fragment.append(tr);
@@ -1402,7 +1503,7 @@
 
           const foot = node("tfoot"), frow = node("tr");
           const totalLabel = node("td", "Total", "text-end text-uppercase small text-muted");
-          totalLabel.colSpan = 5;
+          totalLabel.colSpan = 6;
           frow.append(
             totalLabel,
             node("td", displayMoney(entry.total_debit), "accounting-de-dr"),
@@ -1618,16 +1719,18 @@
   el("filter-form").addEventListener("submit", event => { event.preventDefault(); resetPaging(); loadList(); });
   ["start", "end"].forEach(name => el(name).addEventListener("change", () => { resetPaging(); clearResults(); }));
   el("kind").addEventListener("change", () => { resetPaging(); loadList(); });
-  if (el("search")) {
-    el("search").addEventListener("input", () => {
-      if (state.searchTimer) clearTimeout(state.searchTimer);
-      state.searchTimer = setTimeout(() => {
-        state.searchTimer = null;
-        if (!state.live || !usable() || !online()) return;
-        resetPaging(); loadList();
-      }, 250);
-    });
-  }
+  ["search", "job"].forEach(name => {
+    if (el(name)) {
+      el(name).addEventListener("input", () => {
+        if (state.searchTimer) clearTimeout(state.searchTimer);
+        state.searchTimer = setTimeout(() => {
+          state.searchTimer = null;
+          if (!state.live || !usable() || !online()) return;
+          resetPaging(); loadList();
+        }, 250);
+      });
+    }
+  });
   tabs.forEach((tab, index) => {
     tab.addEventListener("click", () => {
       if (!acknowledgeDraft() || state.pending || !usable()) return;

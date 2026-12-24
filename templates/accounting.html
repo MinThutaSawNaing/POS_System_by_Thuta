@@ -643,6 +643,7 @@
     <div id="accounting-tabs" class="nav nav-tabs flex-nowrap overflow-auto mb-3" role="tablist" aria-label="Accounting workspace">
       {% for key, label, icon in [
         ('statements', 'Statements', 'bi-file-earmark-bar-graph'),
+        ('ledger', 'Ledger', 'bi-book'),
         ('journals', 'Journals', 'bi-journal-text'),
         ('expenses', 'Expenses', 'bi-receipt'),
         ('assets', 'Assets', 'bi-pc-display'),
@@ -670,6 +671,10 @@
               <div id="accounting-kind-group" class="col-12 col-sm-6 col-lg-4">
                 <label id="accounting-kind-label" for="accounting-kind" class="form-label">Report type</label>
                 <select id="accounting-kind" class="form-select"></select>
+              </div>
+              <div id="accounting-job-group" class="col-12 col-sm-6 col-lg-3" hidden>
+                <label for="accounting-job" class="form-label">Job</label>
+                <input id="accounting-job" type="search" class="form-control" maxlength="200" placeholder="Filter by job" autocomplete="off">
               </div>
               <div id="accounting-search-group" class="col-12 col-md-6 col-lg-4" hidden>
                 <label for="accounting-search" class="form-label">Quick search (prefix / #ID)</label>
@@ -773,7 +778,7 @@
             <li><strong>Erase all accounting data…</strong> button (Boss only, under Ledger governance &amp; safety tools) &rarr; permanently deletes all accounting books so you can start fresh. Your POS sales, products, physical stock, debts, purchases, users, and branches are <strong>not</strong> deleted.</li>
           </ul>
 
-          <h4 class="h6 mt-3">3. All 8 Accounting Tabs — What Each Tab &amp; Button Does</h4>
+          <h4 class="h6 mt-3">3. All 9 Accounting Tabs — What Each Tab &amp; Button Does</h4>
 
           <div class="border rounded p-3 mb-2 small">
             <h5 class="h6 mb-1">Statements</h5>
@@ -782,6 +787,15 @@
               <li><strong>Apply filters</strong> &rarr; loads the report for your chosen location, report type, and date range.</li>
               <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; downloads the report for printing or sharing.</li>
               <li><strong>Lock period…</strong> &rarr; freezes all accounting dates up to your chosen date so nobody can edit past numbers (<strong>cannot be undone</strong>).</li>
+            </ul>
+          </div>
+
+          <div class="border rounded p-3 mb-2 small">
+            <h5 class="h6 mb-1">Ledger</h5>
+            <p class="mb-1">Shows the detailed Account Ledger or General Ledger with <strong>Date</strong>, <strong>Description</strong>, <strong>Amounts</strong> (Debit / Credit / Amount / Running Balance), <strong>Location</strong>, and <strong>Job</strong>.</p>
+            <ul class="mb-0">
+              <li>Filter by <strong>Account</strong>, <strong>Location</strong>, <strong>Date range</strong>, <strong>Job</strong>, or keyword search.</li>
+              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports the ledger report with all columns.</li>
             </ul>
           </div>
 
