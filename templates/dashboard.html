@@ -3386,7 +3386,7 @@
         </style>
         <div class="d-flex justify-content-between align-items-center mb-3 section-header flex-wrap gap-2">
           <div class="d-flex align-items-center gap-3 flex-wrap">
-            <div><h2 class="mb-0">Reports</h2><p class="report-context mb-0">Sales statement &middot; Period and branch scope</p></div>
+            <div><h2 class="mb-0">Reports</h2><p class="report-context mb-0">Sales &amp; stock statement &middot; Period and branch scope</p></div>
             <span class="branch-indicator" id="reports-branch-indicator">
               <i class="bi bi-building"></i>
               <span class="branch-name">-</span>
@@ -3435,7 +3435,7 @@
               <i class="bi bi-download"></i> <span>Download Excel</span>
             </button>
           </div>
-          <p class="report-note mb-0">Excel workbook includes the full sales register, item sales breakdown, daily summary and payment summary.</p>
+          <p class="report-note mb-0">Excel workbook includes the full sales register, item sales breakdown, stock report, daily summary and payment summary.</p>
           {% endif %}
         </div>
 
@@ -3472,6 +3472,43 @@
               <!-- Report results will be displayed here -->
               <p class="text-muted text-center py-3">
                 Select date range and generate report
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card mt-3">
+          <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <h5 class="mb-0">Stock Report</h5>
+              <small class="text-muted">Current shop &amp; warehouse stock with units sold in the selected period</small>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+              <input
+                type="search"
+                id="stock-report-search"
+                class="form-control form-control-sm"
+                style="width: 220px"
+                placeholder="Search product, barcode, SKU..."
+                oninput="renderFilteredStockReport()"
+              />
+              <select
+                id="stock-report-status-filter"
+                class="form-select form-select-sm"
+                style="width: 150px"
+                onchange="renderFilteredStockReport()"
+              >
+                <option value="all">All Status</option>
+                <option value="in_stock">In Stock</option>
+                <option value="low_stock">Low Stock</option>
+                <option value="out_of_stock">Out of Stock</option>
+              </select>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="stock-report-results" aria-live="polite" aria-atomic="true" aria-busy="false">
+              <p class="text-muted text-center py-3">
+                Select date range and generate report to view stock levels
               </p>
             </div>
           </div>
@@ -14496,6 +14533,7 @@
         ["/api/purchase_orders", "purchases"],
         ["/api/purchase_orders/summary", "purchases"],
         ["/api/reports/sales", "reports"],
+        ["/api/reports/stock", "reports"],
         ["/api/returns_exchanges", "returns"],
         ["/api/sales", "sales"],
         ["/api/settings", "settings"],
@@ -24029,6 +24067,7 @@
       let salesReportVersion = 0;
       let salesChartVersion = 0;
       let paymentChartVersion = 0;
+      let lastStockReportPayload = null;
 
       function reportEscape(value) {
         return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -24065,10 +24104,16 @@
         salesReportVersion++;
         salesChartVersion++;
         paymentChartVersion++;
+        lastStockReportPayload = null;
         clearReportCharts();
         document.getElementById("generate-report-btn").disabled = false;
         document.getElementById("report-results").setAttribute("aria-busy", "false");
         document.getElementById("report-results").textContent = "Filters changed. Generate report to update the statement and charts.";
+        const stockResults = document.getElementById("stock-report-results");
+        if (stockResults) {
+          stockResults.setAttribute("aria-busy", "false");
+          stockResults.textContent = "Filters changed. Generate report to update stock levels.";
+        }
         document.getElementById("report-context").textContent = "Report not generated for the selected filters.";
       }
 
@@ -24095,6 +24140,140 @@
         const data = await response.json();
         if (!Array.isArray(data)) throw new Error("Invalid sales report response");
         return data;
+      }
+
+      async function fetchStockReportData() {
+        const start = document.getElementById("start-date").value || new Date(Date.now() - 7 * 86400000).toISOString().split("T")[0];
+        const end = document.getElementById("end-date").value || new Date().toISOString().split("T")[0];
+        if (start > end) throw new Error("Invalid report period");
+        const response = await fetch(`/api/reports/stock?${buildReportQuery(start, end)}`);
+        if (!response.ok) throw new Error("Unable to load stock report");
+        const data = await response.json();
+        if (!data || !Array.isArray(data.items)) throw new Error("Invalid stock report response");
+        return data;
+      }
+
+      function renderStockReport(payload) {
+        const escape = reportEscape;
+        const money = (value) => escape(formatCurrency(Number(value || 0)));
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        const includeCost = Boolean(payload?.include_cost);
+        const searchTerm = (document.getElementById("stock-report-search")?.value || "").trim().toLowerCase();
+        const statusFilter = (document.getElementById("stock-report-status-filter")?.value || "all").trim().toLowerCase();
+
+        const filtered = items.filter((item) => {
+          if (statusFilter !== "all" && item.status_key !== statusFilter) return false;
+          if (!searchTerm) return true;
+          const haystack = [
+            item.product_name,
+            item.branch_name,
+            item.barcode,
+            item.sku,
+            item.product_number,
+            item.category,
+          ].map((v) => String(v || "").toLowerCase()).join(" ");
+          return haystack.includes(searchTerm);
+        });
+
+        let totalShop = 0;
+        let totalWarehouse = 0;
+        let totalStock = 0;
+        let totalSold = 0;
+        let lowCount = 0;
+        let outCount = 0;
+        let totalStockValCents = 0;
+        let totalRetailValCents = 0;
+        for (const item of filtered) {
+          totalShop += Number(item.shop_stock || 0);
+          totalWarehouse += Number(item.warehouse_stock || 0);
+          totalStock += Number(item.total_stock || 0);
+          totalSold += Number(item.sold_qty || 0);
+          if (item.status_key === "out_of_stock") outCount++;
+          else if (item.status_key === "low_stock") lowCount++;
+          if (includeCost) totalStockValCents += toCents(item.stock_value);
+          totalRetailValCents += toCents(item.retail_value);
+        }
+
+        const kpis = [
+          ["Products", filtered.length.toLocaleString()],
+          ["Total Stock", `${totalStock.toLocaleString()} <small class="text-muted fw-normal fs-6">(${totalShop.toLocaleString()} shop / ${totalWarehouse.toLocaleString()} wh)</small>`],
+          ["Low / Out of Stock", `${lowCount.toLocaleString()} / ${outCount.toLocaleString()}`],
+          ["Sold (Period)", totalSold.toLocaleString()],
+        ];
+        if (includeCost) {
+          kpis.push(["Stock Value (Cost)", escape(formatCurrency(centsToNumber(totalStockValCents)))]);
+        }
+        kpis.push(["Retail Value", escape(formatCurrency(centsToNumber(totalRetailValCents)))]);
+
+        const statusBadge = (item) => {
+          if (item.status_key === "out_of_stock") return '<span class="badge bg-danger">Out of Stock</span>';
+          if (item.status_key === "low_stock") return '<span class="badge bg-warning text-dark">Low Stock</span>';
+          return '<span class="badge bg-success">In Stock</span>';
+        };
+
+        const kpiColClass = includeCost ? "col-6 col-md-4 col-xl-2" : "col-6 col-md-4 col-xl";
+        const kpiHtml = `<div class="row g-3 mb-3">${kpis.map(([label, value]) =>
+          `<div class="${kpiColClass}"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>`;
+
+        if (!filtered.length) {
+          return `${kpiHtml}<p class="report-state">No stock records match the selected filters.</p>`;
+        }
+
+        return `${kpiHtml}
+          <p class="report-note">Showing ${filtered.length.toLocaleString()} of ${items.length.toLocaleString()} products. Download Excel to get this Stock Report as a separate sheet.</p>
+          <div class="table-responsive"><table class="table align-middle table-sm"><caption>Stock report</caption>
+          <thead><tr>
+            <th scope="col">Branch</th>
+            <th scope="col">Product</th>
+            <th scope="col">Barcode / SKU / Code</th>
+            <th scope="col">Category</th>
+            <th scope="col" class="text-end">Shop Stock</th>
+            <th scope="col" class="text-end">Warehouse</th>
+            <th scope="col" class="text-end">Total Stock</th>
+            <th scope="col" class="text-end">Sold</th>
+            <th scope="col" class="text-center">Status</th>
+            ${includeCost ? '<th scope="col" class="text-end">Unit Cost</th>' : ""}
+            <th scope="col" class="text-end">Price</th>
+            ${includeCost ? '<th scope="col" class="text-end">Stock Value</th>' : ""}
+            <th scope="col" class="text-end">Retail Value</th>
+          </tr></thead>
+          <tbody>${filtered.map((item) => {
+            const codes = [item.barcode, item.sku, item.product_number].filter(Boolean).map((c) => `<code>${escape(c)}</code>`).join(" · ") || '<span class="text-muted">—</span>';
+            const unitSuffix = item.unit ? ` <small class="text-muted">${escape(item.unit)}</small>` : "";
+            return `<tr>
+              <td>${escape(item.branch_name)}</td>
+              <td class="fw-medium">${escape(item.product_name)}</td>
+              <td>${codes}</td>
+              <td>${escape(item.category)}</td>
+              <td class="text-end report-number">${Number(item.shop_stock || 0).toLocaleString()}${unitSuffix}</td>
+              <td class="text-end report-number">${Number(item.warehouse_stock || 0).toLocaleString()}</td>
+              <td class="text-end report-number fw-semibold">${Number(item.total_stock || 0).toLocaleString()}</td>
+              <td class="text-end report-number">${Number(item.sold_qty || 0).toLocaleString()}</td>
+              <td class="text-center">${statusBadge(item)}</td>
+              ${includeCost ? `<td class="text-end report-number">${money(item.cost)}</td>` : ""}
+              <td class="text-end report-number">${money(item.price)}</td>
+              ${includeCost ? `<td class="text-end report-number">${money(item.stock_value)}</td>` : ""}
+              <td class="text-end report-number">${money(item.retail_value)}</td>
+            </tr>`;
+          }).join("")}</tbody>
+          <tfoot><tr class="fw-semibold">
+            <td colspan="4">Total</td>
+            <td class="text-end report-number">${totalShop.toLocaleString()}</td>
+            <td class="text-end report-number">${totalWarehouse.toLocaleString()}</td>
+            <td class="text-end report-number">${totalStock.toLocaleString()}</td>
+            <td class="text-end report-number">${totalSold.toLocaleString()}</td>
+            <td></td>
+            ${includeCost ? "<td></td>" : ""}
+            <td></td>
+            ${includeCost ? `<td class="text-end report-number">${escape(formatCurrency(centsToNumber(totalStockValCents)))}</td>` : ""}
+            <td class="text-end report-number">${escape(formatCurrency(centsToNumber(totalRetailValCents)))}</td>
+          </tr></tfoot></table></div>`;
+      }
+
+      function renderFilteredStockReport() {
+        const container = document.getElementById("stock-report-results");
+        if (!container || !lastStockReportPayload) return;
+        container.innerHTML = renderStockReport(lastStockReportPayload);
       }
 
       async function initSalesChart(data) {
@@ -24226,6 +24405,27 @@
           <tbody>${recent.map((sale) => `<tr><td>${escape(sale.transaction_id)}</td><td>${escape(new Date(sale.date).toLocaleString())}</td><td>${escape(sale.branch_name || "")}</td><td class="text-end report-number">${money(toCents(sale.total))}</td><td class="text-end report-number">${money(toCents(sale.refund_amount))}</td><td>${escape(sale.payment_method)}</td></tr>`).join("")}</tbody></table></div>`}`;
       }
 
+      async function loadStockReport(version, context) {
+        const stockResults = document.getElementById("stock-report-results");
+        if (!stockResults) return;
+        stockResults.setAttribute("aria-busy", "true");
+        stockResults.innerHTML = '<p class="report-state"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Loading stock report…</p>';
+        try {
+          const stockData = await fetchStockReportData();
+          if (version !== salesReportVersion || context !== salesReportContext()) return;
+          lastStockReportPayload = stockData;
+          stockResults.innerHTML = renderStockReport(stockData);
+        } catch (error) {
+          if (version === salesReportVersion && context === salesReportContext()) {
+            stockResults.innerHTML = '<p class="report-state" role="alert">Failed to load stock report. Please try again.</p>';
+          }
+        } finally {
+          if (version === salesReportVersion) {
+            stockResults.setAttribute("aria-busy", "false");
+          }
+        }
+      }
+
       async function generateReport() {
         // Invalidate even an invalid submission so an older request cannot overwrite it.
         invalidateSalesReport();
@@ -24237,6 +24437,7 @@
         button.disabled = true;
         results.setAttribute("aria-busy", "true");
         results.innerHTML = '<p class="report-state"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Generating report…</p>';
+        const stockTask = loadStockReport(version, context);
         try {
           const data = await fetchSalesChartData();
           if (version !== salesReportVersion || context !== salesReportContext()) return;
@@ -24259,6 +24460,7 @@
             results.setAttribute("aria-busy", "false");
           }
         }
+        await stockTask;
       }
 
       // User management functions

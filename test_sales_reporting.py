@@ -428,8 +428,8 @@ def test_export_workbook_identity_period_and_currency(world, scope, brand):
     disposition = response.headers['Content-Disposition']
     assert disposition.startswith('attachment;') and '.xlsx' in disposition
     workbook = Workbook(response.data)
-    assert set(workbook.paths) == {'Sales Register', 'Item Sales', 'Daily Summary',
-                                    'Payment Summary', 'Report Info'}
+    assert set(workbook.paths) == {'Sales Register', 'Item Sales', 'Stock Report',
+                                    'Daily Summary', 'Payment Summary', 'Report Info'}
     text = workbook.text()
     for expected in (brand, 'sales-manager', '2026-09-21', 'MMK'):
         assert expected in text
@@ -447,7 +447,7 @@ def test_export_remains_xlsx_and_empty_workbook(world):
     empty = c.get(EXPORT, query_string=dict(start='2027-01-01', end='2027-01-01', format='xlsx'))
     assert export_ids(empty) == set()
     workbook = Workbook(empty.data)
-    for name in ('Sales Register', 'Item Sales', 'Daily Summary', 'Payment Summary'):
+    for name in ('Sales Register', 'Item Sales', 'Stock Report', 'Daily Summary', 'Payment Summary'):
         assert all(int(row.attrib['r']) <= 4 for row in
                    workbook.sheet(name).findall('m:sheetData/m:row', NS))
 
@@ -521,3 +521,146 @@ def test_sales_report_includes_item_details_shop_and_discounts(world):
         and 2.0 in row and 50.0 in row and 80.0 in row and 150.0 in row
         for row in item_rows
     )
+
+
+def test_stock_report_sheet_builder_totals_and_formula_safety():
+    report = sales_report()
+    stock_sheet = reports.build_stock_report_sheet([
+        {
+            'branch_name': 'Alpha',
+            'product_name': '=HYPERLINK("https://evil.invalid","Coffee")',
+            'barcode': 'COF-1',
+            'sku': 'SKU-1',
+            'product_number': 'P-001',
+            'category': 'Drinks',
+            'unit': 'pcs',
+            'shop_stock': 12,
+            'warehouse_stock': 8,
+            'sold_qty': 5,
+            'reorder_point': 5,
+            'cost': 10.0,
+            'price': 25.0,
+        },
+        {
+            'branch_name': 'Beta',
+            'product_name': 'Tea',
+            'barcode': 'TEA-1',
+            'sku': 'SKU-2',
+            'product_number': 'P-002',
+            'category': 'Drinks',
+            'unit': 'box',
+            'shop_stock': 0,
+            'warehouse_stock': 4,
+            'sold_qty': 3,
+            'reorder_point': 5,
+            'cost': 5.0,
+            'price': 15.0,
+        },
+    ], report)
+    assert stock_sheet['sheet_name'] == 'Stock Report'
+    assert stock_sheet['totals']['shop_stock'] == 12
+    assert stock_sheet['totals']['warehouse_stock'] == 12
+    assert stock_sheet['totals']['total_stock'] == 24
+    assert stock_sheet['totals']['sold_qty'] == 8
+    assert stock_sheet['totals']['stock_value'] == 220
+    assert stock_sheet['totals']['retail_value'] == 560
+    assert stock_sheet['rows'][0]['status'] == 'In Stock'
+    assert stock_sheet['rows'][1]['status'] == 'Out of Stock'
+
+    wb = Workbook(reports.build_report_xlsx(report, extra_sheets=[stock_sheet]))
+    assert 'Stock Report' in wb.paths
+    xml = wb.sheet('Stock Report')
+    assert xml.findall('.//m:f', NS) == []
+    assert xml.findall('.//m:hyperlink', NS) == []
+    total_row = wb.rows('Stock Report')[-1]
+    assert total_row[0] == 'TOTAL'
+
+
+def test_stock_report_api_and_excel_separate_sheet(world):
+    m = world['m']
+    with m.app.app_context():
+        b0, b1, b_closed = world['branches']
+        p_alpha = m.Product(
+            name='Arabica Beans', barcode='ARB-1', sku='SKU-ARB', product_number='CODE-A1',
+            price=200.0, cost=120.0, stock=15, reorder_point=5, reorder_enabled=True, branch_id=b0,
+        )
+        p_low = m.Product(
+            name='Matcha Powder', barcode='MAT-1', sku='SKU-MAT', product_number='CODE-A2',
+            price=150.0, cost=80.0, stock=3, reorder_point=5, reorder_enabled=True, branch_id=b0,
+        )
+        p_beta = m.Product(
+            name='Oolong Tea', barcode='OOL-1', sku='SKU-OOL', product_number='CODE-B1',
+            price=100.0, cost=50.0, stock=0, reorder_point=5, reorder_enabled=True, branch_id=b1,
+        )
+        p_closed = m.Product(
+            name='Archived Item', barcode='ARC-1', price=50.0, cost=20.0, stock=9, branch_id=b_closed,
+        )
+        m.db.session.add_all([p_alpha, p_low, p_beta, p_closed])
+        m.db.session.flush()
+        m.db.session.add(m.WarehouseInventory(
+            product_id=p_alpha.id, quantity=10, unit_cost=110.0, branch_id=b0,
+        ))
+        sale = m.Sale(
+            transaction_id='STK-SALE-1',
+            date=datetime(2026, 9, 21, 10, 0, 0),
+            total=600.0, tax=0.0, cash_received=600.0, refund_amount=0.0,
+            payment_method='cash', user_id=world['users']['manager'], branch_id=b0,
+        )
+        m.db.session.add(sale)
+        m.db.session.flush()
+        m.db.session.add(m.SaleItem(
+            sale_id=sale.id, product_id=p_alpha.id, quantity=3, price=200.0, tax=0.0,
+        ))
+        m.db.session.commit()
+
+    # Unauthenticated blocked
+    assert client(world, None).get('/api/reports/stock').status_code == 401
+    # Invalid date returns 400
+    assert client(world).get('/api/reports/stock', query_string={'start': 'bad-date'}).status_code == 400
+
+    # Cashier sees current branch only, without cost/stock_value
+    cashier_resp = client(world, 'cashier').get('/api/reports/stock', query_string=dict(DAY, scope='all'))
+    assert cashier_resp.status_code == 200
+    cashier_data = cashier_resp.get_json()
+    assert cashier_data['include_cost'] is False
+    assert {r['product_name'] for r in cashier_data['items']} == {'Arabica Beans', 'Matcha Powder'}
+    assert all(r['cost'] is None and r['stock_value'] is None for r in cashier_data['items'])
+    assert cashier_data['summary']['total_stock_value'] is None
+
+    # Manager viewing all active branches excludes inactive Closed branch
+    mgr = client(world, 'manager')
+    all_resp = mgr.get('/api/reports/stock', query_string=dict(DAY, scope='all'))
+    assert all_resp.status_code == 200
+    all_data = all_resp.get_json()
+    assert all_data['include_cost'] is True
+    by_name = {r['product_name']: r for r in all_data['items']}
+    assert set(by_name) == {'Arabica Beans', 'Matcha Powder', 'Oolong Tea'}
+    assert by_name['Arabica Beans']['shop_stock'] == 15
+    assert by_name['Arabica Beans']['warehouse_stock'] == 10
+    assert by_name['Arabica Beans']['total_stock'] == 25
+    assert by_name['Arabica Beans']['sold_qty'] == 3
+    assert by_name['Arabica Beans']['status'] == 'In Stock'
+    # 15 * 120 (shop) + 10 * 110 (warehouse) = 1800 + 1100 = 2900
+    assert by_name['Arabica Beans']['stock_value'] == 2900.0
+    assert by_name['Arabica Beans']['retail_value'] == 5000.0
+    assert by_name['Matcha Powder']['status'] == 'Low Stock'
+    assert by_name['Oolong Tea']['status'] == 'Out of Stock'
+
+    # Excel export includes Stock Report as a separate sheet with matching data
+    xlsx_resp = mgr.get(EXPORT, query_string=dict(DAY, scope='all', format='xlsx'))
+    assert xlsx_resp.status_code == 200
+    wb = Workbook(xlsx_resp.data)
+    assert 'Stock Report' in wb.paths
+    stock_rows = wb.rows('Stock Report')
+    flat = '\n'.join(str(c) for row in stock_rows for c in row if c is not None)
+    assert 'Arabica Beans' in flat
+    assert 'Matcha Powder' in flat
+    assert 'Oolong Tea' in flat
+    assert 'Archived Item' not in flat
+    assert any(
+        'Arabica Beans' in [str(c) for c in row if c is not None]
+        and 15.0 in row and 10.0 in row and 25.0 in row and 3.0 in row and 2900.0 in row
+        for row in stock_rows
+    )
+    total_row = stock_rows[-1]
+    assert total_row[0] == 'TOTAL'

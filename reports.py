@@ -461,6 +461,121 @@ def build_sales_item_details_sheet(item_records, report):
     }
 
 
+STOCK_REPORT_COLUMNS = (
+    column('branch_name', 'Branch', width=20),
+    column('product_name', 'Product Name', width=34),
+    column('barcode', 'Barcode', width=18),
+    column('sku', 'SKU', width=18),
+    column('product_number', 'Product Code', width=18),
+    column('category', 'Category', width=24),
+    column('unit', 'Unit', width=10, align='center'),
+    column('shop_stock', 'Shop Stock', width=13, align='right', kind='int'),
+    column('warehouse_stock', 'Warehouse Stock', width=16, align='right', kind='int'),
+    column('total_stock', 'Total Stock', width=13, align='right', kind='int'),
+    column('sold_qty', 'Sold (Period)', width=14, align='right', kind='int'),
+    column('reorder_point', 'Reorder Point', width=14, align='right', kind='int'),
+    column('status', 'Status', width=14, align='center'),
+    column('cost', 'Unit Cost', width=15, align='right', kind='money'),
+    column('price', 'Selling Price', width=15, align='right', kind='money'),
+    column('stock_value', 'Stock Value', width=18, align='right', kind='money'),
+    column('retail_value', 'Retail Value', width=18, align='right', kind='money'),
+)
+
+
+def build_stock_report_sheet(stock_records, report):
+    """Build a stock summary sheet for the Reporting tab Excel workbook."""
+    rows = []
+    total_shop = 0
+    total_warehouse = 0
+    total_stock = 0
+    total_sold = 0
+    total_stock_value = _sales_money(0)
+    total_retail_value = _sales_money(0)
+    for record in stock_records or ():
+        shop_stock = int(round(number_value(record.get('shop_stock'))))
+        warehouse_stock = int(round(number_value(record.get('warehouse_stock'))))
+        combined_stock = (
+            int(round(number_value(record.get('total_stock'))))
+            if record.get('total_stock') is not None
+            else shop_stock + warehouse_stock
+        )
+        sold_qty = int(round(number_value(record.get('sold_qty'))))
+        reorder_raw = record.get('reorder_point')
+        reorder_point = (
+            int(round(number_value(reorder_raw)))
+            if reorder_raw is not None and str(reorder_raw).strip() != ''
+            else ''
+        )
+        cost = _sales_money(record.get('cost'))
+        price = _sales_money(record.get('price'))
+        stock_value = (
+            _sales_money(record.get('stock_value'))
+            if record.get('stock_value') is not None
+            else _sales_money(combined_stock * cost)
+        )
+        retail_value = (
+            _sales_money(record.get('retail_value'))
+            if record.get('retail_value') is not None
+            else _sales_money(combined_stock * price)
+        )
+        status = str(record.get('status') or '').strip()
+        if not status:
+            if shop_stock <= 0:
+                status = 'Out of Stock'
+            elif (
+                isinstance(reorder_point, int) and shop_stock <= reorder_point
+            ) or shop_stock <= LOW_STOCK_THRESHOLD:
+                status = 'Low Stock'
+            else:
+                status = 'In Stock'
+        total_shop += shop_stock
+        total_warehouse += warehouse_stock
+        total_stock += combined_stock
+        total_sold += sold_qty
+        total_stock_value += stock_value
+        total_retail_value += retail_value
+        rows.append({
+            'branch_name': str(record.get('branch_name') or 'Unknown'),
+            'product_name': str(record.get('product_name') or 'Unknown'),
+            'barcode': str(record.get('barcode') or ''),
+            'sku': str(record.get('sku') or ''),
+            'product_number': str(
+                record.get('product_code')
+                if record.get('product_code') is not None
+                else (record.get('product_number') or '')
+            ),
+            'category': category_display(record),
+            'unit': str(record.get('unit') or ''),
+            'shop_stock': shop_stock,
+            'warehouse_stock': warehouse_stock,
+            'total_stock': combined_stock,
+            'sold_qty': sold_qty,
+            'reorder_point': reorder_point,
+            'status': status,
+            'cost': cost,
+            'price': price,
+            'stock_value': stock_value,
+            'retail_value': retail_value,
+        })
+    return {
+        'name': 'Stock Report',
+        'sheet_name': 'Stock Report',
+        'title': 'Stock Report',
+        'currency_suffix': report['currency_suffix'],
+        'meta': report['meta'],
+        'columns': list(STOCK_REPORT_COLUMNS),
+        'rows': rows,
+        'totals': {
+            'shop_stock': total_shop,
+            'warehouse_stock': total_warehouse,
+            'total_stock': total_stock,
+            'sold_qty': total_sold,
+            'stock_value': total_stock_value,
+            'retail_value': total_retail_value,
+        },
+    }
+
+
 ITEM_HISTORY_COLUMNS = (
     column('date_time', 'Date / time', width=22),
     column('direction_label', 'In / Out', width=12),

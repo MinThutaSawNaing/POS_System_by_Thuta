@@ -89,6 +89,7 @@ from reports import (
     build_sales_daily_summary_sheet,
     build_sales_item_details_sheet,
     build_sales_payment_summary_sheet,
+    build_stock_report_sheet,
     build_item_history_report,
     delivery_courier_performance,
     describe_filters,
@@ -1667,7 +1668,7 @@ ACCOUNTING_API_METHODS = {
     # Restricted inside api_suppliers to ?view=lookup for Accounting supplier pickers.
     'api_suppliers': {'GET'},
     'api_sales': {'GET'}, 'api_single_sale': {'GET'}, 'print_receipt': {'GET'},
-    'api_report_sales': {'GET'}, 'export_sales_report': {'GET'},
+    'api_report_sales': {'GET'}, 'api_report_stock': {'GET'}, 'export_sales_report': {'GET'},
     'api_returns_exchanges': {'GET'}, 'api_single_return_exchange': {'GET'},
     'print_return_exchange_receipt': {'GET'}, 'export_returns_exchanges': {'GET'},
     'api_product_history': {'GET'}, 'export_product_history': {'GET'},
@@ -1690,7 +1691,7 @@ CASHIER_API_METHODS = {
     # Coupons are managed by managers, but cashiers must be able to validate one
     # at checkout (the sale itself re-validates and consumes the use atomically).
     'api_validate_coupon': {'POST'},
-    'print_receipt': {'GET'}, 'api_report_sales': {'GET'},
+    'print_receipt': {'GET'}, 'api_report_sales': {'GET'}, 'api_report_stock': {'GET'},
     'api_returns_exchanges': {'GET', 'POST'}, 'api_single_return_exchange': {'GET'},
     'print_return_exchange_receipt': {'GET'}, 'export_returns_exchanges': {'GET'},
     'api_deliveries': {'GET'}, 'api_single_delivery': {'GET'},
@@ -10297,12 +10298,12 @@ def print_receipt(transaction_id):
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
 
-def sales_report_query(branch_id):
-    """Shared strict date/search filters for stored Yangon wall-clock sales."""
+def _parse_report_date_bounds():
+    """Parse strict YYYY-MM-DD start/end query params for reporting endpoints."""
     dates = []
     for key in ('start', 'end'):
         raw = request.args.get(key)
-        if raw is None:
+        if raw is None or raw == '':
             dates.append(None)
             continue
         try:
@@ -10315,6 +10316,12 @@ def sales_report_query(branch_id):
     start, end = dates
     if start and end and start > end:
         raise ValueError('Start date must not be after end date.')
+    return start, end
+
+
+def sales_report_query(branch_id):
+    """Shared strict date/search filters for stored Yangon wall-clock sales."""
+    start, end = _parse_report_date_bounds()
     query = Sale.query
     if branch_id:
         query = query.filter_by(branch_id=branch_id)
@@ -10333,6 +10340,196 @@ def sales_report_query(branch_id):
             Sale.transaction_id.ilike(like_q) | Sale.payment_method.ilike(like_q) |
             User.username.ilike(like_q))
     return query
+
+
+def build_stock_report_rows(
+    branch_id,
+    *,
+    start=None,
+    end=None,
+    search='',
+    stock_status='all',
+    include_cost=True,
+):
+    """Build stock report rows and summary for the Reporting tab and Excel export."""
+    active_branches = Branch.query.filter_by(is_active=True).order_by(Branch.name.asc()).all()
+    branch_names = {b.id: b.name for b in Branch.query.all()}
+    query = Product.query.options(
+        joinedload(Product.category_ref),
+        joinedload(Product.unit_ref),
+    )
+    if branch_id:
+        query = query.filter(Product.branch_id == branch_id)
+    else:
+        active_ids = [b.id for b in active_branches]
+        if active_ids:
+            query = query.filter(Product.branch_id.in_(active_ids))
+        else:
+            query = query.filter(False)
+
+    clean_search = (search or '').strip()
+    if clean_search:
+        like_q = f'%{clean_search}%'
+        query = query.filter(or_(
+            Product.name.ilike(like_q),
+            Product.barcode.ilike(like_q),
+            Product.sku.ilike(like_q),
+            Product.product_number.ilike(like_q),
+            Product.category.ilike(like_q),
+            Product.category_id.in_(
+                db.session.query(Category.id).filter(Category.name.ilike(like_q))
+            ),
+        ))
+
+    products = query.order_by(Product.branch_id.asc(), Product.name.asc(), Product.id.asc()).all()
+    if not products:
+        return [], {
+            'total_products': 0,
+            'total_shop_stock': 0,
+            'total_warehouse_stock': 0,
+            'total_stock': 0,
+            'total_sold_qty': 0,
+            'in_stock_count': 0,
+            'low_stock_count': 0,
+            'out_of_stock_count': 0,
+            'total_stock_value': 0.0 if include_cost else None,
+            'total_retail_value': 0.0,
+        }
+
+    product_ids = [p.id for p in products]
+    path_map = category_paths_for_products(products)
+
+    wh_rows = (
+        db.session.query(
+            WarehouseInventory.product_id,
+            func.coalesce(func.sum(WarehouseInventory.quantity), 0).label('qty'),
+            func.coalesce(
+                func.sum(WarehouseInventory.quantity * func.coalesce(WarehouseInventory.unit_cost, 0)),
+                0,
+            ).label('val'),
+        )
+        .filter(WarehouseInventory.product_id.in_(product_ids), WarehouseInventory.quantity > 0)
+        .group_by(WarehouseInventory.product_id)
+        .all()
+    )
+    wh_by_product = {
+        row.product_id: (int(row.qty or 0), to_decimal(row.val or 0))
+        for row in wh_rows
+    }
+
+    sold_query = (
+        db.session.query(
+            SaleItem.product_id,
+            func.coalesce(func.sum(SaleItem.quantity), 0).label('sold_qty'),
+        )
+        .join(Sale, Sale.id == SaleItem.sale_id)
+        .filter(SaleItem.product_id.in_(product_ids))
+    )
+    if branch_id:
+        sold_query = sold_query.filter(Sale.branch_id == branch_id)
+    if start:
+        sold_query = sold_query.filter(Sale.date >= start)
+    if end:
+        if end.date() == datetime.max.date():
+            sold_query = sold_query.filter(Sale.date <= datetime.max)
+        else:
+            sold_query = sold_query.filter(Sale.date < end + timedelta(days=1))
+    sold_by_product = {
+        row.product_id: int(row.sold_qty or 0)
+        for row in sold_query.group_by(SaleItem.product_id).all()
+    }
+
+    normalized_status = (stock_status or 'all').strip().lower()
+    rows = []
+    total_shop = 0
+    total_warehouse = 0
+    total_stock = 0
+    total_sold = 0
+    in_stock_count = 0
+    low_stock_count = 0
+    out_of_stock_count = 0
+    total_stock_value = Decimal('0.00')
+    total_retail_value = Decimal('0.00')
+
+    for product in products:
+        shop_stock = int(product.stock or 0)
+        wh_qty, wh_val = wh_by_product.get(product.id, (0, Decimal('0.00')))
+        combined_stock = shop_stock + wh_qty
+        sold_qty = sold_by_product.get(product.id, 0)
+        reorder_point = int(product.reorder_point) if product.reorder_point is not None else None
+        if shop_stock <= 0:
+            status = 'Out of Stock'
+            status_key = 'out_of_stock'
+        elif (
+            (product.reorder_enabled and reorder_point is not None and shop_stock <= reorder_point)
+            or shop_stock <= LOW_STOCK_THRESHOLD
+        ):
+            status = 'Low Stock'
+            status_key = 'low_stock'
+        else:
+            status = 'In Stock'
+            status_key = 'in_stock'
+
+        if normalized_status in ('in_stock', 'low_stock', 'out_of_stock') and status_key != normalized_status:
+            continue
+
+        unit_cost = to_decimal(product.cost or 0)
+        unit_price = to_decimal(product.price or 0)
+        wh_cost_total = wh_val if wh_val > 0 else (Decimal(wh_qty) * unit_cost)
+        stock_val = round_money((Decimal(shop_stock) * unit_cost) + wh_cost_total)
+        retail_val = round_money(Decimal(combined_stock) * unit_price)
+
+        total_shop += shop_stock
+        total_warehouse += wh_qty
+        total_stock += combined_stock
+        total_sold += sold_qty
+        if status_key == 'out_of_stock':
+            out_of_stock_count += 1
+        elif status_key == 'low_stock':
+            low_stock_count += 1
+        else:
+            in_stock_count += 1
+        total_stock_value += stock_val
+        total_retail_value += retail_val
+
+        cat_path = path_map.get(product.category_id, (None, None))[0] if product.category_id else None
+        cat_label = cat_path or (product.category_ref.name if product.category_ref else (product.category or 'Uncategorized'))
+        rows.append({
+            'product_id': product.id,
+            'branch_id': product.branch_id,
+            'branch_name': branch_names.get(product.branch_id, 'Unknown'),
+            'product_name': product.name,
+            'barcode': product.barcode or '',
+            'sku': product.sku or '',
+            'product_number': product.product_number or '',
+            'category': cat_label,
+            'unit': product.unit_ref.symbol if product.unit_ref else '',
+            'shop_stock': shop_stock,
+            'warehouse_stock': wh_qty,
+            'total_stock': combined_stock,
+            'sold_qty': sold_qty,
+            'reorder_point': reorder_point,
+            'status': status,
+            'status_key': status_key,
+            'cost': money_float(unit_cost) if include_cost else None,
+            'price': money_float(unit_price),
+            'stock_value': money_float(stock_val) if include_cost else None,
+            'retail_value': money_float(retail_val),
+        })
+
+    summary = {
+        'total_products': len(rows),
+        'total_shop_stock': total_shop,
+        'total_warehouse_stock': total_warehouse,
+        'total_stock': total_stock,
+        'total_sold_qty': total_sold,
+        'in_stock_count': in_stock_count,
+        'low_stock_count': low_stock_count,
+        'out_of_stock_count': out_of_stock_count,
+        'total_stock_value': money_float(total_stock_value) if include_cost else None,
+        'total_retail_value': money_float(total_retail_value),
+    }
+    return rows, summary
 
 
 def _sale_coupon_discount_decimal(sale):
@@ -10456,6 +10653,7 @@ def build_sale_item_report_rows(sales, branches):
 def export_sales_report():
     scope, branch_id = resolve_report_scope()
     try:
+        start, end = _parse_report_date_bounds()
         query = sales_report_query(branch_id)
     except ValueError as error:
         return jsonify({'success': False, 'message': str(error)}), 400
@@ -10470,6 +10668,9 @@ def export_sales_report():
         'branch_name': branches.get(s.branch_id, 'Unknown'),
     } for s in sales_list]
     _, item_rows = build_sale_item_report_rows(sales_list, branches)
+    stock_rows, _ = build_stock_report_rows(
+        branch_id, start=start, end=end, include_cost=True,
+    )
     report = build_sales_report(
         rows, brand=get_receipt_identity(branch),
         branch_name=branch.name if branch else 'All branches',
@@ -10480,12 +10681,44 @@ def export_sales_report():
         currency_suffix=get_currency_suffix())
     response = make_response(build_report_xlsx(report, extra_sheets=[
         build_sales_item_details_sheet(item_rows, report),
+        build_stock_report_sheet(stock_rows, report),
         build_sales_daily_summary_sheet(report),
         build_sales_payment_summary_sheet(report)]))
     response.headers['Content-Type'] = report_content_type('xlsx')
     response.headers['Content-Disposition'] = report_disposition(
         report_filename(report['file_stem'], 'xlsx'), 'xlsx')
     return response
+
+
+@app.route('/api/reports/stock', methods=['GET'])
+def api_report_stock():
+    if 'user_id' not in session:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    scope, branch_id = resolve_report_scope()
+    try:
+        start, end = _parse_report_date_bounds()
+    except ValueError as error:
+        return jsonify({'success': False, 'message': str(error)}), 400
+
+    branch = db.session.get(Branch, branch_id) if branch_id else None
+    include_cost = session.get('role') in ACCOUNTING_ROLES
+    rows, summary = build_stock_report_rows(
+        branch_id,
+        start=start,
+        end=end,
+        search=request.args.get('q') or '',
+        stock_status=request.args.get('status') or 'all',
+        include_cost=include_cost,
+    )
+    return jsonify({
+        'scope': scope,
+        'branch_id': branch_id,
+        'branch_name': branch.name if branch else 'All branches',
+        'include_cost': include_cost,
+        'summary': summary,
+        'items': rows,
+    })
 
 @app.route('/api/reports/sales', methods=['GET'])
 def api_report_sales():

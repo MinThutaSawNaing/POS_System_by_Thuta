@@ -177,3 +177,40 @@ def test_report_markup_and_full_dashboard_javascript_syntax():
     # Parse every inline script without executing browser code.
     out = _run_node_script('const scripts=' + json.dumps(scripts) + ';for(const s of scripts)new Function(s);console.log(JSON.stringify(true));')
     assert out is True
+
+
+def test_stock_report_rendering_escaping_and_filtering():
+    out = run_report('''
+for (const id of ['stock-report-results','stock-report-search','stock-report-status-filter']) {
+  fields[id] = {value:id==='stock-report-status-filter'?'all':'', innerHTML:'', textContent:'', attrs:{},
+    setAttribute(k,v){this.attrs[k]=v}};
+}
+const stockPayload = {
+  include_cost: true,
+  items: [
+    {branch_name:'Alpha', product_name:'<script>Coffee</script>', barcode:'COF-1', sku:'S1', product_number:'P1',
+     category:'Drinks', unit:'pcs', shop_stock:10, warehouse_stock:5, total_stock:15, sold_qty:4,
+     status:'In Stock', status_key:'in_stock', cost:10, price:25, stock_value:150, retail_value:375},
+    {branch_name:'Beta', product_name:'Matcha', barcode:'MAT-1', sku:'S2', product_number:'P2',
+     category:'Drinks', unit:'box', shop_stock:0, warehouse_stock:2, total_stock:2, sold_qty:1,
+     status:'Out of Stock', status_key:'out_of_stock', cost:5, price:15, stock_value:10, retail_value:30},
+  ],
+};
+fetch = async url => {
+  requests.push(url);
+  if (url.startsWith('/api/reports/stock')) return {ok:true, json:async()=>stockPayload};
+  return {ok:true, json:async()=>[]};
+};
+await generateReport();
+const initialHtml = fields['stock-report-results'].innerHTML;
+fields['stock-report-status-filter'].value = 'out_of_stock';
+renderFilteredStockReport();
+const filteredHtml = fields['stock-report-results'].innerHTML;
+console.log(JSON.stringify({requests, initialHtml, filteredHtml, busy:fields['stock-report-results'].attrs['aria-busy']}));
+''')
+    assert any(r.startswith('/api/reports/stock?') for r in out['requests'])
+    assert '<script>' not in out['initialHtml']
+    assert '&lt;script&gt;Coffee&lt;/script&gt;' in out['initialHtml']
+    assert 'Matcha' in out['initialHtml'] and 'MMK 160.00' in out['initialHtml']
+    assert 'Matcha' in out['filteredHtml'] and 'Coffee' not in out['filteredHtml']
+    assert out['busy'] == 'false'
