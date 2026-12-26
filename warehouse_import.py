@@ -51,7 +51,7 @@ ALIASES = {
     'product_id': ('product id', 'product_id'),
     'branch_code': ('catalog branch', 'branch code', 'branch_code', 'branch'),
     'product_name': ('product name', 'product', 'name', 'item name', 'item description'),
-    'barcode': ('barcode', 'barcode no', 'barcode no.', 'ean', 'upc'),
+    'barcode': ('barcode', 'barcode no', 'barcode no.', '2nd description', 'ean', 'upc'),
     'sku': ('sku',),
     'product_code': (
         'product code', 'product_code', 'prod code', 'prod. code', 'item code', 'item_code',
@@ -377,23 +377,25 @@ def _plan(columns, mapping, rows, inventory_rows, products, branches, mode,
         code = values.get('product_code', '')
         pname = values.get('product_name', '')
 
-        candidates = None
-        label = ''
+        lookups = []
         if barcode:
-            candidates = narrow(prods_by_barcode.get(barcode, []))
-            label = f'barcode "{barcode}"'
-        elif sku:
-            candidates = narrow(prods_by_sku.get(sku.casefold(), []))
-            label = f'SKU "{sku}"'
-        elif code:
-            candidates = narrow(prods_by_code.get(code.casefold(), []))
-            label = f'product code "{code}"'
-        elif pname:
-            candidates = narrow(prods_by_name.get(_norm(pname), []))
-            label = f'product name "{pname}"'
-        else:
+            lookups.append((f'barcode "{barcode}"', narrow(prods_by_barcode.get(barcode, []))))
+        if sku:
+            lookups.append((f'SKU "{sku}"', narrow(prods_by_sku.get(sku.casefold(), []))))
+        if code:
+            lookups.append((f'product code "{code}"', narrow(prods_by_code.get(code.casefold(), []))))
+        if pname:
+            lookups.append((f'product name "{pname}"', narrow(prods_by_name.get(_norm(pname), []))))
+
+        if not lookups:
             errors.append('Identify a product using Product ID, Barcode, SKU, Product Code, or Product Name')
             return None
+
+        label, candidates = lookups[0]
+        for cand_label, cand_list in lookups:
+            if cand_list:
+                label, candidates = cand_label, cand_list
+                break
 
         if not candidates:
             errors.append(f'No matching product found for {label}')

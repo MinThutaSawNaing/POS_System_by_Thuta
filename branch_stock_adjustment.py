@@ -44,8 +44,8 @@ MIN_GUARANTEED_COMMITS = 3
 
 ALIASES = {
     'product_id': ('product id', 'product_id', 'id'),
-    'product_name': ('product name', 'product', 'name', 'item name'),
-    'barcode': ('barcode', 'barcode no', 'barcode no.', 'ean', 'upc'),
+    'product_name': ('product name', 'product', 'name', 'item name', 'item description'),
+    'barcode': ('barcode', 'barcode no', 'barcode no.', '2nd description', 'ean', 'upc'),
     'sku': ('sku',),
     'product_code': (
         'product code', 'product_code', 'prod code', 'prod. code', 'item code',
@@ -252,36 +252,33 @@ def _plan(columns, mapping, rows, products, default_reason='', accounting_active
                     errors.append(f'Product ID {pid} not found in this branch')
             except ValueError as exc:
                 errors.append(str(exc))
-        elif values.get('barcode'):
-            product = by_barcode.get(values['barcode'])
-            if product is None:
-                errors.append(f'No product in this branch matches barcode "{values["barcode"]}"')
-        elif values.get('sku'):
-            hits = by_sku.get(values['sku'].casefold(), [])
-            if len(hits) == 1:
-                product = hits[0]
-            elif not hits:
-                errors.append(f'No product in this branch matches SKU "{values["sku"]}"')
-            else:
-                errors.append(f'Ambiguous SKU "{values["sku"]}"')
-        elif values.get('product_code'):
-            hits = by_code.get(values['product_code'].casefold(), [])
-            if len(hits) == 1:
-                product = hits[0]
-            elif not hits:
-                errors.append(f'No product in this branch matches product code "{values["product_code"]}"')
-            else:
-                errors.append(f'Ambiguous product code "{values["product_code"]}"')
-        elif values.get('product_name'):
-            hits = by_name.get(_norm(values['product_name']), [])
-            if len(hits) == 1:
-                product = hits[0]
-            elif not hits:
-                errors.append(f'No product in this branch matches name "{values["product_name"]}"')
-            else:
-                errors.append(f'Multiple products share name "{values["product_name"]}"; use Product ID or Barcode')
         else:
-            errors.append('Identify a product using Product ID, Barcode, SKU, Product Code, or Product Name')
+            lookups = []
+            if values.get('barcode'):
+                hit = by_barcode.get(values['barcode'])
+                lookups.append(('barcode', values['barcode'], [hit] if hit is not None else []))
+            if values.get('sku'):
+                lookups.append(('SKU', values['sku'], by_sku.get(values['sku'].casefold(), [])))
+            if values.get('product_code'):
+                lookups.append(('product code', values['product_code'], by_code.get(values['product_code'].casefold(), [])))
+            if values.get('product_name'):
+                lookups.append(('name', values['product_name'], by_name.get(_norm(values['product_name']), [])))
+            if not lookups:
+                errors.append('Identify a product using Product ID, Barcode, SKU, Product Code, or Product Name')
+            else:
+                kind, raw_val, hits = lookups[0]
+                for cand_kind, cand_val, cand_hits in lookups:
+                    if cand_hits:
+                        kind, raw_val, hits = cand_kind, cand_val, cand_hits
+                        break
+                if len(hits) == 1:
+                    product = hits[0]
+                elif not hits:
+                    errors.append(f'No product in this branch matches {kind} "{raw_val}"')
+                elif kind == 'name':
+                    errors.append(f'Multiple products share name "{raw_val}"; use Product ID or Barcode')
+                else:
+                    errors.append(f'Ambiguous {kind} "{raw_val}"')
 
         current_stock = int(product.stock or 0) if product is not None else 0
         counted = None
