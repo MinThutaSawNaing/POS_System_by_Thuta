@@ -125,9 +125,12 @@ TOOL_CATEGORIES = {
                      "cash variance", "cash gap", "opening cash", "closing cash", "expected cash", "drawer",
                      "kpi", "kpis", "employee", "employees", "staff", "cashier", "attendance",
                      "working hours", "work hours", "working condition", "working conditions",
-                     "on time", "on-time", "late", "punctual", "punctuality", "clock in", "clock-in",
-                     "clock out", "clock-out", "overtime", "undertime", "early leave", "shift hours",
-                     "performance", "accuracy", "shortage", "overage",
+                     "on time", "on-time", "late clock", "clock in late", "arrived late", "came late",
+                     "late shift", "was late", "is late", "being late", "lateness", "tardy",
+                     "punctual", "punctuality", "clock in", "clock-in", "clock out", "clock-out",
+                     "overtime", "undertime", "early leave", "shift hours",
+                     "shift performance", "staff performance", "employee performance",
+                     "cash accuracy", "drawer accuracy", "shortage", "overage",
                      "ဝန်ထမ်း", "အလုပ်ချိန်", "ဆိုင်း", "နောက်ကျ", "အချိန်မှန်", "အချိန်ပို", "စွမ်းဆောင်ရည်"]
     },
     "accounting": {
