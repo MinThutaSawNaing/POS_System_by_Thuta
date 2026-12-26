@@ -1597,9 +1597,11 @@ class ProductImportTests(unittest.TestCase):
 
     def test_smart_import_fills_missing_codes_allows_multi_barcodes_and_pcs_alias(self):
         # 1. Existing product with product_code only (no barcode yet) can receive barcode cleanly.
-        by_code = self.product(name='Baby Bar Soap 180ML', barcode=None, product_number='BP000001', price=2650, cost=2100)
+        by_code = self.product(name='Baby Bar Soap 180ML', barcode=None, product_number='BP000001',
+                               price=2650, cost=2100, catalog_id='cat-smart-soap')
         # 2. Existing product with name only (no barcode/code yet) can receive both cleanly.
-        by_name = self.product(name='Baby Bath 180ML', barcode=None, product_number=None, price=7750, cost=6200)
+        by_name = self.product(name='Baby Bath 180ML', barcode=None, product_number=None,
+                               price=7750, cost=6200, catalog_id='cat-smart-bath')
         long_multi_barcode = '4710027688957/8836000189283/8836000189290/8836000189269/8836000189276'
         sheet = workbook([
             ['Name', 'Barcode', 'Product Code', 'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate'],
@@ -1613,8 +1615,7 @@ class ProductImportTests(unittest.TestCase):
         commit = self.post('commit', sheet, duplicate_mode='update', create_categories='true',
                            preview_token=prev['preview_token']).get_json()
         self.assertTrue(commit['success'], commit)
-        db.session.refresh(by_code)
-        db.session.refresh(by_name)
+        db.session.expire_all()
         self.assertEqual(by_code.barcode, '8851123343022')
         self.assertEqual((by_name.barcode, by_name.product_number), ('8851123343084', 'BP000002'))
         wipes = Product.query.filter_by(branch_id=self.branch.id, product_number='BP000049').one()
