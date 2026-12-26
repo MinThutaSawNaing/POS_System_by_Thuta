@@ -915,7 +915,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
             errors.append('Name is required for new products; map a name column')
 
         changes = {}
-        if barcode and (pid is not None or existing is None or not existing.barcode):
+        if barcode and existing is not None and (pid is not None or not existing.barcode):
             changes['barcode'] = barcode
         if sku:
             changes['sku'] = sku
