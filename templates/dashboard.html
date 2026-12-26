@@ -2100,14 +2100,14 @@
       .pos-quick-action kbd { font-size: .7rem; padding: .1rem .35rem; }
       .pos-category-bar { display: flex; align-items: center; gap: .5rem; overflow-x: auto; padding: .15rem .15rem .5rem; margin-bottom: .25rem; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
       .pos-category-bar[hidden] { display: none; }
-      .pos-category-chip { display: inline-flex; align-items: center; gap: .45rem; flex: 0 0 auto; min-height: 44px; padding: .45rem .9rem; border: 1px solid var(--gray-30); border-radius: 999px; background: #fff; color: var(--pos-ink); font-weight: 600; white-space: nowrap; }
-      .pos-category-chip:hover { background: var(--pos-surface); border-color: var(--gray-50); }
+      .pos-category-chip { display: inline-flex; align-items: center; gap: .45rem; flex: 0 0 auto; min-height: 44px; padding: .45rem .9rem; border: 1px solid var(--gray-30); border-radius: 999px; background: #fff; color: var(--pos-ink, #161616); font-weight: 600; white-space: nowrap; }
+      .pos-category-chip:hover { background: var(--pos-surface, #f4f4f4); border-color: var(--gray-50); }
       .pos-category-chip.is-active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; }
       .pos-category-chip.is-trail { border-style: dashed; }
       .pos-category-chip.is-active .pos-category-dot { outline: 2px solid #fff; outline-offset: 1px; }
       .pos-category-dot { flex-shrink: 0; width: .6rem; height: .6rem; border-radius: 50%; background: var(--gray-50); }
       .pos-category-caret { font-size: .7em; opacity: .65; }
-      .pos-category-hint { color: var(--pos-muted); font-size: .875rem; white-space: nowrap; }
+      .pos-category-hint { color: var(--pos-muted, #525252); font-size: .875rem; white-space: nowrap; }
       .pos-category-chip:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
       .pos-total-row { background: var(--pos-surface); border-top: 2px solid var(--gray-30); padding: .85rem .65rem; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: #198754; font-weight: 700; }
       /* Checkout money rows carry one colour per line so the breakdown reads at
@@ -4347,6 +4347,13 @@
                 </button>
               </div>
             </div>
+            <div
+              id="warehouse-category-chips"
+              class="pos-category-bar mt-2 mb-0"
+              role="group"
+              aria-label="Filter warehouse inventory by category"
+              hidden
+            ></div>
           </div>
         </div>
 
@@ -5181,6 +5188,13 @@
                     <span class="small text-muted" id="moq-selection-count">0 selected</span>
                   </div>
                 </div>
+                <div
+                  id="moq-products-category-chips"
+                  class="pos-category-bar"
+                  role="group"
+                  aria-label="Filter MOQ products by category"
+                  hidden
+                ></div>
                 <div class="table-responsive products-table-scroll" style="max-height: 22rem;">
                   <table class="table table-sm table-hover align-middle mb-0">
                     <thead>
@@ -7036,8 +7050,15 @@
               </span>
             </div>
 
+            <div
+              id="barcode-products-category-chips"
+              class="pos-category-bar"
+              role="group"
+              aria-label="Filter barcode label products by category"
+              hidden
+            ></div>
             <div id="barcode-products-pagination" class="mb-2"></div>
-            <small class="text-muted">30 results per page. Selected rows and quantities are retained across searches (up to 100 products).</small>
+            <small class="text-muted">30 results per page. Selected rows and quantities are retained across searches and category filters (up to 100 products).</small>
             <div
               class="table-responsive barcode-products-scroll"
               id="barcode-products-scroll"
@@ -8469,6 +8490,13 @@
               <summary class="text-primary">Select Multiple Products</summary>
               <label for="po-products-search" class="form-label mt-2">Search products by name, product code, SKU or barcode</label>
               <input type="search" id="po-products-search" class="form-control form-control-sm mb-2" placeholder="Starts with product name, product code, SKU or barcode…" oninput="loadPurchaseOrderProducts()" />
+              <div
+                id="po-products-category-chips"
+                class="pos-category-bar"
+                role="group"
+                aria-label="Filter purchase order products by category"
+                hidden
+              ></div>
               <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(true)">Select results</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(false)">Clear selection</button>
@@ -8476,7 +8504,7 @@
               </div>
               <div id="po-products-results" class="overflow-auto" style="max-height: 240px" role="group" aria-label="Products to add"></div>
               <small id="po-products-status" class="text-muted d-block" role="status"></small>
-              <small class="text-muted">Selections stay checked across searches. Add them together, then adjust each quantity and cost below.</small>
+              <small class="text-muted">Selections stay checked across searches and category filters. Add them together, then adjust each quantity and cost below.</small>
             </details>
             <div id="po-items-container"></div>
           </div>
@@ -13349,6 +13377,178 @@
         renderMoqProducts(Array.from(moqState.itemsById.values()));
       }
 
+      // Reusable POS-style hierarchical category chip bar for multi-product
+      // pickers (MOQ settings, Barcode labels, Warehouse inventory).
+      function createCategoryChipFilter({ barId, searchInputId = null, onChange }) {
+        const state = {
+          categories: [],
+          categoryId: null,
+          sequence: 0,
+          controller: null,
+          identity: null,
+        };
+        const currentIdentity = () => (typeof inventoryIdentity === "function" ? inventoryIdentity() : "");
+        const byId = (id) => {
+          const target = Number(id);
+          return state.categories.find((category) => category.id === target) || null;
+        };
+        const children = (id) => {
+          const parentId = id === null ? null : Number(id);
+          return state.categories.filter((category) => (category.parent_id ?? null) === parentId);
+        };
+        const chain = (id) => {
+          const trail = [];
+          const seen = new Set();
+          let node = byId(id);
+          while (node && !seen.has(node.id) && trail.length < 64) {
+            seen.add(node.id);
+            trail.unshift(node);
+            node = node.parent_id ? byId(node.parent_id) : null;
+          }
+          return trail;
+        };
+        const buildChip = (category, isActive) => {
+          const chip = document.createElement("button");
+          chip.type = "button";
+          chip.className = "pos-category-chip" + (isActive ? " is-active" : "");
+          chip.setAttribute("aria-pressed", isActive ? "true" : "false");
+          const fullPath = category.path || category.name;
+          chip.title = isActive ? "Showing " + fullPath : "Filter " + fullPath;
+          chip.addEventListener("click", () => api.select(category.id));
+          const color = String(category.color || "").trim();
+          const accent = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : "";
+          if (accent) {
+            const dot = document.createElement("span");
+            dot.className = "pos-category-dot";
+            if (dot.style) dot.style.backgroundColor = accent;
+            dot.setAttribute("aria-hidden", "true");
+            chip.appendChild(dot);
+          } else if (category.id === null) {
+            const icon = document.createElement("i");
+            icon.className = "bi bi-grid";
+            icon.setAttribute("aria-hidden", "true");
+            chip.appendChild(icon);
+          }
+          const label = document.createElement("span");
+          label.textContent = category.name;
+          chip.appendChild(label);
+          if (category.id !== null && children(category.id).length) {
+            const caret = document.createElement("i");
+            caret.className = "bi bi-chevron-right pos-category-caret";
+            caret.setAttribute("aria-hidden", "true");
+            chip.appendChild(caret);
+          }
+          return chip;
+        };
+        const api = {
+          get categoryId() {
+            if (state.identity !== null && state.identity !== currentIdentity()) {
+              state.categoryId = null;
+            }
+            return state.categoryId;
+          },
+          get categories() { return state.categories; },
+          render() {
+            const bar = document.getElementById(barId);
+            if (!bar) return;
+            bar.replaceChildren();
+            if (!state.categories.length) {
+              bar.hidden = true;
+              return;
+            }
+            bar.hidden = false;
+            const activeId = api.categoryId;
+            const trail = activeId === null ? [] : chain(activeId);
+            bar.appendChild(buildChip(
+              { id: null, name: "All products", color: "", path: "All products" },
+              trail.length === 0
+            ));
+            if (!trail.length) {
+              children(null).forEach((category) => bar.appendChild(buildChip(category, false)));
+              return;
+            }
+            trail.forEach((category) => {
+              const isActive = category.id === activeId;
+              const chip = buildChip(category, isActive);
+              if (!isActive) chip.className += " is-trail";
+              bar.appendChild(chip);
+            });
+            const sub = children(activeId);
+            sub.forEach((category) => bar.appendChild(buildChip(category, false)));
+            if (!sub.length) {
+              const hint = document.createElement("span");
+              hint.className = "pos-category-hint";
+              hint.textContent = "No deeper subcategories";
+              bar.appendChild(hint);
+            }
+          },
+          async load() {
+            const bar = document.getElementById(barId);
+            const token = ++state.sequence;
+            state.controller?.abort();
+            state.controller = new AbortController();
+            const identity = currentIdentity();
+            if (state.identity !== null && state.identity !== identity) {
+              state.categoryId = null;
+              state.categories = [];
+            }
+            state.identity = identity;
+            if (bar && !state.categories.length && bar.hidden) {
+              bar.hidden = false;
+              bar.innerHTML = '<span class="pos-category-hint">Loading categories…</span>';
+            }
+            try {
+              const response = await fetch("/api/categories?active_only=true&counts=false", { signal: state.controller.signal });
+              if (!response.ok) throw new Error(`HTTP ${response.status}`);
+              const rows = await response.json();
+              if (token !== state.sequence || identity !== currentIdentity() || (bar && !bar.isConnected)) return;
+              if (!Array.isArray(rows)) throw new Error("Invalid category list");
+              state.categories = rows
+                .filter((row) => row && Number(row.id) > 0 && String(row.name || "").trim())
+                .map((row) => ({
+                  id: Number(row.id),
+                  name: String(row.name).trim(),
+                  path: String(row.path || row.name).trim(),
+                  color: String(row.color || ""),
+                  parent_id: row.parent_id ? Number(row.parent_id) : null,
+                }));
+              if (state.categoryId !== null && !state.categories.some((c) => c.id === state.categoryId)) {
+                state.categoryId = null;
+              }
+              api.render();
+            } catch (error) {
+              if (token !== state.sequence || identity !== currentIdentity() || error.name === "AbortError") return;
+              state.categories = [];
+              state.categoryId = null;
+              api.render();
+            }
+          },
+          select(categoryId) {
+            const next = Number(categoryId);
+            state.identity = currentIdentity();
+            state.categoryId = Number.isFinite(next) && next > 0 ? next : null;
+            if (searchInputId) {
+              const input = document.getElementById(searchInputId);
+              if (input) input.value = "";
+            }
+            api.render();
+            if (typeof onChange === "function") onChange(state.categoryId);
+          },
+          reset() {
+            state.categoryId = null;
+            state.identity = currentIdentity();
+            api.render();
+          },
+        };
+        return api;
+      }
+
+      const moqCategoryFilter = createCategoryChipFilter({
+        barId: "moq-products-category-chips",
+        searchInputId: "moq-product-search",
+        onChange: () => loadMoqProducts(1),
+      });
+
       function clearMoqSelection() {
         moqState.selection.clear();
         renderMoqProducts(Array.from(moqState.itemsById.values()));
@@ -13357,6 +13557,7 @@
         const table = document.getElementById("moq-products-table");
         const query = (document.getElementById("moq-product-search")?.value || "").trim();
         const filter = document.getElementById("moq-product-filter")?.value || "all";
+        const categoryId = typeof moqCategoryFilter !== "undefined" ? moqCategoryFilter.categoryId : null;
         const params = new URLSearchParams({
           page: String(Math.max(1, page)),
           per_page: "25",
@@ -13365,6 +13566,7 @@
           filter,
         });
         if (query) params.set("q", query);
+        if (categoryId) params.set("category_id", String(categoryId));
         if (table) {
           table.innerHTML = '<tr><td colspan="6" class="text-center py-3"><div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Loading...</span></div></td></tr>';
         }
@@ -13555,12 +13757,15 @@
         updateMoqScopePanels();
         if (!force && moqState.loaded) return;
         moqState.loaded = true;
-        return loadMoqProducts(1);
+        const result = loadMoqProducts(1);
+        if (typeof moqCategoryFilter !== "undefined") moqCategoryFilter.load();
+        return result;
       }
 
       function refreshMoqSettings() {
         moqState.loaded = true;
         loadMoqProducts(moqState.page);
+        if (typeof moqCategoryFilter !== "undefined") moqCategoryFilter.load();
         if (currentMoqScope() === "single" && moqState.single) {
           loadMoqSingleProduct(moqState.single.id);
         }
@@ -15000,7 +15205,7 @@
         debts: () => { loadDebts(); loadCustomersForDebtModal(); },
         suppliers: () => { loadSupplierCategoryFilter(); loadSuppliers(); },
         purchases: () => { loadPOSupplierFilter(); loadPurchaseOrders(); },
-        warehouse: () => { loadWarehouseSummary(); loadWarehouseInventory(); },
+        warehouse: () => { loadWarehouseSummary(); loadWarehouseInventory(); if (typeof warehouseCategoryFilter !== "undefined") warehouseCategoryFilter.load(); },
         deliveries: () => { loadDeliveryStats(); loadDeliveries(); },
         memory: () => loadMemoryTab(),
         users: () => loadUsers(),
@@ -21069,6 +21274,16 @@
       // The Products tab can hand over a multi-selection: those rows arrive
       // already ticked, so printing labels for 30 products stays one action.
       let barcodeLabelPrefill = null;
+      const barcodeCategoryFilter = createCategoryChipFilter({
+        barId: "barcode-products-category-chips",
+        searchInputId: "barcode-product-search",
+        onChange: () => {
+          const clearButton = document.getElementById("clear-barcode-product-search");
+          if (clearButton) clearButton.hidden = true;
+          pageState.labels = 1;
+          loadProductsForBarcodeLabels();
+        },
+      });
       function showBarcodeLabelDialog(prefillIds = null) {
         if (!requireCapability("labels")) return;
         if (typeof refreshLabelPrintProfiles === "function") refreshLabelPrintProfiles();
@@ -21077,6 +21292,7 @@
           ? new Set(prefillIds.map((id) => String(id)))
           : null;
         barcodeSelectedRows.clear();
+        if (typeof barcodeCategoryFilter !== "undefined") barcodeCategoryFilter.reset();
         clearBarcodeLabelSearch();
         const modalElement = document.getElementById("barcodeLabelModal");
         // The hand-over only applies to this visit to the label picker.
@@ -21087,6 +21303,7 @@
         );
         const modal = new bootstrap.Modal(modalElement);
         loadProductsForBarcodeLabels();
+        if (typeof barcodeCategoryFilter !== "undefined") barcodeCategoryFilter.load();
         modal.show();
       }
 
@@ -21112,8 +21329,10 @@
           `;
 
         const query = (document.getElementById("barcode-product-search")?.value || "").trim();
+        const categoryId = typeof barcodeCategoryFilter !== "undefined" ? barcodeCategoryFilter.categoryId : null;
         const params = new URLSearchParams({view: "management", per_page: "30"});
         if (query) params.set("q", query);
+        if (categoryId) params.set("category_id", String(categoryId));
         const request = beginInventoryPage("labels", params, "barcode-products-pagination", loadProductsForBarcodeLabels);
         return fetch(`/api/products?${params}`)
           .then(async response => {
@@ -29460,7 +29679,163 @@
       // across tab switches and only a full page reload cleared it.
       let purchaseOrderSaving = false;
       let purchaseOrderSaveButtonHtml = null;
-      const poProductPicker = {selected: new Map(), items: [], sequence: 0, controller: null, identity: null};
+      const poProductPicker = {
+        selected: new Map(),
+        items: [],
+        sequence: 0,
+        controller: null,
+        identity: null,
+        categories: [],
+        categoryId: null,
+        categorySequence: 0,
+        categoryController: null,
+      };
+
+      function poCategoryById(categoryId) {
+        const target = Number(categoryId);
+        return (poProductPicker.categories || []).find(category => category.id === target) || null;
+      }
+
+      function poCategoryChildren(categoryId) {
+        const parentId = categoryId === null ? null : Number(categoryId);
+        return (poProductPicker.categories || []).filter(category => (category.parent_id ?? null) === parentId);
+      }
+
+      function poCategoryChain(categoryId) {
+        const chain = [];
+        const seen = new Set();
+        let node = poCategoryById(categoryId);
+        while (node && !seen.has(node.id) && chain.length < 64) {
+          seen.add(node.id);
+          chain.unshift(node);
+          node = node.parent_id ? poCategoryById(node.parent_id) : null;
+        }
+        return chain;
+      }
+
+      function buildPurchaseOrderCategoryChip(category, isActive) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "pos-category-chip" + (isActive ? " is-active" : "");
+        chip.setAttribute("aria-pressed", isActive ? "true" : "false");
+        const fullPath = category.path || category.name;
+        chip.title = isActive ? "Showing " + fullPath : "Filter " + fullPath;
+        chip.addEventListener("click", () => setPurchaseOrderCategoryFilter(category.id));
+        const color = String(category.color || "").trim();
+        const accent = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? color : "";
+        if (accent) {
+          const dot = document.createElement("span");
+          dot.className = "pos-category-dot";
+          if (dot.style) dot.style.backgroundColor = accent;
+          dot.setAttribute("aria-hidden", "true");
+          chip.appendChild(dot);
+        } else if (category.id === null) {
+          const icon = document.createElement("i");
+          icon.className = "bi bi-grid";
+          icon.setAttribute("aria-hidden", "true");
+          chip.appendChild(icon);
+        }
+        const label = document.createElement("span");
+        label.textContent = category.name;
+        chip.appendChild(label);
+        if (category.id !== null && poCategoryChildren(category.id).length) {
+          const caret = document.createElement("i");
+          caret.className = "bi bi-chevron-right pos-category-caret";
+          caret.setAttribute("aria-hidden", "true");
+          chip.appendChild(caret);
+        }
+        return chip;
+      }
+
+      function renderPurchaseOrderCategoryChips() {
+        const bar = document.getElementById("po-products-category-chips");
+        if (!bar) return;
+        bar.replaceChildren();
+        const categories = poProductPicker.categories || [];
+        if (!categories.length) {
+          bar.hidden = true;
+          return;
+        }
+        bar.hidden = false;
+
+        const activeId = poProductPicker.categoryId ?? null;
+        const trail = activeId === null ? [] : poCategoryChain(activeId);
+        bar.appendChild(buildPurchaseOrderCategoryChip(
+          { id: null, name: "All products", color: "", path: "All products" },
+          trail.length === 0
+        ));
+        if (!trail.length) {
+          poCategoryChildren(null).forEach(category => {
+            bar.appendChild(buildPurchaseOrderCategoryChip(category, false));
+          });
+          return;
+        }
+        trail.forEach(category => {
+          const isActive = category.id === activeId;
+          const chip = buildPurchaseOrderCategoryChip(category, isActive);
+          if (!isActive) chip.className += " is-trail";
+          bar.appendChild(chip);
+        });
+        const children = poCategoryChildren(activeId);
+        children.forEach(category => {
+          bar.appendChild(buildPurchaseOrderCategoryChip(category, false));
+        });
+        if (!children.length) {
+          const hint = document.createElement("span");
+          hint.className = "pos-category-hint";
+          hint.textContent = "No deeper subcategories";
+          bar.appendChild(hint);
+        }
+      }
+
+      async function loadPurchaseOrderCategories() {
+        const bar = document.getElementById("po-products-category-chips");
+        const token = ++poProductPicker.categorySequence;
+        poProductPicker.categoryController?.abort();
+        poProductPicker.categoryController = new AbortController();
+        const identity = inventoryIdentity();
+        if (bar && !(poProductPicker.categories || []).length && bar.hidden) {
+          bar.hidden = false;
+          bar.innerHTML = '<span class="pos-category-hint">Loading categories…</span>';
+        }
+        try {
+          const response = await fetch("/api/categories?active_only=true&counts=false", {signal: poProductPicker.categoryController.signal});
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const rows = await response.json();
+          if (token !== poProductPicker.categorySequence || identity !== inventoryIdentity() || (bar && !bar.isConnected)) return;
+          if (!Array.isArray(rows)) throw new Error("Invalid category list");
+          poProductPicker.categories = rows
+            .filter(row => row && Number(row.id) > 0 && String(row.name || "").trim())
+            .map(row => ({
+              id: Number(row.id),
+              name: String(row.name).trim(),
+              path: String(row.path || row.name).trim(),
+              color: String(row.color || ""),
+              parent_id: row.parent_id ? Number(row.parent_id) : null,
+            }));
+          if (poProductPicker.categoryId !== null &&
+              !poProductPicker.categories.some(category => category.id === poProductPicker.categoryId)) {
+            poProductPicker.categoryId = null;
+          }
+          renderPurchaseOrderCategoryChips();
+        } catch (error) {
+          if (token !== poProductPicker.categorySequence || identity !== inventoryIdentity() || error.name === "AbortError") return;
+          poProductPicker.categories = [];
+          poProductPicker.categoryId = null;
+          renderPurchaseOrderCategoryChips();
+        }
+      }
+
+      function setPurchaseOrderCategoryFilter(categoryId) {
+        const next = Number(categoryId);
+        poProductPicker.categoryId = Number.isFinite(next) && next > 0 ? next : null;
+        // A category tap means "show me this shelf": clear leftover search text
+        // so products in the newly selected category are immediately visible.
+        const searchInput = document.getElementById("po-products-search");
+        if (searchInput) searchInput.value = "";
+        renderPurchaseOrderCategoryChips();
+        loadPurchaseOrderProducts();
+      }
 
       async function loadPurchaseOrderProducts() {
         const token = ++poProductPicker.sequence;
@@ -29474,6 +29849,7 @@
         status.textContent = "Searching…";
         try {
           const params = new URLSearchParams({limit: "30", q: document.getElementById("po-products-search").value.trim()});
+          if (poProductPicker.categoryId) params.set("category_id", String(poProductPicker.categoryId));
           const response = await fetch(`/api/purchase_orders/products?${params}`, {signal: poProductPicker.controller.signal});
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const items = await response.json();
@@ -29573,9 +29949,12 @@
 
         addPurchaseOrderItemRow();
         poProductPicker.selected.clear();
+        poProductPicker.categoryId = null;
         poProductPicker.identity = inventoryIdentity();
         document.getElementById("po-products-search").value = "";
+        if (typeof renderPurchaseOrderCategoryChips === "function") renderPurchaseOrderCategoryChips();
         loadPurchaseOrderProducts();
+        if (typeof loadPurchaseOrderCategories === "function") loadPurchaseOrderCategories();
       }
 
       function addPurchaseOrderItemRow(product = null) {
@@ -30489,6 +30868,15 @@
           .catch((e) => console.error("Error loading warehouse summary", e));
       }
 
+      const warehouseCategoryFilter = createCategoryChipFilter({
+        barId: "warehouse-category-chips",
+        searchInputId: "warehouse-search",
+        onChange: () => {
+          pageState.warehouse = 1;
+          loadWarehouseInventory();
+        },
+      });
+
       function loadWarehouseInventory() {
         syncWarehouseSelectionIdentity();
         warehousePageItems = [];
@@ -30499,9 +30887,11 @@
         const params = new URLSearchParams();
         const search = (document.getElementById("warehouse-search")?.value || "").trim();
         const lowStock = (document.getElementById("warehouse-low-stock-filter")?.value || "").trim();
+        const categoryId = typeof warehouseCategoryFilter !== "undefined" ? warehouseCategoryFilter.categoryId : null;
         
         if (search) params.set("q", search);
         if (lowStock) params.set("low_stock", lowStock);
+        if (categoryId) params.set("category_id", String(categoryId));
 
         params.set("view", "register");
         params.set("per_page", "30");
@@ -30577,6 +30967,7 @@
       function clearWarehouseFilters() {
         document.getElementById("warehouse-search").value = "";
         document.getElementById("warehouse-low-stock-filter").value = "";
+        if (typeof warehouseCategoryFilter !== "undefined") warehouseCategoryFilter.reset();
         pageState.warehouse = 1;
         loadWarehouseInventory();
       }
@@ -30647,8 +31038,10 @@
 
         const search = (document.getElementById("warehouse-search")?.value || "").trim();
         const lowStock = (document.getElementById("warehouse-low-stock-filter")?.value || "").trim();
+        const categoryId = typeof warehouseCategoryFilter !== "undefined" ? warehouseCategoryFilter.categoryId : null;
         if (search) params.set("q", search);
         if (lowStock) params.set("low_stock", lowStock);
+        if (categoryId) params.set("category_id", String(categoryId));
 
         return openReportDownload(`/api/warehouse/export?${params.toString()}`);
       }

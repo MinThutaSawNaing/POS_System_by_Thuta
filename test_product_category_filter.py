@@ -54,8 +54,33 @@ def test_subtree_management_cursor_and_legacy(world, tree):
 def test_reject_stale_or_foreign_filters(world, tree, category):
     value = tree.get(category, category)
     c = client(world)
-    for endpoint in ['/api/products?view=management', '/api/products?page=1&per_page=10', '/api/products/export?format=xlsx']:
+    for endpoint in [
+        '/api/products?view=management',
+        '/api/products?page=1&per_page=10',
+        '/api/products/export?format=xlsx',
+        '/api/purchase_orders/products?limit=30',
+        '/api/settings/moq/products?page=1&per_page=25',
+        '/api/warehouse?view=register&per_page=30',
+    ]:
         assert c.get(f'{endpoint}&category_id={value}').status_code == 400
+
+
+def test_purchase_order_products_category_subtree_and_search(world, tree):
+    c = client(world)
+    root_rows = c.get(f"/api/purchase_orders/products?limit=30&category_id={tree['root']}").get_json()
+    assert {row['id'] for row in root_rows} == set(tree['ids'][:3])
+    child_rows = c.get(f"/api/purchase_orders/products?limit=30&category_id={tree['child']}").get_json()
+    assert {row['id'] for row in child_rows} == set(tree['ids'][1:3])
+    assert c.get(f"/api/purchase_orders/products?limit=30&category_id={tree['root']}&q=NoSuchFilterProduct").get_json() == []
+
+
+def test_moq_products_category_subtree_and_search(world, tree):
+    c = client(world)
+    root_rows = c.get(f"/api/settings/moq/products?page=1&per_page=25&category_id={tree['root']}").get_json()['items']
+    assert {row['id'] for row in root_rows} == set(tree['ids'][:3])
+    child_rows = c.get(f"/api/settings/moq/products?page=1&per_page=25&category_id={tree['child']}").get_json()['items']
+    assert {row['id'] for row in child_rows} == set(tree['ids'][1:3])
+    assert c.get(f"/api/settings/moq/products?page=1&per_page=25&category_id={tree['root']}&q=NoSuchFilterProduct").get_json()['items'] == []
 
 
 def test_exports_intersect_selection_and_category_and_reject_all_branch_scope(world, tree):

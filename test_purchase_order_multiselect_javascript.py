@@ -15,9 +15,15 @@ PICKER = (
     "updatePurchaseOrderProductCount", "selectPurchaseOrderProducts",
     "addSelectedPurchaseOrderProducts",
 )
+CATEGORY_PICKER = PICKER + (
+    "poCategoryById", "poCategoryChildren", "poCategoryChain",
+    "buildPurchaseOrderCategoryChip", "renderPurchaseOrderCategoryChips",
+    "loadPurchaseOrderCategories", "setPurchaseOrderCategoryFilter",
+)
 SETUP = r"""
 const poProductPicker = {selected:new Map(), items:[], sequence:0, controller:null,
-  identity:inventoryIdentity()};
+  identity:inventoryIdentity(), categories:[], categoryId:null,
+  categorySequence:0, categoryController:null};
 let purchaseOrderSaving = false, authorized = true;
 function requireCapability() { return authorized; }
 const first = {id:1, name:'Coffee <dark>', branch_name:'One', price:7, cost:3.25};
@@ -161,3 +167,98 @@ console.log(JSON.stringify({payload, requests:requestCount}));
         {"product_id": 3, "ordered_qty": 6, "unit_cost": 4.5},
         {"product_id": 9, "ordered_qty": 2, "unit_cost": 7.25},
     ]
+
+
+def test_category_chips_drill_down_filter_and_preserve_selections():
+    run_js(CATEGORY_PICKER, r"""
+const loadCats = loadPurchaseOrderCategories();
+assert.equal(pending[0].url, '/api/categories?active_only=true&counts=false');
+reply(0, [
+  {id:10, name:'Drinks', path:'Drinks', color:'#0088ff', parent_id:null},
+  {id:11, name:'Cold Drinks', path:'Drinks / Cold Drinks', color:'', parent_id:10},
+  {id:20, name:'Snacks', path:'Snacks', color:'not-a-hex', parent_id:null},
+]);
+await loadCats;
+const bar = elements['po-products-category-chips'];
+assert.equal(bar.hidden, false);
+assert.deepEqual(bar.children.map(c => c.children.find(n => n.tagName === 'SPAN' && n.textContent)?.textContent),
+  ['All products', 'Drinks', 'Snacks']);
+assert.equal(bar.children[0].attributes['aria-pressed'], 'true');
+
+poProductPicker.selected.set('1', first);
+document.getElementById('po-products-search').value = 'stale';
+bar.children[1].emit('click');
+assert.equal(poProductPicker.categoryId, 10);
+assert.equal(elements['po-products-search'].value, '');
+const drinksUrl = new URL(pending[1].url, 'https://test');
+assert.equal(drinksUrl.searchParams.get('category_id'), '10');
+assert.equal(drinksUrl.searchParams.get('q'), '');
+reply(1, [second]); await tick();
+assert.equal(poProductPicker.selected.has('1'), true);
+selectPurchaseOrderProducts(true);
+assert.deepEqual([...poProductPicker.selected.keys()], ['1', '2']);
+
+// Breadcrumb + child level: All products, Drinks (active), Cold Drinks
+assert.equal(bar.children.length, 3);
+assert.ok(bar.children[1].className.includes('is-active'));
+bar.children[2].emit('click');
+assert.equal(poProductPicker.categoryId, 11);
+assert.equal(new URL(pending[2].url, 'https://test').searchParams.get('category_id'), '11');
+reply(2, []); await tick();
+assert.ok(bar.children[1].className.includes('is-trail'));
+assert.ok(bar.children[2].className.includes('is-active'));
+assert.equal(bar.children[3].textContent, 'No deeper subcategories');
+
+// Typing search while category is active sends both q and category_id.
+elements['po-products-search'].value = 'Cola';
+const combined = loadPurchaseOrderProducts();
+const combinedUrl = new URL(pending[3].url, 'https://test');
+assert.equal(combinedUrl.searchParams.get('q'), 'Cola');
+assert.equal(combinedUrl.searchParams.get('category_id'), '11');
+reply(3, []); await combined;
+
+// Clicking All products resets category_id while preserving selected items.
+bar.children[0].emit('click');
+assert.equal(poProductPicker.categoryId, null);
+assert.equal(new URL(pending[4].url, 'https://test').searchParams.has('category_id'), false);
+reply(4, [first, second]); await tick();
+assert.deepEqual([...poProductPicker.selected.keys()], ['1', '2']);
+""")
+
+
+def test_reusable_category_chip_filter_drills_down_clears_search_and_resets_on_branch_change():
+    run_js(("createCategoryChipFilter",), r"""
+const changes = [];
+const filter = createCategoryChipFilter({
+  barId: 'shared-category-chips',
+  searchInputId: 'shared-search',
+  onChange: (id) => changes.push(id),
+});
+const load = filter.load();
+assert.equal(pending[0].url, '/api/categories?active_only=true&counts=false');
+reply(0, [
+  {id:30, name:'Beverages', path:'Beverages', color:'#123456', parent_id:null},
+  {id:31, name:'Tea', path:'Beverages / Tea', color:'', parent_id:30},
+]);
+await load;
+const bar = elements['shared-category-chips'];
+assert.equal(bar.hidden, false);
+assert.equal(bar.children.length, 2);
+
+document.getElementById('shared-search').value = 'old query';
+bar.children[1].emit('click');
+assert.equal(filter.categoryId, 30);
+assert.equal(document.getElementById('shared-search').value, '');
+assert.deepEqual(changes, [30]);
+assert.equal(bar.children.length, 3);
+
+bar.children[2].emit('click');
+assert.equal(filter.categoryId, 31);
+assert.deepEqual(changes, [30, 31]);
+
+// Switching branches automatically invalidates the branch-local category ID.
+currentBranch = {id: 99};
+assert.equal(filter.categoryId, null);
+filter.reset();
+assert.equal(filter.categoryId, null);
+""")

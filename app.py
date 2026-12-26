@@ -5197,6 +5197,7 @@ def api_moq_products():
     stock = func.coalesce(Product.stock, 0)
     moq = func.coalesce(Product.reorder_point, 0)
     query = Product.query.filter(Product.branch_id == branch_id)
+    query = filter_product_category(query, branch_id)
     if status_filter == 'low':
         query = query.filter(Product.reorder_enabled.is_(True), stock <= moq)
     elif status_filter == 'unset':
@@ -11973,6 +11974,7 @@ def api_purchase_order_products():
     if exact_id:
         query = query.filter(Product.id == bounded_integer('id', 1, 2147483647))
     else:
+        query = filter_product_category(query, get_current_branch_id())
         search = (request.args.get('q') or '').strip()
         if search:
             query = query.filter(Product.id.in_(product_lookup_candidates(search)))
@@ -12947,6 +12949,7 @@ def api_supplier_products(supplier_id):
 
 def warehouse_inventory_query(search_query='', low_stock=False, *, prefix=False, page_bound=False):
     query = WarehouseInventory.query.join(Product).filter(WarehouseInventory.quantity > 0)
+    query = filter_product_category(query, get_current_branch_id())
     if low_stock:
         query = query.filter(WarehouseInventory.quantity <= LOW_STOCK_THRESHOLD)
     if search_query:
