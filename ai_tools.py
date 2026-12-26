@@ -1126,7 +1126,7 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "get_shift_summary": {
         "name": "get_shift_summary",
-        "description": "List cashier shifts in the active branch with open/closed counts, expected vs counted cash, cash variance/gap, sales, and refunds.",
+        "description": "List cashier shifts in the active branch with open/closed counts, clock-in/clock-out times, shift duration, expected vs counted cash, cash variance/gap, sales, and refunds.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -1159,7 +1159,7 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
     },
     "get_shift_details": {
         "name": "get_shift_details",
-        "description": "Get detailed financials, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.",
+        "description": "Get detailed financials, shift duration, clock-in/clock-out times, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -1171,6 +1171,48 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
                 "shift_number": {
                     "type": "string",
                     "description": "Shift number (e.g. SHF-20261209-001)"
+                }
+            },
+            "required": []
+        }
+    },
+    "get_employee_shift_kpi": {
+        "name": "get_employee_shift_kpi",
+        "description": "Calculate employee shift attendance, punctuality (on-time vs late clock-ins and early clock-outs), working hours, overtime/undertime, long-shift or unclosed-shift working-condition flags, sales productivity (sales per shift and per hour), and cash drawer accuracy KPIs in the active branch.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "start_date": {
+                    "type": "string",
+                    "description": "Optional start date filter in YYYY-MM-DD format (Asia/Yangon)"
+                },
+                "end_date": {
+                    "type": "string",
+                    "description": "Optional end date filter in YYYY-MM-DD format (Asia/Yangon)"
+                },
+                "employee": {
+                    "type": "string",
+                    "description": "Optional employee/cashier username filter (case-insensitive substring match)"
+                },
+                "expected_start_time": {
+                    "type": "string",
+                    "description": "Optional scheduled shift start time in 24-hour HH:MM format (Asia/Yangon, e.g. '09:00') to score on-time vs late clock-ins"
+                },
+                "expected_end_time": {
+                    "type": "string",
+                    "description": "Optional scheduled shift end time in 24-hour HH:MM format (Asia/Yangon, e.g. '18:00') to detect early clock-outs"
+                },
+                "expected_shift_hours": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 24,
+                    "description": "Standard expected shift duration in hours (default: 8) used to compute overtime, undertime, and long-shift flags"
+                },
+                "grace_minutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 120,
+                    "description": "Grace window in minutes before a clock-in is marked late or clock-out marked early (default: 10)"
                 }
             },
             "required": []
@@ -1476,8 +1518,9 @@ _TOOL_META = {
     "update_scheduled_report":         ("reports",     True,      "Change a scheduled report's time, frequency, format, recipient or pauses it.", "small"),
     "cancel_scheduled_report":         ("reports",     True,      "Stop a scheduled report email permanently.", "small"),
     # --- shifts, accounting, MOQ reminders, catalog diff/versioning, GRNs/invoices, receipts ---
-    "get_shift_summary":               ("shifts",      False,     "List active-branch cashier shifts with open/closed counts, expected/counted cash, and variances.", "medium"),
-    "get_shift_details":               ("shifts",      False,     "Detailed shift financials, cash received/change/refunds, payment breakdown, and transactions.", "medium"),
+    "get_shift_summary":               ("shifts",      False,     "List active-branch cashier shifts with open/closed counts, durations, expected/counted cash, and variances.", "medium"),
+    "get_shift_details":               ("shifts",      False,     "Detailed shift financials, duration, cash received/change/refunds, payment breakdown, and transactions.", "medium"),
+    "get_employee_shift_kpi":          ("shifts",      False,     "Calculate employee shift KPIs: attendance, punctuality/on-time rate, hours, overtime, working conditions, sales/hour, and cash accuracy.", "medium"),
     "get_ledger_status":               ("accounting",  False,     "Check accrual accounting activation status, start date, lock date, currency, and ledger counts.", "small"),
     "get_financial_statement":         ("accounting",  False,     "Live accrual accounting Profit & Loss, Balance Sheet, or Trial Balance statement.", "medium"),
     "get_fifo_inventory_valuation":    ("accounting",  False,     "Live FIFO inventory valuation (quantity and cost value) from accrual accounting layers.", "medium"),
@@ -1613,9 +1656,11 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
     "list_scheduled_reports":
         "count, tasks[] {task_id, report, format, send_time, frequency}",
     "get_shift_summary":
-        "summary {open_count, closed_count, today_count, total_count}, shifts[] {shift_id, shift_number, username, status, expected_cash, closing_cash, cash_variance, total_sales}",
+        "summary {open_count, closed_count, today_count, total_count}, shifts[] {shift_id, shift_number, username, user_role, status, opened_at_local, closed_at_local, duration_display, expected_cash, closing_cash, cash_variance, total_sales}",
     "get_shift_details":
-        "shift_id, shift_number, username, status, opening_cash, expected_cash, closing_cash, cash_variance, total_sales, cash_received_total, change_given_total, cash_refunds_total",
+        "shift_id, shift_number, username, user_role, status, opened_at_local, closed_at_local, duration_display, opening_cash, expected_cash, closing_cash, cash_variance, total_sales, cash_received_total, change_given_total, cash_refunds_total",
+    "get_employee_shift_kpi":
+        "summary {total_shifts, open_shifts, closed_shifts, employee_count, total_hours, total_hours_display, total_sales, net_cash_variance, gap_shifts, cash_accuracy_rate_pct}, schedule_criteria, employees[] {username, role, shift_count, days_worked, total_hours, total_hours_display, avg_shift_hours, avg_clock_in_time, avg_clock_out_time, on_time_count, late_count, punctuality_rate_pct, early_leave_count, overtime_shifts, total_overtime_hours, sales_count, total_sales, sales_per_hour, cash_accuracy_rate_pct, net_cash_variance, working_condition_notes}",
     "get_ledger_status":
         "activated, start_date, currency, locked_through, journal_count, open_payables_count, fixed_assets_count",
     "get_financial_statement":
@@ -4666,6 +4711,39 @@ class AITools:
     # Goods Receipts (GRNs), Purchase Invoices, and Branch Receipt Profile
     # =========================================================================
 
+    @staticmethod
+    def _format_shift_duration(seconds: Any) -> str:
+        try:
+            total_sec = max(0, int(seconds or 0))
+        except (TypeError, ValueError):
+            total_sec = 0
+        hours, rem = divmod(total_sec, 3600)
+        minutes = rem // 60
+        if hours > 0:
+            return f"{hours}h {minutes}m"
+        return f"{minutes}m"
+
+    @staticmethod
+    def _parse_hhmm_minutes(raw_time: Optional[str], label: str) -> Optional[int]:
+        if raw_time is None or not str(raw_time).strip():
+            return None
+        text = str(raw_time).strip()
+        parts = text.split(':')
+        if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+            raise ValueError(f"{label} must be in 24-hour HH:MM format (e.g. '09:00').")
+        hh, mm = int(parts[0]), int(parts[1])
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            raise ValueError(f"{label} must be a valid 24-hour time between 00:00 and 23:59.")
+        return hh * 60 + mm
+
+    @staticmethod
+    def _format_minutes_hhmm(avg_minutes: Optional[float]) -> Optional[str]:
+        if avg_minutes is None:
+            return None
+        total = int(round(avg_minutes)) % (24 * 60)
+        hh, mm = divmod(total, 60)
+        return f"{hh:02d}:{mm:02d}"
+
     def get_shift_summary(self, status: Optional[str] = None,
                           start_date: Optional[str] = None,
                           end_date: Optional[str] = None,
@@ -4717,13 +4795,17 @@ class AITools:
 
         shifts = []
         for item in data.get('items', []):
+            dur_sec = int(item.get("duration_seconds") or 0)
             shifts.append({
                 "shift_id": item.get("id"),
                 "shift_number": item.get("shift_number"),
                 "username": item.get("username"),
+                "user_role": item.get("user_role"),
                 "status": item.get("status"),
                 "opened_at_local": item.get("opened_at_local"),
                 "closed_at_local": item.get("closed_at_local"),
+                "duration_seconds": dur_sec,
+                "duration_display": self._format_shift_duration(dur_sec),
                 "opening_cash": money_str(item.get("opening_cash")),
                 "expected_cash": money_str(item.get("expected_cash")) if item.get("expected_cash") is not None else None,
                 "closing_cash": money_str(item.get("closing_cash")) if item.get("closing_cash") is not None else None,
@@ -4738,6 +4820,7 @@ class AITools:
                 "change_given_total": money_str(item.get("change_given_total")) if item.get("change_given_total") is not None else None,
                 "cash_refunds_total": money_str(item.get("cash_refunds_total")) if item.get("cash_refunds_total") is not None else None,
                 "refunds_total": money_str(item.get("refunds_total")) if item.get("refunds_total") is not None else None,
+                "opening_notes": item.get("opening_notes"),
                 "closing_notes": item.get("closing_notes"),
             })
         return self._scope({
@@ -4769,15 +4852,19 @@ class AITools:
             include_transactions=True,
             blind=False,
         )
+        dur_sec = int(data.get("duration_seconds") or 0)
         return self._scope({
             "shift_id": data.get("id"),
             "shift_number": data.get("shift_number"),
             "username": data.get("username"),
+            "user_role": data.get("user_role"),
             "branch_name": data.get("branch_name"),
             "status": data.get("status"),
             "opened_at_local": data.get("opened_at_local"),
             "closed_at_local": data.get("closed_at_local"),
             "closed_by_username": data.get("closed_by_username"),
+            "duration_seconds": dur_sec,
+            "duration_display": self._format_shift_duration(dur_sec),
             "opening_cash": money_str(data.get("opening_cash")),
             "expected_cash": money_str(data.get("expected_cash")) if data.get("expected_cash") is not None else None,
             "closing_cash": money_str(data.get("closing_cash")) if data.get("closing_cash") is not None else None,
@@ -4798,6 +4885,380 @@ class AITools:
             "closing_notes": data.get("closing_notes"),
             "recent_sales_count": len(data.get("sales") or []),
             "recent_returns_count": len(data.get("returns") or []),
+        })
+
+    def get_employee_shift_kpi(
+        self,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        employee: Optional[str] = None,
+        expected_start_time: Optional[str] = None,
+        expected_end_time: Optional[str] = None,
+        expected_shift_hours: float = 8.0,
+        grace_minutes: int = 10,
+    ) -> Dict[str, Any]:
+        """Calculate employee shift attendance, punctuality, working conditions, and KPIs."""
+        shift_ops = self._get_model('shift_operations')
+        CashierShift = self._get_model('CashierShift')
+        if not shift_ops or not CashierShift:
+            return {"error": "Cashier shift tracking is unavailable in this environment."}
+
+        try:
+            exp_start_min = self._parse_hhmm_minutes(expected_start_time, "expected_start_time")
+            exp_end_min = self._parse_hhmm_minutes(expected_end_time, "expected_end_time")
+        except ValueError as exc:
+            return {"error": str(exc)}
+
+        try:
+            exp_hours = float(expected_shift_hours if expected_shift_hours is not None else 8.0)
+        except (TypeError, ValueError):
+            return {"error": "expected_shift_hours must be a valid number between 1 and 24."}
+        if not (1.0 <= exp_hours <= 24.0):
+            return {"error": "expected_shift_hours must be between 1 and 24."}
+
+        try:
+            grace = int(grace_minutes if grace_minutes is not None else 10)
+        except (TypeError, ValueError):
+            return {"error": "grace_minutes must be an integer between 0 and 120."}
+        if not (0 <= grace <= 120):
+            return {"error": "grace_minutes must be between 0 and 120."}
+
+        scope = trusted_tool_context(self.context)
+        actor_role = (scope.get('role') or self.context.get('role') or 'manager').strip().lower()
+        actor_user_id = scope.get('user_id') or self.context.get('user_id')
+        branch_id = self._branch_id()
+
+        class _ShiftArgs(dict):
+            def get(self, key, default=None, type=None):
+                val = super().get(key, default)
+                if val is None or type is None:
+                    return val
+                try:
+                    return type(val)
+                except (TypeError, ValueError):
+                    return default
+
+        # Collect up to 500 matching shifts across pages (100 per page max in list_shifts)
+        emp_filter = (employee or '').strip().lower()
+        all_items: List[Dict[str, Any]] = []
+        for page_num in range(1, 6):
+            raw_args = _ShiftArgs({
+                'page': page_num,
+                'per_page': 100,
+                'status': '',
+                'start': (start_date or '').strip(),
+                'end': (end_date or '').strip(),
+                'q': '',
+                'scope': 'current',
+            })
+            try:
+                page_data = shift_ops.list_shifts(
+                    self.db, self.models,
+                    actor_user_id=actor_user_id,
+                    actor_role=actor_role,
+                    branch_id=branch_id,
+                    args=raw_args,
+                )
+            except Exception as exc:
+                return {"error": str(exc)}
+            page_items = page_data.get('items', [])
+            all_items.extend(page_items)
+            if page_num >= int(page_data.get('total_pages') or 1) or not page_items:
+                break
+
+        if emp_filter:
+            all_items = [
+                it for it in all_items
+                if emp_filter in (it.get('username') or '').lower()
+            ]
+
+        long_shift_threshold = max(exp_hours + 2.0, 10.0)
+        grace_hours = grace / 60.0
+
+        total_seconds = 0
+        total_sales_dec = Decimal('0.00')
+        total_sales_count = 0
+        net_variance_dec = Decimal('0.00')
+        open_shifts_total = 0
+        closed_shifts_total = 0
+        gap_shifts_total = 0
+
+        emp_groups: Dict[str, Dict[str, Any]] = {}
+
+        for item in all_items:
+            username = item.get('username') or f"Staff #{item.get('user_id')}"
+            role = item.get('user_role') or 'staff'
+            status = (item.get('status') or '').strip().lower()
+            dur_sec = max(0, int(item.get('duration_seconds') or 0))
+            dur_hours = dur_sec / 3600.0
+            unlocked = item.get('report_unlocked') is not False
+
+            total_seconds += dur_sec
+            if status == 'open':
+                open_shifts_total += 1
+            else:
+                closed_shifts_total += 1
+
+            grp = emp_groups.setdefault(username, {
+                'username': username,
+                'role': role,
+                'shift_count': 0,
+                'open_shifts': 0,
+                'closed_shifts': 0,
+                'days_set': set(),
+                'total_seconds': 0,
+                'durations_hours': [],
+                'first_clock_in': None,
+                'last_clock_out': None,
+                'clock_in_minutes': [],
+                'clock_out_minutes': [],
+                'on_time_count': 0,
+                'late_count': 0,
+                'late_minutes_total': 0.0,
+                'early_leave_count': 0,
+                'overtime_shifts': 0,
+                'undertime_shifts': 0,
+                'total_overtime_hours': 0.0,
+                'long_shift_count': 0,
+                'unclosed_shift_count': 0,
+                'sales_count': 0,
+                'returns_count': 0,
+                'total_sales': Decimal('0.00'),
+                'net_variance': Decimal('0.00'),
+                'total_shortage': Decimal('0.00'),
+                'total_overage': Decimal('0.00'),
+                'gap_shifts': 0,
+            })
+
+            grp['shift_count'] += 1
+            grp['total_seconds'] += dur_sec
+            grp['durations_hours'].append(dur_hours)
+            if status == 'open':
+                grp['open_shifts'] += 1
+                if dur_hours > 12.0:
+                    grp['unclosed_shift_count'] += 1
+            else:
+                grp['closed_shifts'] += 1
+
+            opened_str = item.get('opened_at_local')
+            closed_str = item.get('closed_at_local')
+            opened_dt = None
+            closed_dt = None
+            if opened_str:
+                if grp['first_clock_in'] is None or opened_str < grp['first_clock_in']:
+                    grp['first_clock_in'] = opened_str
+                try:
+                    opened_dt = datetime.strptime(opened_str, '%Y-%m-%d %H:%M:%S')
+                    grp['days_set'].add(opened_dt.strftime('%Y-%m-%d'))
+                    in_min = opened_dt.hour * 60 + opened_dt.minute + opened_dt.second / 60.0
+                    grp['clock_in_minutes'].append(in_min)
+                    if exp_start_min is not None:
+                        diff = in_min - exp_start_min
+                        if diff <= grace:
+                            grp['on_time_count'] += 1
+                        else:
+                            grp['late_count'] += 1
+                            grp['late_minutes_total'] += diff
+                except ValueError:
+                    pass
+
+            if closed_str:
+                if grp['last_clock_out'] is None or closed_str > grp['last_clock_out']:
+                    grp['last_clock_out'] = closed_str
+                try:
+                    closed_dt = datetime.strptime(closed_str, '%Y-%m-%d %H:%M:%S')
+                    out_min = closed_dt.hour * 60 + closed_dt.minute + closed_dt.second / 60.0
+                    grp['clock_out_minutes'].append(out_min)
+                    if exp_end_min is not None and opened_dt is not None:
+                        if closed_dt.date() == opened_dt.date():
+                            early_diff = exp_end_min - out_min
+                            if early_diff > grace:
+                                grp['early_leave_count'] += 1
+                except ValueError:
+                    pass
+
+            if dur_hours > exp_hours + grace_hours:
+                grp['overtime_shifts'] += 1
+                grp['total_overtime_hours'] += (dur_hours - exp_hours)
+            elif status == 'closed' and dur_hours < max(0.0, exp_hours - grace_hours):
+                grp['undertime_shifts'] += 1
+
+            if dur_hours > long_shift_threshold:
+                grp['long_shift_count'] += 1
+
+            if unlocked:
+                s_count = int(item.get('sales_count') or 0)
+                r_count = int(item.get('returns_count') or 0)
+                s_total = money_dec(item.get('total_sales') or 0)
+                grp['sales_count'] += s_count
+                grp['returns_count'] += r_count
+                grp['total_sales'] += s_total
+                total_sales_count += s_count
+                total_sales_dec += s_total
+
+                raw_var = item.get('cash_variance')
+                if raw_var is not None:
+                    var_dec = money_dec(raw_var)
+                    grp['net_variance'] += var_dec
+                    net_variance_dec += var_dec
+                    if var_dec < Decimal('0.00'):
+                        grp['total_shortage'] += abs(var_dec)
+                    elif var_dec > Decimal('0.00'):
+                        grp['total_overage'] += var_dec
+                if item.get('has_gap'):
+                    grp['gap_shifts'] += 1
+                    gap_shifts_total += 1
+
+        employees_out: List[Dict[str, Any]] = []
+        for grp in sorted(emp_groups.values(), key=lambda g: (-g['shift_count'], g['username'].lower())):
+            emp_hours = grp['total_seconds'] / 3600.0
+            shift_count = grp['shift_count']
+            closed_cnt = grp['closed_shifts']
+            avg_hours = round(emp_hours / shift_count, 2) if shift_count > 0 else 0.0
+            longest_h = round(max(grp['durations_hours']), 2) if grp['durations_hours'] else 0.0
+            shortest_h = round(min(grp['durations_hours']), 2) if grp['durations_hours'] else 0.0
+
+            avg_in = (
+                self._format_minutes_hhmm(sum(grp['clock_in_minutes']) / len(grp['clock_in_minutes']))
+                if grp['clock_in_minutes'] else None
+            )
+            avg_out = (
+                self._format_minutes_hhmm(sum(grp['clock_out_minutes']) / len(grp['clock_out_minutes']))
+                if grp['clock_out_minutes'] else None
+            )
+
+            checked_punct = grp['on_time_count'] + grp['late_count']
+            punct_pct = (
+                round((grp['on_time_count'] / checked_punct) * 100.0, 1)
+                if exp_start_min is not None and checked_punct > 0 else None
+            )
+            avg_late_min = (
+                round(grp['late_minutes_total'] / grp['late_count'], 1)
+                if grp['late_count'] > 0 else 0.0
+            )
+
+            balanced_shifts = max(0, closed_cnt - grp['gap_shifts'])
+            cash_acc_pct = (
+                round((balanced_shifts / closed_cnt) * 100.0, 1)
+                if closed_cnt > 0 else None
+            )
+
+            avg_sales_shift = (
+                (grp['total_sales'] / Decimal(str(shift_count)))
+                if shift_count > 0 else Decimal('0.00')
+            )
+            sales_per_hr = (
+                (grp['total_sales'] / Decimal(str(round(emp_hours, 4))))
+                if emp_hours > 0.001 else Decimal('0.00')
+            )
+
+            notes: List[str] = []
+            if exp_start_min is not None and checked_punct > 0:
+                if grp['late_count'] == 0:
+                    notes.append(f"100% on-time clock-in ({grp['on_time_count']}/{checked_punct} shifts)")
+                else:
+                    notes.append(
+                        f"{grp['late_count']} late clock-in(s) out of {checked_punct} "
+                        f"(avg {avg_late_min}m late)"
+                    )
+            if exp_end_min is not None and grp['early_leave_count'] > 0:
+                notes.append(f"{grp['early_leave_count']} early clock-out(s)")
+            if grp['overtime_shifts'] > 0:
+                notes.append(
+                    f"{grp['overtime_shifts']} overtime shift(s) "
+                    f"(+{round(grp['total_overtime_hours'], 2)}h above {exp_hours:g}h)"
+                )
+            if grp['undertime_shifts'] > 0:
+                notes.append(f"{grp['undertime_shifts']} under-time closed shift(s)")
+            if grp['long_shift_count'] > 0:
+                notes.append(
+                    f"{grp['long_shift_count']} long shift(s) exceeding {long_shift_threshold:g}h (fatigue check)"
+                )
+            if grp['unclosed_shift_count'] > 0:
+                notes.append(f"{grp['unclosed_shift_count']} shift(s) still open > 12h (possible forgotten clock-out)")
+            if closed_cnt > 0:
+                if grp['gap_shifts'] == 0:
+                    notes.append("100% cash drawer accuracy (0 gaps)")
+                else:
+                    notes.append(
+                        f"{grp['gap_shifts']}/{closed_cnt} closed shift(s) with cash gap "
+                        f"(net variance {money_str(grp['net_variance'])})"
+                    )
+
+            employees_out.append({
+                'username': grp['username'],
+                'role': grp['role'],
+                'shift_count': shift_count,
+                'open_shifts': grp['open_shifts'],
+                'closed_shifts': closed_cnt,
+                'days_worked': len(grp['days_set']),
+                'total_hours': round(emp_hours, 2),
+                'total_hours_display': self._format_shift_duration(grp['total_seconds']),
+                'avg_shift_hours': avg_hours,
+                'longest_shift_hours': longest_h,
+                'shortest_shift_hours': shortest_h,
+                'first_clock_in': grp['first_clock_in'],
+                'last_clock_out': grp['last_clock_out'],
+                'avg_clock_in_time': avg_in,
+                'avg_clock_out_time': avg_out,
+                'on_time_count': grp['on_time_count'] if exp_start_min is not None else None,
+                'late_count': grp['late_count'] if exp_start_min is not None else None,
+                'punctuality_rate_pct': punct_pct,
+                'avg_late_minutes': avg_late_min if exp_start_min is not None else None,
+                'early_leave_count': grp['early_leave_count'] if exp_end_min is not None else None,
+                'overtime_shifts': grp['overtime_shifts'],
+                'undertime_shifts': grp['undertime_shifts'],
+                'total_overtime_hours': round(grp['total_overtime_hours'], 2),
+                'long_shift_count': grp['long_shift_count'],
+                'unclosed_shift_count': grp['unclosed_shift_count'],
+                'sales_count': grp['sales_count'],
+                'returns_count': grp['returns_count'],
+                'total_sales': money_str(grp['total_sales']),
+                'avg_sales_per_shift': money_str(avg_sales_shift),
+                'sales_per_hour': money_str(sales_per_hr),
+                'balanced_shifts': balanced_shifts,
+                'gap_shifts': grp['gap_shifts'],
+                'cash_accuracy_rate_pct': cash_acc_pct,
+                'net_cash_variance': money_str(grp['net_variance']),
+                'total_shortage': money_str(grp['total_shortage']),
+                'total_overage': money_str(grp['total_overage']),
+                'working_condition_notes': notes,
+            })
+
+        overall_balanced = max(0, closed_shifts_total - gap_shifts_total)
+        overall_cash_acc = (
+            round((overall_balanced / closed_shifts_total) * 100.0, 1)
+            if closed_shifts_total > 0 else None
+        )
+
+        return self._scope({
+            'timezone': 'Asia/Yangon',
+            'filters': {
+                'start_date': (start_date or '').strip() or None,
+                'end_date': (end_date or '').strip() or None,
+                'employee': (employee or '').strip() or None,
+            },
+            'schedule_criteria': {
+                'expected_start_time': (expected_start_time or '').strip() or None,
+                'expected_end_time': (expected_end_time or '').strip() or None,
+                'expected_shift_hours': exp_hours,
+                'grace_minutes': grace,
+                'long_shift_threshold_hours': long_shift_threshold,
+            },
+            'summary': {
+                'total_shifts': len(all_items),
+                'open_shifts': open_shifts_total,
+                'closed_shifts': closed_shifts_total,
+                'employee_count': len(employees_out),
+                'total_hours': round(total_seconds / 3600.0, 2),
+                'total_hours_display': self._format_shift_duration(total_seconds),
+                'total_sales_count': total_sales_count,
+                'total_sales': money_str(total_sales_dec),
+                'net_cash_variance': money_str(net_variance_dec),
+                'gap_shifts': gap_shifts_total,
+                'cash_accuracy_rate_pct': overall_cash_acc,
+            },
+            'employees': employees_out,
         })
 
     def get_ledger_status(self) -> Dict[str, Any]:

@@ -1075,6 +1075,56 @@ Check whether report email delivery is configured (Resend SMTP), which reports c
 }
 ```
 
+## `get_employee_shift_kpi`
+
+Calculate employee shift attendance, punctuality (on-time vs late clock-ins and early clock-outs), working hours, overtime/undertime, long-shift or unclosed-shift working-condition flags, sales productivity (sales per shift and per hour), and cash drawer accuracy KPIs in the active branch.
+
+- Category: `shifts`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "start_date": {
+      "type": "string",
+      "description": "Optional start date filter in YYYY-MM-DD format (Asia/Yangon)"
+    },
+    "end_date": {
+      "type": "string",
+      "description": "Optional end date filter in YYYY-MM-DD format (Asia/Yangon)"
+    },
+    "employee": {
+      "type": "string",
+      "description": "Optional employee/cashier username filter (case-insensitive substring match)"
+    },
+    "expected_start_time": {
+      "type": "string",
+      "description": "Optional scheduled shift start time in 24-hour HH:MM format (Asia/Yangon, e.g. '09:00') to score on-time vs late clock-ins"
+    },
+    "expected_end_time": {
+      "type": "string",
+      "description": "Optional scheduled shift end time in 24-hour HH:MM format (Asia/Yangon, e.g. '18:00') to detect early clock-outs"
+    },
+    "expected_shift_hours": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 24,
+      "description": "Standard expected shift duration in hours (default: 8) used to compute overtime, undertime, and long-shift flags"
+    },
+    "grace_minutes": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 120,
+      "description": "Grace window in minutes before a clock-in is marked late or clock-out marked early (default: 10)"
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_fifo_inventory_valuation`
 
 Read live FIFO accounting inventory valuation (total quantity, total cost value, and per-product remaining FIFO layer values) when accrual accounting is active.
@@ -1609,7 +1659,7 @@ Rank identifiable active-branch best-selling products by gross units sold. Missi
 
 ## `get_shift_details`
 
-Get detailed financials, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.
+Get detailed financials, shift duration, clock-in/clock-out times, cash received/change/refunds, payment breakdown, notes, and recent transactions for a specific cashier shift by ID or shift number.
 
 - Category: `shifts`
 - Mutates data: `False`
@@ -1636,7 +1686,7 @@ Get detailed financials, cash received/change/refunds, payment breakdown, notes,
 
 ## `get_shift_summary`
 
-List cashier shifts in the active branch with open/closed counts, expected vs counted cash, cash variance/gap, sales, and refunds.
+List cashier shifts in the active branch with open/closed counts, clock-in/clock-out times, shift duration, expected vs counted cash, cash variance/gap, sales, and refunds.
 
 - Category: `shifts`
 - Mutates data: `False`

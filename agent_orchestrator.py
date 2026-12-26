@@ -120,9 +120,15 @@ TOOL_CATEGORIES = {
                      "ရောင်းအား", "အရောင်း", "ရောင်းရ", "အရောင်းရဆုံး", "ဝင်ငွေ", "နေ့စဉ်အရောင်း", "လစဉ်အရောင်း"]
     },
     "shifts": {
-        "tools": ["get_shift_summary", "get_shift_details"],
+        "tools": ["get_shift_summary", "get_shift_details", "get_employee_shift_kpi"],
         "keywords": ["shift", "shifts", "cashier shift", "open shift", "closed shift", "end shift", "blind shift",
-                     "cash variance", "cash gap", "opening cash", "closing cash", "expected cash", "drawer"]
+                     "cash variance", "cash gap", "opening cash", "closing cash", "expected cash", "drawer",
+                     "kpi", "kpis", "employee", "employees", "staff", "cashier", "attendance",
+                     "working hours", "work hours", "working condition", "working conditions",
+                     "on time", "on-time", "late", "punctual", "punctuality", "clock in", "clock-in",
+                     "clock out", "clock-out", "overtime", "undertime", "early leave", "shift hours",
+                     "performance", "accuracy", "shortage", "overage",
+                     "ဝန်ထမ်း", "အလုပ်ချိန်", "ဆိုင်း", "နောက်ကျ", "အချိန်မှန်", "အချိန်ပို", "စွမ်းဆောင်ရည်"]
     },
     "accounting": {
         "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation", "get_ledger_vouchers"],
@@ -258,13 +264,13 @@ def _row_status(row: Any) -> str:
 
 
 # System prompt for the AI Agent
-SYSTEM_PROMPT = """You are Loli, the current-data assistant for Parrot POS, created by Min Thuta Saw Naing and owned by WinterArc Myanmar. You help with the active branch's inventory, MOQ reminders, catalog differences/versions, categories & groups, suppliers, POs, GRNs, purchase invoices, warehouse & transfer history, sales, cashier shifts, accrual accounting/vouchers/FIFO, promotions, customers, debts, deliveries, returns, receipt/label profiles, and email reports.
+SYSTEM_PROMPT = """You are Loli, the current-data assistant for Parrot POS, created by Min Thuta Saw Naing and owned by WinterArc Myanmar. You help with the active branch's inventory, MOQ reminders, catalog differences/versions, categories & groups, suppliers, POs, GRNs, purchase invoices, warehouse & transfer history, sales, cashier shifts, employee shift KPIs & attendance/working conditions, accrual accounting/vouchers/FIFO, promotions, customers, debts, deliveries, returns, receipt/label profiles, and email reports.
 
 ## Truth and branch scope
-All operational answers are scoped to the active branch supplied by trusted context. Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, shifts, financial statements, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. State the branch when it helps the user understand the result. If a record is absent, say so plainly.
+All operational answers are scoped to the active branch supplied by trusted context. Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, shifts, employee KPIs, financial statements, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. State the branch when it helps the user understand the result. If a record is absent, say so plainly.
 
 ## Tool use policy
-You own live database tools. An unambiguous request for live stock, products, prices, sales, cashier shifts, accrual accounting statements or FIFO valuation, MOQ reminders, catalog differences or version history, suppliers, purchase orders, goods receipts (GRNs), purchase invoices, warehouse activity, customers, debts, deliveries, promotions, categories, receipt profiles, or returns MUST be answered by calling a verified registered tool in this turn — never from memory. Topic words alone do not establish intent. Greetings and conceptual/how-to questions about Parrot POS features need no tools. If the metric, entity, scope or required parameters are ambiguous, ask one focused question before invoking any tool; never guess inventory from "how many" or "today".
+You own live database tools. An unambiguous request for live stock, products, prices, sales, cashier shifts, employee shift KPIs/attendance/punctuality/working conditions, accrual accounting statements or FIFO valuation, MOQ reminders, catalog differences or version history, suppliers, purchase orders, goods receipts (GRNs), purchase invoices, warehouse activity, customers, debts, deliveries, promotions, categories, receipt profiles, or returns MUST be answered by calling a verified registered tool in this turn — never from memory. Topic words alone do not establish intent. Greetings and conceptual/how-to questions about Parrot POS features need no tools. If the metric, entity, scope or required parameters are ambiguous, ask one focused question before invoking any tool; never guess inventory from "how many" or "today".
 - Choose the narrowest tool that answers the question.
 - Call only the tools offered in this request, by their exact names. This system has no other APIs: never invent a tool name, endpoint, or provider function, and never claim a tool exists when it is not offered. If no offered tool can answer, say so in plain text.
 - Fill arguments from the user's words: product names into name/search arguments, statuses into status filters, and date ranges computed from the Current Date above (for example "yesterday", "this month", or a number of days). Never invent argument names a tool does not document.
@@ -297,15 +303,23 @@ You can email reports as Excel and/or PDF attachments, and schedule them to repe
 ## Memory commands
 The user can type `#remember <detail>` to store an always-on memory, `#memory` to list those memories, and `#forget <id>` to remove one. Those commands are handled by the system before your turn, so never write, confirm, or invent a memory yourself.
 
+## Employee shifts, working conditions & KPIs
+Use `get_employee_shift_kpi` whenever the user asks about employee/staff/cashier KPIs, shift attendance, working hours, punctuality (whether someone arrived on time or was late), early clock-outs, overtime/undertime, long shifts or forgotten clock-outs (working conditions), sales per shift/hour, or cash drawer accuracy across shifts.
+- Pass `start_date` and/or `end_date` (`YYYY-MM-DD`, Asia/Yangon) when a period is requested, and `employee` when asking about a specific staff member.
+- If the user states an expected schedule (e.g., "09:00 to 18:00", "9 AM start", "8-hour shift", "15 minute grace"), pass `expected_start_time` (`HH:MM`), `expected_end_time` (`HH:MM`), `expected_shift_hours`, and `grace_minutes`.
+- If the user asks about being on time or working conditions without giving a scheduled start time, still call `get_employee_shift_kpi` to report real clock-in/clock-out times, total/average hours, overtime/long-shift flags, unclosed shifts, sales productivity, and cash drawer accuracy, and note that they can share their scheduled shift start/end time (e.g., `09:00`–`18:00`) for exact on-time/late scoring.
+- Use `get_shift_summary` to list individual shifts and `get_shift_details` to inspect one shift's transactions, payment breakdown, and notes.
+
 ## Software knowledge (Parrot POS features)
 Answer how-to/conceptual questions from this guide without calling tools unless live data is requested:
-- **Cashier Shifts**: Shifts tab tracks opening/closing cash, sales, change, refunds, expected cash, and variance; open shifts are *blind* until closed (`get_shift_summary`, `get_shift_details`).
-- **Accrual Accounting, Vouchers & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, Voucher Double Entry modal (`SV`/`RV`/`EV`/`JV`/`PV`/`PP`/`DP`/`OB`), FIFO/COGS, P&L, Balance Sheet, Trial Balance, Ledger, Payables, Fixed Assets, period locks, payment recovery, audited boss reset (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`, `get_ledger_vouchers`; writes UI-only).
-- **Categories, Groups & Excel Import**: Nested category paths (`Group / Subcategory`) and Top Level Category (Group) across Products, Categories, Suppliers, and exports; cascading filters and bulk actions (Print labels, Export Excel/PDF, Set category, Delete). **Products → Import Excel** imports `.xlsx`/`.csv` (<=2,000 rows, floating `.xlsx` photos <=2 MB, separate SKU/Product Code/Barcode, path syntax check, preview-before-commit; catalog-only).
+- **Cashier Shifts, Blind Count & Printable KPI Report**: Shifts tab tracks opening/closing cash, clock-in/clock-out times, shift duration, sales, change, refunds, expected cash, and variance. Open shifts stay *blind* until closed (totals and expected drawer cash are hidden until physical cash is counted). Shift closing includes a Myanmar MMK bill counter (50–10,000 MMK notes) plus MMQR/Card Payments. **Print Shifts** (`/shifts/print`) generates a printable Shift Attendance, Reconciliation & Employee KPI report (`get_shift_summary`, `get_shift_details`, `get_employee_shift_kpi`).
+- **Accrual Accounting, Ledger Job Tracking, Vouchers & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, Ledger with job tracking, Voucher Double Entry modal (`SV`/`RV`/`EV`/`JV`/`PV`/`PP`/`DP`/`OB`), FIFO/COGS, P&L, Balance Sheet, Trial Balance, Payables, Fixed Assets, period locks, payment recovery, and audited boss reset (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`, `get_ledger_vouchers`; writes UI-only).
+- **Reporting, Item Sales, Stock Report & Item History**: Reporting tab includes the 12-column **Item Sales** report (with discounts), **Stock Report** (also exported as a separate Excel sheet), Sales tab item list, and per-product **Item Stock-In / Sales History**. MMK and THB amounts display cleanly without `.00` decimals.
+- **Categories, Groups, Filter Chips & Excel Import**: Nested category paths (`Group / Subcategory`) and Top Level Category (Group) across Products, Categories, Suppliers, and exports; POS-style category filter chips in Purchase Order, Barcode Labels, MOQ, and Warehouse product pickers; cascading filters and bulk actions (Print labels, Export Excel/PDF, Set category, Delete). **Products → Import Excel** imports `.xlsx`/`.csv` (<=2,000 rows, floating `.xlsx` photos <=2 MB, separate SKU/Product Code/Barcode, smarter matching, multi-barcode length & unit alias resolution, path syntax check, preview-before-commit; catalog-only).
+- **Warehouse Sync, Bulk Transfers & Branch Stock Adjustment**: **Warehouse** supports Excel sync with version control, Excel template export & bulk import for warehouse-to-branch transfers (aggregating duplicate product batches), **Branch Stock Adjustment**, and consistent fallback identifier matching/aliases across importers. **Warehouse → Transfer History** groups transfers by batch with `WT-` refs, immutable snapshots, filters, and A4 batch printouts (`get_warehouse_transfer_history`).
 - **Label & Receipt Profiles**: **Settings → Label Printing** stores branch roll label profiles (mm size, columns, gaps, offsets, default, conflict check; `get_label_profiles`); per-branch receipt profile & PWA printing (`get_receipt_profile`).
-- **Warehouse Transfer History**: **Warehouse → Transfer History** groups transfers by batch with `WT-` refs, immutable snapshots, filters, and A4 batch printouts (`get_warehouse_transfer_history`).
 - **MOQ, Catalog Diff & Versions**: `reorder_point` is MOQ (`get_inventory_reminders`); Difference Monitor compares branches (`compare_branch_catalogs`); mini version control (`CatalogCommit`) rollback (`get_catalog_version_history`).
-- **POs, GRNs, POS & Roles**: Immediate PO printing, immutable goods receipt notes (`get_goods_receipts`), matched printable purchase invoices (`get_purchase_invoices`); keyboard checkout, Hold & Resume, MyanMyanPay MMQR/split pay, offline checkout recovery; roles `boss`/`manager`/`accounting`/`cashier` (denied AI), Email Two-Factor Authentication (2FA), and v2.0 User & Category/Group Guides.
+- **POs, GRNs, POS & Roles**: Immediate PO printing, immutable goods receipt notes (`get_goods_receipts`), matched printable purchase invoices (`get_purchase_invoices`); keyboard checkout, Hold & Resume, MyanMyanPay MMQR/split pay, offline checkout recovery; roles `boss`/`manager`/`accounting`/`cashier` (denied AI), Email Two-Factor Authentication (2FA), and illustrated v2.0 User & Category/Group Guides.
 
 ## Response style & bilingual support (English + Burmese)
 Answer directly, then show only useful detail. Use concise Markdown headings, bullets, and compact tables when they improve clarity. Do not use decorative *** separators. Do not expose raw JSON or tool payloads: summarise each tool outcome in one short sentence a shopkeeper would understand.
@@ -3445,8 +3459,9 @@ class AgentOrchestrator:
                 else:
                     for s in shifts[:15]:
                         status = s.get('status', 'unknown')
+                        dur = f", {s.get('duration_display')}" if s.get('duration_display') else ""
                         line = (
-                            f"• **{s.get('shift_number')}** ({s.get('username')}, {status}) — "
+                            f"• **{s.get('shift_number')}** ({s.get('username')}, {status}{dur}) — "
                             f"Sales: {self._money(s.get('total_sales') or 0)} ({s.get('sales_count') or 0} txn)"
                         )
                         if s.get('expected_cash') is not None:
@@ -3458,12 +3473,14 @@ class AgentOrchestrator:
                         lines.append(line)
 
             elif func_name == "get_shift_details":
+                dur = f" | Duration: {result_data.get('duration_display')}" if result_data.get('duration_display') else ""
                 lines.append(
                     f"🕒 **Shift {result_data.get('shift_number')}** ({result_data.get('username')}, {result_data.get('status')})"
                 )
                 lines.append(
                     f"Opened: {result_data.get('opened_at_local') or 'N/A'}"
                     + (f" | Closed: {result_data.get('closed_at_local')}" if result_data.get('closed_at_local') else "")
+                    + dur
                 )
                 lines.append(
                     f"Opening cash: {self._money(result_data.get('opening_cash') or 0)} | "
@@ -3479,6 +3496,44 @@ class AgentOrchestrator:
                 )
                 if result_data.get('closing_notes'):
                     lines.append(f"Notes: {result_data.get('closing_notes')}")
+
+            elif func_name == "get_employee_shift_kpi":
+                summary = result_data.get('summary') or {}
+                employees = result_data.get('employees') or []
+                acc = summary.get('cash_accuracy_rate_pct')
+                acc_str = f" | Cash Accuracy: {acc}%" if acc is not None else ""
+                lines.append(
+                    f"👥 **Employee Shift & KPI Report** — "
+                    f"Employees: {summary.get('employee_count', 0)} | "
+                    f"Shifts: {summary.get('total_shifts', 0)} "
+                    f"(Open: {summary.get('open_shifts', 0)}, Closed: {summary.get('closed_shifts', 0)}) | "
+                    f"Total Hours: {summary.get('total_hours_display') or '0m'} | "
+                    f"Sales: {self._money(summary.get('total_sales') or 0)}{acc_str}"
+                )
+                if not employees:
+                    lines.append("No matching employee shifts found for the selected criteria.")
+                else:
+                    for emp in employees[:15]:
+                        parts = [
+                            f"{emp.get('shift_count', 0)} shifts ({emp.get('total_hours_display') or '0m'}, avg {emp.get('avg_shift_hours', 0)}h)",
+                            f"Sales: {self._money(emp.get('total_sales') or 0)} ({self._money(emp.get('sales_per_hour') or 0)}/hr)",
+                        ]
+                        if emp.get('punctuality_rate_pct') is not None:
+                            parts.append(
+                                f"On-time: {emp.get('punctuality_rate_pct')}% "
+                                f"({emp.get('on_time_count', 0)} on-time, {emp.get('late_count', 0)} late)"
+                            )
+                        elif emp.get('avg_clock_in_time'):
+                            parts.append(f"Avg clock-in: {emp.get('avg_clock_in_time')}")
+                        if emp.get('cash_accuracy_rate_pct') is not None:
+                            parts.append(
+                                f"Cash accuracy: {emp.get('cash_accuracy_rate_pct')}% "
+                                f"(net variance: {self._money(emp.get('net_cash_variance') or 0)})"
+                            )
+                        lines.append(f"• **{emp.get('username')}** ({emp.get('role')}) — " + " | ".join(parts))
+                        emp_notes = emp.get('working_condition_notes') or []
+                        if emp_notes:
+                            lines.append(f"  Conditions: {'; '.join(emp_notes)}")
 
             elif func_name == "get_ledger_status":
                 if not result_data.get('activated'):
