@@ -694,7 +694,7 @@ test('resume reopens the active order without searching or creating another paym
   await h.checkout.start({items: [1]});
   h.checkout.close();
   const button = h.element('mmp-open-existing');
-  assert.equal(button.textContent, 'Resume payment — MMK 1,000.00');
+  assert.equal(button.textContent, 'Resume payment — MMK 1,000');
   const calls = h.calls.length, opens = h.opens;
   await button.onclick();
   assert.equal(h.opens, opens + 1);
@@ -726,12 +726,12 @@ test('discovery can select and resume a server-owned payment without creating or
   await h.element('mmp-open-existing').onclick();
   assert.match(h.element('mmp-status').textContent, /Select an existing payment/);
   const [choice] = h.element('mmp-existing').children;
-  assert.match(choice.textContent, /Resume 7: MMK 1,000.00/);
+  assert.match(choice.textContent, /Resume 7: MMK 1,000/);
   choice.onclick();
   await new Promise(setImmediate);
   assert.equal(h.checkout.state().active.id, 7);
   assert.equal(h.element('mmp-existing').children.length, 0);
-  assert.equal(h.element('mmp-open-existing').textContent, 'Resume payment — MMK 1,000.00');
+  assert.equal(h.element('mmp-open-existing').textContent, 'Resume payment — MMK 1,000');
   assert.equal(h.calls.filter(c => c.options.method === 'POST').length, 0);
 });
 

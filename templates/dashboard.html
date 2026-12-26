@@ -9869,9 +9869,12 @@
         const parsed = Number(cleaned);
         const amount = Number.isFinite(parsed) && parsed !== 0 ? parsed : 0;
         const currencySymbol = symbol || "$";
-        const formatted = amount.toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
+        const rounded = Math.round(amount * 100) / 100;
+        const isZeroDec = ["MMK", "THB"].includes(String(currencySymbol).trim().toUpperCase())
+          && Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+        const formatted = (rounded === 0 ? 0 : rounded).toLocaleString("en-US", {
+          minimumFractionDigits: isZeroDec ? 0 : 2,
+          maximumFractionDigits: isZeroDec ? 0 : 2,
         });
         return `${formatted} ${currencySymbol}`;
       }
@@ -17243,7 +17246,17 @@
       }
 
       function formatOfflineReceiptMoney(value, suffix) {
-        return `${Number(value || 0).toFixed(2)} ${suffix || "$"}`.trim();
+        const parsed = Number(value || 0);
+        const amount = Number.isFinite(parsed) && parsed !== 0 ? parsed : 0;
+        const currencySymbol = suffix || "$";
+        const rounded = Math.round(amount * 100) / 100;
+        const isZeroDec = ["MMK", "THB"].includes(String(currencySymbol).trim().toUpperCase())
+          && Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+        const formatted = (rounded === 0 ? 0 : rounded).toLocaleString("en-US", {
+          minimumFractionDigits: isZeroDec ? 0 : 2,
+          maximumFractionDigits: isZeroDec ? 0 : 2,
+        });
+        return `${formatted} ${currencySymbol}`.trim();
       }
 
       // The receipt prints the last 8 characters of the transaction id, exactly
@@ -19706,9 +19719,11 @@
       function formatMMKAmount(value) {
         const amount = Number(value);
         if (!Number.isFinite(amount)) return "MMK —";
-        return "MMK " + amount.toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
+        const rounded = Math.round(amount * 100) / 100;
+        const isWhole = Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+        return "MMK " + (rounded === 0 ? 0 : rounded).toLocaleString("en-US", {
+          minimumFractionDigits: isWhole ? 0 : 2,
+          maximumFractionDigits: isWhole ? 0 : 2,
         });
       }
 

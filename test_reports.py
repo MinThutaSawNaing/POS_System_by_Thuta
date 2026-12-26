@@ -208,7 +208,10 @@ class ReportFormattingTests(unittest.TestCase):
         )
 
     def test_format_cell_handles_missing_and_broken_money(self):
-        self.assertEqual(reports.format_report_cell(None, "money", "MMK"), "0.00 MMK")
+        self.assertEqual(reports.format_report_cell(None, "money", "MMK"), "0 MMK")
+        self.assertEqual(reports.format_report_cell(2500, "money", "MMK"), "2,500 MMK")
+        self.assertEqual(reports.format_report_cell(2500.5, "money", "MMK"), "2,500.50 MMK")
+        self.assertEqual(reports.format_report_cell(2500, "money", "THB"), "2,500 THB")
         self.assertEqual(reports.format_report_cell("abc", "money", "$"), "0.00 $")
         self.assertEqual(reports.format_report_cell(float("nan"), "int"), "0")
         self.assertEqual(

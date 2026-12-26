@@ -1128,10 +1128,23 @@ def delete_mmqr_file(filename):
     if os.path.exists(file_path):
         os.remove(file_path)
 
+def is_zero_decimal_currency(currency_code=None):
+    code = str(currency_code or get_currency_code() or '').strip().upper()
+    return code in ('MMK', 'THB')
+
+
+def format_money_number(value, currency_code=None):
+    amount = round(float(value or 0), 2)
+    if amount == 0:
+        amount = 0.0
+    if is_zero_decimal_currency(currency_code) and amount == int(amount):
+        return f"{int(amount):,}"
+    return f"{amount:,.2f}"
+
+
 def format_currency(value, currency_code=None):
     symbol = get_currency_suffix(currency_code)
-    amount = float(value or 0)
-    return f"{amount:.2f} {symbol}"
+    return f"{format_money_number(value, currency_code or symbol)} {symbol}"
 
 def to_bool(value, default=False):
     if value is None:
@@ -12252,19 +12265,20 @@ def api_print_purchase_order(po_id):
         lines.append((product.name if product else 'Unknown product', product.sku if product else None,
                       product.product_number if product else None,
                       item.ordered_qty, product.unit_ref.symbol if product and product.unit_ref else None,
-                      f'{round_money(cost):,.2f}', f'{round_money(cost * item.ordered_qty):,.2f}'))
+                      format_money_number(round_money(cost), currency),
+                      format_money_number(round_money(cost * item.ordered_qty), currency)))
 
     invoice_fields = (
         [('Supplier invoice no.', invoice.supplier_reference),
          ('Invoice date', invoice.invoice_date.isoformat()),
-         ('Matched total', f'{Decimal(invoice.total_minor) / 100:,.2f} {invoice.currency}')]
+         ('Matched total', f'{format_money_number(Decimal(invoice.total_minor) / 100, invoice.currency)} {invoice.currency}')]
         if invoice else None
     )
     summary_fields = [
         ('Prepared by', po.creator.username if po.creator else '-'),
         ('Approved by', po.approver.username if po.approver else 'Pending approval'),
         ('Total items', f'{len(items)} line(s) / {sum(i.ordered_qty for i in items)} unit(s)'),
-        ('Order total', f'{round_money(po.total_amount):,.2f} {currency}'),
+        ('Order total', f'{format_money_number(round_money(po.total_amount), currency)} {currency}'),
     ]
 
     elements.extend(purchase_order_body(
@@ -12284,7 +12298,7 @@ def api_print_purchase_order(po_id):
                   ('Payment terms on file', supplier.payment_terms if supplier else None)],
         invoice=invoice_fields,
         summary=summary_fields,
-        lines=lines, currency=currency, total=f'{round_money(po.total_amount):,.2f}', notes=po.notes,
+        lines=lines, currency=currency, total=format_money_number(round_money(po.total_amount), currency), notes=po.notes,
     ))
 
     def stamp_footer(canvas, document):
@@ -12366,11 +12380,11 @@ def api_print_purchase_invoice(po_id):
             item.get('product_code') or item.get('product_number'),
             qty,
             unit_map.get(item.get('product_id')),
-            f'{round_money(cost):,.2f}',
-            f'{round_money(cost * qty):,.2f}',
+            format_money_number(round_money(cost), invoice.currency),
+            format_money_number(round_money(cost * qty), invoice.currency),
         ))
 
-    total_display = f'{Decimal(invoice.total_minor) / 100:,.2f}'
+    total_display = format_money_number(Decimal(invoice.total_minor) / 100, invoice.currency)
     grn_numbers = ', '.join(r.number for r in receipts) if receipts else 'Legacy receipt (pre-GRN)'
     receipt_details = [
         ('GRN number(s)', grn_numbers),
@@ -13660,8 +13674,22 @@ def export_debts():
     
     df = pd.DataFrame(data)
     output = io.BytesIO()
+    zero_dec = is_zero_decimal_currency()
     with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
         df.to_excel(writer, sheet_name='Debts', index=False)
+        if not df.empty:
+            workbook = writer.book
+            worksheet = writer.sheets['Debts']
+            int_fmt = workbook.add_format({'num_format': '#,##0'})
+            dec_fmt = workbook.add_format({'num_format': '#,##0.00'})
+            for col_name in ('Amount', 'Balance'):
+                if col_name in df.columns:
+                    col_idx = df.columns.get_loc(col_name)
+                    for row_idx, val in enumerate(df[col_name], start=1):
+                        num = float(val or 0)
+                        rounded = round(num, 2)
+                        fmt = int_fmt if (zero_dec and rounded == int(rounded)) else dec_fmt
+                        worksheet.write_number(row_idx, col_idx, num, fmt)
     output.seek(0)
     
     response = make_response(output.getvalue())

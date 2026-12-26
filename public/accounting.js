@@ -113,7 +113,7 @@
     if (positive && n === 0n) throw new Error(`${label} must be greater than zero.`);
     return fromCents(n);
   }
-  function displayMoney(value) {
+  function displayMoney(value, currencyOverride = "") {
     const raw = String(value ?? "0").replace(/,/g, "").trim();
     const negative = raw.startsWith("-");
     const unsigned = negative ? raw.slice(1) : raw;
@@ -128,6 +128,13 @@
     const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     const dec = fraction.padEnd(2, "0").slice(0, 2);
     const sign = negative && (whole !== "0" || dec !== "00") ? "-" : "";
+    const currency = String(
+      currencyOverride
+      || (typeof state !== "undefined" ? (state?.status?.currency || state?.opening?.currency || "") : "")
+    ).trim().toUpperCase();
+    if ((currency === "MMK" || currency === "THB") && dec === "00") {
+      return `${sign}${grouped}`;
+    }
     return `${sign}${grouped}.${dec}`;
   }
   function date(value, label = "Date") {
@@ -468,7 +475,7 @@
       const row = node("div", null, "list-group-item bg-transparent");
       const layout = node("div", null, "d-flex flex-wrap justify-content-between align-items-center gap-3");
       const details = node("div");
-      details.append(node("strong", `${displayMoney(payment.amount)} ${payment.currency}`));
+      details.append(node("strong", `${displayMoney(payment.amount, payment.currency)} ${payment.currency}`));
       details.append(node("div", `${payment.branch} · ${payment.cashier}`, "small"));
       details.append(node("div", `Order ${payment.order_id} · ${payment.created_at || "time unavailable"}`, "small text-muted"));
       const action = button("Complete sale", () => completePaymentBlocker(payment.id, action), "btn btn-danger btn-sm");

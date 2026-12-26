@@ -129,15 +129,21 @@ console.log(JSON.stringify([
   formatCurrencyWithSymbol('1000000.5', 'MMK'),
   formatCurrencyWithSymbol(-1234.5, 'MMK'),
   formatCurrencyWithSymbol(-0, 'MMK'),
+  formatCurrencyWithSymbol(5000, 'THB'),
+  formatCurrencyWithSymbol(5000.25, 'THB'),
+  formatCurrencyWithSymbol(5000, '$'),
 ]));
 """
     result = subprocess.run([NODE, "-e", script], check=True, capture_output=True, text=True)
     assert json.loads(result.stdout) == [
-        "100,000.00 MMK",
-        "1,000,000.00 MMK",
+        "100,000 MMK",
+        "1,000,000 MMK",
         "1,000,000.50 MMK",
         "-1,234.50 MMK",
-        "0.00 MMK",
+        "0 MMK",
+        "5,000 THB",
+        "5,000.25 THB",
+        "5,000.00 $",
     ]
 
 

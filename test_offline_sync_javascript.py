@@ -277,8 +277,8 @@ printReceiptFromSuccessModal();
 
 console.log(JSON.stringify({{
   usedLocalWhileQueued: queuedHtml.length > 0,
-  htmlHasTotal: queuedHtml.includes("260.00 MMK"),
-  htmlHasTax: queuedHtml.includes("10.00 MMK"),
+  htmlHasTotal: queuedHtml.includes("260 MMK"),
+  htmlHasTax: queuedHtml.includes("10 MMK"),
   htmlHasItem: queuedHtml.includes("Coffee"),
   htmlHasBranch: queuedHtml.includes("Main Branch"),
   htmlMarksPendingSync: queuedHtml.includes("OFFLINE SALE"),

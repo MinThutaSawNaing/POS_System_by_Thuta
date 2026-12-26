@@ -7,8 +7,10 @@
   function formatMMK(value) {
     const amount = Number(value);
     if (!Number.isFinite(amount)) return "MMK —";
-    return "MMK " + amount.toLocaleString("en-US", {
-      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    const rounded = Math.round(amount * 100) / 100;
+    const isWhole = Math.abs(rounded - Math.trunc(rounded)) < 1e-9;
+    return "MMK " + (rounded === 0 ? 0 : rounded).toLocaleString("en-US", {
+      minimumFractionDigits: isWhole ? 0 : 2, maximumFractionDigits: isWhole ? 0 : 2,
     });
   }
   function createCheckout(env) {

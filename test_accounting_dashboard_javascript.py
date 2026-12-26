@@ -109,7 +109,7 @@ console.log(JSON.stringify({{hidden: elements['payment-blockers'].hidden, activa
     assert output['hidden'] is False
     assert output['activate'] is True
     assert output['status'] == '1 captured payment block activation.'
-    assert output['details'][0] == '5,000.00 MMK'
+    assert output['details'][0] == '5,000 MMK'
     assert 'Main Shop' in output['details'][1]
     assert 'cashier-one' in output['details'][1]
     assert output['action'] == 'Complete sale'
@@ -723,11 +723,11 @@ async function request(url) {{
     assert out['ref'] == 'ACV-11225'
     assert out['headers'] == ['Ref', 'Code', 'Account Description', 'Description', 'Location', 'Job', 'Local DR (MMK)', 'Local CR (MMK)']
     # Debit row has Local DR populated and Local CR blank; credit row has Local DR blank and Local CR populated.
-    assert out['rows'][0][6] == '987,000.00'
+    assert out['rows'][0][6] == '987,000'
     assert out['rows'][0][7] == ''
     assert out['rows'][1][6] == ''
-    assert out['rows'][1][7] == '987,000.00'
-    assert out['footer'] == ['Total', '987,000.00', '987,000.00']
+    assert out['rows'][1][7] == '987,000'
+    assert out['footer'] == ['Total', '987,000', '987,000']
     assert 'Accounts payable (AP)' in out['drChips']
     assert 'Cash (CASH)' in out['crChips']
     assert 'Balanced (DR = CR)' in out['footerNote']
@@ -913,7 +913,7 @@ console.log(JSON.stringify({{
     assert result.returncode == 0, result.stderr
     out = json.loads(result.stdout)
     assert out['tbHeaders'] == ['Section', 'Account', 'Description', 'Debit', 'Credit']
-    assert out['tbRow'] == ['asset', 'CASH', 'Cash', '80,000.00', '0.00']
+    assert out['tbRow'] == ['asset', 'CASH', 'Cash', '80,000', '0']
     assert out['lockOpts'] == {'locationRequired': False}
     assert out['futureLockBlocked'] is True
     assert out['journalRequiredFlags'] == [False, False]
@@ -925,7 +925,7 @@ console.log(JSON.stringify({{
             {'location_id': 1, 'account_code': 'CASH', 'debit': '0.00', 'credit': '12500.00'},
         ],
     }
-    assert 'Remaining depreciable 400.00' in out['depHelp']
+    assert 'Remaining depreciable 400' in out['depHelp']
     assert out['overDeprBlocked'] is True
     assert out['depPayload'] == {'date': '2026-12-18', 'amount': '400.00'}
 
@@ -1044,7 +1044,7 @@ console.log(JSON.stringify({{expPayload, jPayload, headers, rowCells, exported}}
     assert out['jPayload']['lines'][1]['job'] == 'JOB-CASH-B'
     assert 'job' not in out['jPayload']['lines'][0]
     assert out['headers'] == ['Date', 'Journal', 'Account', 'Description', 'Location', 'Job', 'Debit', 'Credit', 'Amount', 'Balance', 'Actions']
-    assert out['rowCells'][:10] == ['2026-12-18', '#4', 'CASH — Cash', 'Site work', 'Main Shop', 'JOB-CASH-B', '', '1,000.00', '-1,000.00', '9,000.00']
+    assert out['rowCells'][:10] == ['2026-12-18', '#4', 'CASH — Cash', 'Site work', 'Main Shop', 'JOB-CASH-B', '', '1,000', '-1,000', '9,000']
     assert out['exported'] == [{'path': '/ledger/export', 'params': {'account_code': 'CASH', 'location_id': '1'}}]
 
 

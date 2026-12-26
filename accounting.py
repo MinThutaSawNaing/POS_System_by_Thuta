@@ -2414,19 +2414,39 @@ def _register_routes(service):
         return jsonify(s.document_dict(get_document(document_id), True))
 
     def export_report(title, rows, columns, meta, totals=None):
-        from reports import build_report_pdf, build_report_xlsx, column
+        from reports import build_report_pdf, build_report_xlsx, column, is_zero_decimal_currency
         fmt = request.args.get('format', 'pdf')
         if fmt not in ('pdf', 'xlsx'):
             raise AccountingError('Export format must be pdf or xlsx')
+        currency = s.config().currency
+        zero_dec = is_zero_decimal_currency(currency)
+
+        def clean_zero_dec(val):
+            if not zero_dec or not isinstance(val, str):
+                return val
+            stripped = val.strip()
+            if stripped.endswith('.00') and stripped[:-3].lstrip('-').replace(',', '').isdigit():
+                return stripped[:-3]
+            return val
+
+        cleaned_rows = [
+            {k: clean_zero_dec(v) for k, v in row.items()} if isinstance(row, dict) else row
+            for row in rows
+        ]
+        cleaned_meta = [
+            dict(item, value=clean_zero_dec(item.get('value'))) if isinstance(item, dict) else item
+            for item in meta
+        ]
         # Text money columns intentionally preserve exact Decimal strings: the
         # generic reports money formatter converts to float. Builders escape PDF
         # text and disable Excel formulas/hyperlinks for all string cells.
-        report = dict(title=title, subtitle='Accrual accounting · ' + s.config().currency,
+        report = dict(title=title, subtitle='Accrual accounting · ' + currency,
                       sheet_name='Accounting', file_stem='accounting',
                       columns=[column(key, label, width=width, align=align) for key, label, width, align in columns],
-                      rows=rows, meta=meta, totals={}, summary=[dict(label=k.replace('_', ' ').title(), value=v)
-                                                             for k, v in (totals or {}).items()],
-                      notes=['Amounts are exact decimal text in the accounting currency.'], currency_suffix=s.config().currency)
+                      rows=cleaned_rows, meta=cleaned_meta, totals={},
+                      summary=[dict(label=k.replace('_', ' ').title(), value=clean_zero_dec(v))
+                               for k, v in (totals or {}).items()],
+                      notes=['Amounts are exact decimal text in the accounting currency.'], currency_suffix=currency)
         content = build_report_pdf(report) if fmt == 'pdf' else build_report_xlsx(report)
         response = current_app.response_class(content, mimetype='application/pdf' if fmt == 'pdf' else
                                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

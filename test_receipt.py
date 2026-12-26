@@ -91,7 +91,7 @@ class ReceiptTests(unittest.TestCase):
 
         view = build_receipt_view(snapshot, RECEIPT_PAPER_58MM)
         self.assertEqual(view["receipt_number"], "EF123456")
-        self.assertEqual(view["total_display"], "3,150.00 MMK")
+        self.assertEqual(view["total_display"], "3,150 MMK")
         self.assertTrue(view["is_narrow"])
 
     def test_receipt_identity_uses_overrides_and_branch_fallbacks(self):
@@ -219,7 +219,7 @@ class ReceiptTests(unittest.TestCase):
             )
 
         for html in (narrow_html, wide_html):
-            self.assertIn("1,600,000.00 MMK", html)
+            self.assertIn("1,600,000 MMK", html)
             self.assertIn("Expensive machine", html)
             # Money rows must be free to wrap onto a second line.
             self.assertIn("flex-wrap: wrap", html)
@@ -232,21 +232,21 @@ class ReceiptTests(unittest.TestCase):
         snapshot["total"] = 3650
         view = build_receipt_view(snapshot, RECEIPT_PAPER_80MM)
         self.assertTrue(view["has_delivery_fee"])
-        self.assertEqual(view["delivery_fee_display"], "500.00 MMK")
-        self.assertEqual(view["total_display"], "3,650.00 MMK")
+        self.assertEqual(view["delivery_fee_display"], "500 MMK")
+        self.assertEqual(view["total_display"], "3,650 MMK")
 
         template_folder = Path(__file__).resolve().parent / "templates"
         flask_app = Flask(__name__, template_folder=str(template_folder))
         with flask_app.app_context():
             html = render_template("receipt.html", receipt=view)
         self.assertIn("Delivery fee", html)
-        self.assertIn("500.00 MMK", html)
-        self.assertIn("3,650.00 MMK", html)
+        self.assertIn("500 MMK", html)
+        self.assertIn("3,650 MMK", html)
 
     def test_legacy_snapshot_without_delivery_fee_hides_the_row(self):
         view = build_receipt_view(self._snapshot(), RECEIPT_PAPER_80MM)
         self.assertFalse(view["has_delivery_fee"])
-        self.assertEqual(view["delivery_fee_display"], "0.00 MMK")
+        self.assertEqual(view["delivery_fee_display"], "0 MMK")
 
     def test_template_renders_logo_and_escapes_custom_text(self):
         snapshot = self._snapshot()

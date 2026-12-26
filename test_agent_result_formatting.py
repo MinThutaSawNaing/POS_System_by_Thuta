@@ -316,7 +316,7 @@ class CurrencyRenderingTests(unittest.TestCase):
 
     def test_mmk_store_sees_mmk_prices(self):
         text = self._render("MMK", "search_products", SEARCH_RESULT)
-        self.assertIn("95,000.00 MMK", text)
+        self.assertIn("95,000 MMK", text)
         self.assertNotIn("$", text)
 
     def test_usd_store_still_sees_dollar_prices(self):
@@ -325,7 +325,7 @@ class CurrencyRenderingTests(unittest.TestCase):
 
     def test_product_details_follows_store_currency(self):
         text = self._render("MMK", "get_product_details", PRODUCT_DETAILS)
-        self.assertIn("Price: 68,000.00 MMK", text)
+        self.assertIn("Price: 68,000 MMK", text)
         self.assertNotIn("$", text)
 
     def test_unknown_currency_code_is_shown_not_dropped(self):

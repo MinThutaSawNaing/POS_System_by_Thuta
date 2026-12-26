@@ -238,7 +238,10 @@ def build_receipt_snapshot(
 
 
 def format_receipt_money(value: Any, suffix: str) -> str:
-    return f"{_money(value):,.2f} {suffix}".strip()
+    amount = _money(value)
+    if str(suffix or "").strip().upper() in ("MMK", "THB") and amount == amount.to_integral_value():
+        return f"{int(amount):,} {suffix}".strip()
+    return f"{amount:,.2f} {suffix}".strip()
 
 
 def build_delivery_slip_view(slip: Mapping[str, Any], paper_size: Any) -> dict[str, Any]:

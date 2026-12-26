@@ -112,7 +112,9 @@ def test_register_preserves_inputs_columns_and_numeric_totals():
     assert by_id['SPLIT-2']['branch_name'] == 'Beta'
     assert by_id['SPLIT-2']['change_given'] == 20
     assert by_id['CASH-1']['total'] == 100.25
-    assert by_id['SPLIT-2']['payment_breakdown']
+    assert by_id['SPLIT-2']['payment_breakdown'] == 'Cash: 60; Card: 20'
+    assert 'MMK' not in by_id['CASH-1']['payment_breakdown']
+    assert 'MMK' not in by_id['SPLIT-2']['payment_breakdown']
     for key, expected in dict(total=210.75, tax=10.75,
                               cash_received=250.75, change_given=40).items():
         assert report['totals'][key] == expected
@@ -217,7 +219,7 @@ def test_workbook_numeric_styles_freeze_filters_and_literal_totals():
                 if cell.attrib['r'] in ('G5', 'H5', 'I5', 'J5'):
                     assert cell.attrib.get('t') not in ('s', 'inlineStr')
                     fmt = formats[int(xfs[int(cell.attrib['s'])].attrib['numFmtId'])]
-                    assert '0.00' in fmt
+                    assert fmt in ('#,##0', '#,##0.00')
                     assert 'MMK' in workbook.text()
     assert reports.build_report_pdf(report).startswith(b'%PDF')
 

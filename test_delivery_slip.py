@@ -47,9 +47,9 @@ def _slip_data(**overrides):
 class DeliverySlipViewTests(unittest.TestCase):
     def test_view_formats_money_priority_and_labels(self):
         view = build_delivery_slip_view(_slip_data(), RECEIPT_PAPER_80MM)
-        self.assertEqual(view["order_total_display"], "3,150.00 MMK")
-        self.assertEqual(view["delivery_fee_display"], "500.00 MMK")
-        self.assertEqual(view["collect_total_display"], "3,650.00 MMK")
+        self.assertEqual(view["order_total_display"], "3,150 MMK")
+        self.assertEqual(view["delivery_fee_display"], "500 MMK")
+        self.assertEqual(view["collect_total_display"], "3,650 MMK")
         self.assertEqual(view["priority"], "Urgent")
         self.assertEqual(view["payment_method"], "Split Payment")
         self.assertEqual(view["delivery_address_lines"], ["No 12, Road 5", "Kamayut"])
@@ -84,9 +84,9 @@ class DeliverySlipViewTests(unittest.TestCase):
         self.assertTrue(view["is_cod"])
         self.assertFalse(view["is_prepaid"])
         self.assertEqual(view["payment_status_label"], "Cash on Delivery")
-        self.assertEqual(view["bill_total_display"], "3,650.00 MMK")
-        self.assertEqual(view["collect_total_display"], "3,650.00 MMK")
-        self.assertEqual(view["paid_amount_display"], "0.00 MMK")
+        self.assertEqual(view["bill_total_display"], "3,650 MMK")
+        self.assertEqual(view["collect_total_display"], "3,650 MMK")
+        self.assertEqual(view["paid_amount_display"], "0 MMK")
         self.assertEqual(view["collect_note"], "Collect cash on delivery")
 
     def test_already_paid_collects_nothing(self):
@@ -97,10 +97,10 @@ class DeliverySlipViewTests(unittest.TestCase):
         self.assertTrue(view["is_prepaid"])
         self.assertFalse(view["is_cod"])
         self.assertEqual(view["payment_status_label"], "Already Paid")
-        self.assertEqual(view["order_total_display"], "3,150.00 MMK")
-        self.assertEqual(view["delivery_fee_display"], "500.00 MMK")
-        self.assertEqual(view["paid_amount_display"], "3,650.00 MMK")
-        self.assertEqual(view["collect_total_display"], "0.00 MMK")
+        self.assertEqual(view["order_total_display"], "3,150 MMK")
+        self.assertEqual(view["delivery_fee_display"], "500 MMK")
+        self.assertEqual(view["paid_amount_display"], "3,650 MMK")
+        self.assertEqual(view["collect_total_display"], "0 MMK")
         self.assertIn("already paid", view["collect_note"])
 
     def test_unknown_payment_status_falls_back_to_cash_on_delivery(self):
@@ -109,7 +109,7 @@ class DeliverySlipViewTests(unittest.TestCase):
             RECEIPT_PAPER_80MM,
         )
         self.assertEqual(view["payment_status"], "cash_on_delivery")
-        self.assertEqual(view["collect_total_display"], "3,650.00 MMK")
+        self.assertEqual(view["collect_total_display"], "3,650 MMK")
 
     def test_fee_charged_with_the_sale_is_not_collected_twice(self):
         view = build_delivery_slip_view(
@@ -122,10 +122,10 @@ class DeliverySlipViewTests(unittest.TestCase):
             ),
             RECEIPT_PAPER_80MM,
         )
-        self.assertEqual(view["order_total_display"], "2,000.00 MMK")
-        self.assertEqual(view["delivery_fee_display"], "500.00 MMK")
-        self.assertEqual(view["paid_amount_display"], "500.00 MMK")
-        self.assertEqual(view["collect_total_display"], "2,000.00 MMK")
+        self.assertEqual(view["order_total_display"], "2,000 MMK")
+        self.assertEqual(view["delivery_fee_display"], "500 MMK")
+        self.assertEqual(view["paid_amount_display"], "500 MMK")
+        self.assertEqual(view["collect_total_display"], "2,000 MMK")
         self.assertIn("already paid", view["collect_note"])
 
     def test_paid_fee_charged_with_the_sale_settles_the_whole_bill(self):
@@ -140,9 +140,9 @@ class DeliverySlipViewTests(unittest.TestCase):
             RECEIPT_PAPER_80MM,
         )
         self.assertTrue(view["is_prepaid"])
-        self.assertEqual(view["bill_total_display"], "2,500.00 MMK")
-        self.assertEqual(view["paid_amount_display"], "2,500.00 MMK")
-        self.assertEqual(view["collect_total_display"], "0.00 MMK")
+        self.assertEqual(view["bill_total_display"], "2,500 MMK")
+        self.assertEqual(view["paid_amount_display"], "2,500 MMK")
+        self.assertEqual(view["collect_total_display"], "0 MMK")
 
     def test_large_amounts_are_rendered_on_wrapping_rows(self):
         template_folder = Path(__file__).resolve().parent / "templates"
@@ -159,7 +159,7 @@ class DeliverySlipViewTests(unittest.TestCase):
             )
             with flask_app.app_context():
                 html = render_template("delivery_slip.html", slip=slip)
-            self.assertIn("1,600,500.00 MMK", html)
+            self.assertIn("1,600,500 MMK", html)
             self.assertIn("flex-wrap: wrap", html)
 
     def test_view_uses_stored_receipt_identity(self):
@@ -197,7 +197,7 @@ class DeliverySlipViewTests(unittest.TestCase):
         self.assertIn("DELIVERY SLIP", wide_html)
         self.assertIn("Aung Aung", wide_html)
         self.assertIn("Product A", wide_html)
-        self.assertIn("3,650.00 MMK", wide_html)
+        self.assertIn("3,650 MMK", wide_html)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", narrow_html)
         self.assertNotIn("<script>alert(1)</script>", narrow_html)
 
@@ -286,7 +286,7 @@ class DeliverySlipRouteTests(unittest.TestCase):
         self.assertIn('Slip Recipient', html)
         self.assertIn('Slip Street 1', html)
         self.assertIn('Delivery slip test product', html)
-        self.assertIn('3,650.00', html)  # 3150 sale total + 500 delivery fee
+        self.assertRegex(html, r'3,650(\.00)?')  # 3150 sale total + 500 delivery fee
         self.assertIn('CASH ON DELIVERY', html)
 
     def test_paid_delivery_slip_shows_nothing_to_collect(self):
@@ -303,7 +303,7 @@ class DeliverySlipRouteTests(unittest.TestCase):
         self.assertIn('ALREADY PAID - DO NOT COLLECT', html)
         self.assertIn('Already Paid', html)
         self.assertIn('No cash collection - already paid', html)
-        self.assertRegex(html, r'COLLECT</span><span>0\.00')
+        self.assertRegex(html, r'COLLECT</span><span>0(\.00)?')
 
     def test_invalid_payment_status_is_rejected(self):
         response = self.client().put(

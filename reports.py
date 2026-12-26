@@ -126,10 +126,27 @@ def purchase_order_status_label(status: Any) -> str:
     return str(status or "unknown").replace("_", " ").strip().title() or "Unknown"
 
 
+ZERO_DECIMAL_CURRENCIES = {"MMK", "THB"}
+
+
+def is_zero_decimal_currency(currency: Any) -> bool:
+    return str(currency or "").strip().upper() in ZERO_DECIMAL_CURRENCIES
+
+
+def format_money_number(value: Any, currency_suffix: str = "$") -> str:
+    """Format a numeric money value; omit trailing .00 for MMK and THB."""
+    amount = round(number_value(value), 2)
+    if amount == 0:
+        amount = 0.0
+    if is_zero_decimal_currency(currency_suffix) and amount == int(amount):
+        return f"{int(amount):,}"
+    return f"{amount:,.2f}"
+
+
 def format_report_cell(value: Any, kind: str = "text", currency_suffix: str = "$") -> str:
     """Format one cell for display (PDF) — never raises on odd money values."""
     if kind == "money":
-        return f"{number_value(value):,.2f} {currency_suffix}".strip()
+        return f"{format_money_number(value, currency_suffix)} {currency_suffix}".strip()
     if kind == "int":
         return f"{int(round(number_value(value))):,}"
     if kind == "percent":
@@ -334,7 +351,7 @@ def build_sales_report(records, *, brand=None, branch_name='', generated_by='',
         row['_payment_parts'] = parts
         row['payment_method'] = _sales_payment_label(method)
         row['payment_breakdown'] = '; '.join(
-            f'{_sales_payment_label(k)}: {v:,.2f} {currency_suffix}' for k, v in parts.items()
+            f'{_sales_payment_label(k)}: {format_money_number(v, currency_suffix)}' for k, v in parts.items()
         )
         date = record.get('date')
         row['date'] = date.strftime('%Y-%m-%d %H:%M:%S') if isinstance(date, datetime) else str(date or '')
@@ -353,7 +370,7 @@ def build_sales_report(records, *, brand=None, branch_name='', generated_by='',
         title='Sales Report', subtitle='Transaction register', sheet_name='Sales Register',
         file_stem='sales_report', columns=SALES_COLUMNS, rows=rows, totals=totals,
         summary=[{'label': 'Transactions', 'value': str(len(rows))}] + [
-            {'label': label, 'value': f'{totals[key]:,.2f} {currency_suffix}'}
+            {'label': label, 'value': f'{format_money_number(totals[key], currency_suffix)} {currency_suffix}'.strip()}
             for key, label in [('total', 'Sales total'), ('tax', 'Tax'),
                                ('cash_received', 'Cash received'), ('change_given', 'Change given')]],
         meta=meta, notes=[
@@ -652,7 +669,7 @@ def build_item_history_report(
             {'label': 'Events', 'value': str(len(rows))},
             {'label': 'Total In', 'value': str(total_in)},
             {'label': 'Total Out / Sold', 'value': str(total_out)},
-            {'label': 'Sales Amount', 'value': f'{total_amount:,.2f} {currency_suffix}'},
+            {'label': 'Sales Amount', 'value': f'{format_money_number(total_amount, currency_suffix)} {currency_suffix}'.strip()},
         ],
         meta=meta,
         notes=['All dates and times are shown in Asia/Yangon local time.'],
@@ -1499,6 +1516,7 @@ _XLSX_FORMATS = {
     "text": None,
     "int": "#,##0",
     "money": "#,##0.00",
+    "money_int": "#,##0",
     "percent": '0"%"',
     "date": None,
 }
@@ -1620,7 +1638,13 @@ def _write_worksheet(
                 if kind == "int":
                     worksheet.write_number(excel_row, index, int(round(number_value(value))), cell_format)
                 else:
-                    worksheet.write_number(excel_row, index, number_value(value), cell_format)
+                    num = number_value(value)
+                    fmt = cell_format
+                    if kind == "money" and is_zero_decimal_currency(currency_suffix):
+                        rounded = round(num, 2)
+                        if rounded == int(rounded):
+                            fmt = number_formats[(align, "money_int")]
+                    worksheet.write_number(excel_row, index, num, fmt)
             else:
                 worksheet.write_string(
                     excel_row, index,
@@ -1648,9 +1672,15 @@ def _write_worksheet(
                                 total_formats[(align, "text")])
             elif key in totals:
                 if kind in ("money", "int", "percent"):
+                    num = number_value(totals.get(key))
+                    fmt = total_formats[(align, kind)]
+                    if kind == "money" and is_zero_decimal_currency(currency_suffix):
+                        rounded = round(num, 2)
+                        if rounded == int(rounded):
+                            fmt = total_formats[(align, "money_int")]
                     worksheet.write_number(
-                        totals_row, index, number_value(totals.get(key)),
-                        total_formats[(align, kind)],
+                        totals_row, index, num,
+                        fmt,
                     )
                 else:
                     worksheet.write_string(

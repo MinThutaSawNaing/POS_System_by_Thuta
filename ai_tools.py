@@ -109,14 +109,22 @@ def currency_label(currency_code=None):
     return CURRENCY_LABELS.get(code, code) or CURRENCY_LABELS['USD']
 
 
+ZERO_DECIMAL_CURRENCIES = {'MMK', 'THB'}
+
+
 def money_display(value, currency_code=None):
-    """Money exactly as the POS shows it: '$1,234.50' or '1,234.50 MMK'.
+    """Money exactly as the POS shows it: '$1,234.50', '1,234 MMK', or '1,234.50 MMK'.
 
     Assistant answers used to hardcode '$' for every store, so a Myanmar shop
     was told its prices were in USD.
     """
-    amount = money_str(value)
+    quantized = money_dec(value).quantize(MONEY_QUANT)
     label = currency_label(currency_code)
+    code = str(currency_code or '').strip().upper()
+    if (code in ZERO_DECIMAL_CURRENCIES or label in ZERO_DECIMAL_CURRENCIES) and quantized == quantized.to_integral_value():
+        amount = f"{int(quantized):,}"
+    else:
+        amount = f"{quantized:,.2f}"
     return f"{label}{amount}" if label in PREFIXED_CURRENCY_LABELS else f"{amount} {label}"
 
 

@@ -128,7 +128,9 @@ class QuestionTermTests(unittest.TestCase):
 
 class CurrencyHelperTests(unittest.TestCase):
     def test_mmk_amounts_are_suffixed(self):
-        self.assertEqual(money_display(2400000, "MMK"), "2,400,000.00 MMK")
+        self.assertEqual(money_display(2400000, "MMK"), "2,400,000 MMK")
+        self.assertEqual(money_display(2400000.5, "MMK"), "2,400,000.50 MMK")
+        self.assertEqual(money_display(1500, "THB"), "1,500 THB")
 
     def test_usd_amounts_are_prefixed(self):
         self.assertEqual(money_display(2400000, "USD"), "$2,400,000.00")
