@@ -10349,9 +10349,22 @@ def sales_report_query(branch_id):
     q = (request.args.get('q') or '').strip()
     if q:
         like_q = f'%{q}%'
+        item_match = (
+            db.session.query(SaleItem.sale_id)
+            .join(Product, Product.id == SaleItem.product_id)
+            .filter(
+                Product.name.ilike(like_q)
+                | Product.product_number.ilike(like_q)
+                | Product.sku.ilike(like_q)
+                | Product.barcode.ilike(like_q)
+            )
+        )
         query = query.outerjoin(User, User.id == Sale.user_id).filter(
-            Sale.transaction_id.ilike(like_q) | Sale.payment_method.ilike(like_q) |
-            User.username.ilike(like_q))
+            Sale.transaction_id.ilike(like_q)
+            | Sale.payment_method.ilike(like_q)
+            | User.username.ilike(like_q)
+            | Sale.id.in_(item_match)
+        )
     return query
 
 
@@ -10591,8 +10604,20 @@ def build_sale_item_report_rows(sales, branches):
     )
     product_ids = {si.product_id for si in all_items if si.product_id is not None}
     products_by_id = (
-        {p.id: p for p in Product.query.filter(Product.id.in_(product_ids)).all()}
+        {
+            p.id: p
+            for p in Product.query.options(
+                joinedload(Product.category_ref),
+                joinedload(Product.unit_ref),
+            ).filter(Product.id.in_(product_ids)).all()
+        }
         if product_ids else {}
+    )
+    path_map = category_paths_for_products(products_by_id.values()) if products_by_id else {}
+    customer_ids = {s.customer_id for s in sales if getattr(s, 'customer_id', None) is not None}
+    customers_by_id = (
+        {c.id: c.name for c in Customer.query.filter(Customer.id.in_(customer_ids)).all()}
+        if customer_ids else {}
     )
     items_by_sale = {}
     for si in all_items:
@@ -10603,6 +10628,8 @@ def build_sale_item_report_rows(sales, branches):
     for s in sales:
         sale_items = items_by_sale.get(s.id, [])
         branch_name = branches.get(s.branch_id, 'Unknown')
+        customer_name = customers_by_id.get(getattr(s, 'customer_id', None))
+        company_name = customer_name if customer_name else f'CASH SALES({branch_name})'
         snap_names = {}
         if s.receipt_snapshot:
             try:
@@ -10628,6 +10655,27 @@ def build_sale_item_report_rows(sales, branches):
             item_name = (
                 prod.name if prod else snap_names.get(si.product_id) or DELETED_PRODUCT_LABEL
             )
+            item_code = ''
+            uom = 'Pcs'
+            stock_group = ''
+            description_2 = ''
+            if prod:
+                item_code = (prod.product_number or prod.sku or '').strip()
+                if prod.unit_ref:
+                    uom = (prod.unit_ref.symbol or prod.unit_ref.name or 'Pcs').strip() or 'Pcs'
+                cat_path = path_map.get(prod.category_id, (None, None))[0] if prod.category_id else None
+                if cat_path:
+                    stock_group = cat_path.split(' / ')[0].strip()
+                elif prod.category_ref and prod.category_ref.name:
+                    stock_group = prod.category_ref.name.strip()
+                elif prod.category:
+                    stock_group = prod.category.split('/')[0].strip()
+                barcode_val = (prod.barcode or '').strip()
+                sku_val = (prod.sku or '').strip()
+                if barcode_val:
+                    description_2 = barcode_val
+                elif sku_val and sku_val != item_code:
+                    description_2 = sku_val
             qty = int(si.quantity or 0)
             selling_price = to_decimal(si.price or 0)
             orig_price = to_decimal(si.original_price) if si.original_price is not None else selling_price
@@ -10645,14 +10693,19 @@ def build_sale_item_report_rows(sales, branches):
                 'transaction_id': s.transaction_id,
                 'branch_id': s.branch_id,
                 'branch_name': branch_name,
+                'company_name': company_name,
                 'product_id': si.product_id,
+                'item_code': item_code,
                 'item_name': item_name,
                 'quantity': qty,
+                'uom': uom,
                 'original_price': money_float(orig_price),
                 'selling_price': money_float(selling_price),
                 'discount': money_float(total_line_discount),
                 'tax': money_float(line_tax),
                 'total_amount': money_float(line_total),
+                'stock_group': stock_group,
+                'description_2': description_2,
             }
             serialized_items.append(row)
             flat_rows.append(row)

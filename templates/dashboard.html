@@ -3251,7 +3251,7 @@
               type="text"
               id="sales-search"
               class="form-control"
-              placeholder="Search by transaction ID, payment or user"
+              placeholder="Search by transaction ID, item, payment or user"
             />
           </div>
         </div>
@@ -3264,6 +3264,7 @@
                   <tr>
                     <th>Txn ID</th>
                     <th>Date</th>
+                    <th>Items</th>
                     <th>Total</th>
                     <th class="d-none d-md-table-cell">Refund</th>
                     <th class="d-none d-sm-table-cell">Payment</th>
@@ -3274,7 +3275,7 @@
                 <tbody id="sales-table">
                   <!-- Sales will be loaded here -->
                   <tr>
-                    <td colspan="7" class="text-center py-4">
+                    <td colspan="8" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -3383,6 +3384,10 @@
           #reports-section .table th { background: var(--gray-10); color: var(--gray-70); font-size: .85rem; }
           #reports-section .table > :not(caption) > * > * { border-color: var(--surface-border); }
           #reports-section .report-state { padding: 2rem 1rem; text-align: center; color: var(--gray-70); }
+          #reports-section .item-sales-sheet-table { border-collapse: collapse; font-size: .85rem; }
+          #reports-section .item-sales-sheet-table thead th { background: #bdd7ee; color: #1f4e78; border: 1px solid #8ea9db; text-align: center; white-space: nowrap; font-weight: 500; }
+          #reports-section .item-sales-sheet-table tbody td { background: #eef5fb; color: #000000; border: 1px solid #9bc2e6; vertical-align: top; }
+          #reports-section .item-sales-sheet-table tfoot td { background: #bdd7ee; color: #1f4e78; border: 1px solid #8ea9db; border-top: 2px solid #5b9bd5; font-weight: 600; }
         </style>
         <div class="d-flex justify-content-between align-items-center mb-3 section-header flex-wrap gap-2">
           <div class="d-flex align-items-center gap-3 flex-wrap">
@@ -23280,11 +23285,30 @@
       }
 
       // Sales history functions
+      function formatSalesHistoryItemList(items) {
+        const list = Array.isArray(items) ? items : [];
+        if (list.length === 0) {
+          return '<span class="text-muted">—</span>';
+        }
+        const renderLine = (item) => {
+          const name = escapeHtml(item.item_name || "Unknown");
+          const qty = Number(item.quantity || 0);
+          const code = item.item_code ? ` [${escapeHtml(item.item_code)}]` : "";
+          return `<li class="text-truncate" style="max-width: 260px;" title="${name}${code} × ${qty}">${name} <span class="text-muted">&times;${qty}</span></li>`;
+        };
+        const visible = list.slice(0, 3).map(renderLine).join("");
+        if (list.length <= 3) {
+          return `<ul class="list-unstyled mb-0 small">${visible}</ul>`;
+        }
+        const rest = list.slice(3).map(renderLine).join("");
+        return `<ul class="list-unstyled mb-0 small">${visible}</ul><details class="small"><summary class="text-primary" style="cursor: pointer;">+${list.length - 3} more</summary><ul class="list-unstyled mb-0">${rest}</ul></details>`;
+      }
+
       function loadSales() {
         const salesTable = document.getElementById("sales-table");
         salesTable.innerHTML = `
                       <tr>
-                          <td colspan="7" class="text-center py-4">
+                          <td colspan="8" class="text-center py-4">
                               <div class="spinner-border text-primary" role="status">
                                   <span class="visually-hidden">Loading...</span>
                               </div>
@@ -23318,7 +23342,7 @@
             if (!data.items || data.items.length === 0) {
               salesTable.innerHTML = `
                                   <tr>
-                                      <td colspan="7" class="text-center py-4 text-muted">No sales recorded.</td>
+                                      <td colspan="8" class="text-center py-4 text-muted">No sales recorded.</td>
                                   </tr>
                               `;
               renderPagination("sales", "sales-pagination", 1, loadSales);
@@ -23332,12 +23356,14 @@
               const deliveryBadge = sale.has_delivery 
                 ? '<span class="badge bg-info ms-1" title="Has Delivery"><i class="bi bi-truck"></i></span>' 
                 : '';
+              const itemsCellHtml = formatSalesHistoryItemList(sale.items);
               const row = document.createElement("tr");
               row.innerHTML = `
                                   <td>${escapeHtml(sale.transaction_id)}${deliveryBadge}</td>
                                   <td>${new Date(
                                     sale.date
                                   ).toLocaleString()}</td>
+                                  <td>${itemsCellHtml}</td>
                                   <td>$${sale.total.toFixed(2)}</td>
                                   <td>$${(sale.refund_amount || 0).toFixed(2)}</td>
                                   <td>${escapeHtml(paymentLabel)}</td>
@@ -23374,7 +23400,7 @@
             console.error("Error loading sales:", error);
             salesTable.innerHTML = `
                               <tr>
-                                  <td colspan="7" class="text-center py-4 text-danger">Failed to load sales.</td>
+                                  <td colspan="8" class="text-center py-4 text-danger">Failed to load sales.</td>
                               </tr>
                           `;
             renderPagination("sales", "sales-pagination", 1, loadSales);
@@ -24355,18 +24381,36 @@
           ["Change given", money(sum("refund_amount"))], ["Transactions", data.length]];
         const sortedSales = [...data].sort((a, b) => String(b.date).localeCompare(String(a.date)));
         const recent = sortedSales.slice(0, 5);
+        const formatShortItemDate = (raw) => {
+          const text = String(raw || "").trim();
+          const match = text.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (!match) return text;
+          const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+          const monthLabel = months[Number(match[2]) - 1];
+          return monthLabel ? `${match[3]}-${monthLabel}-${match[1].slice(2)}` : text.slice(0, 10);
+        };
+        const formatFixed2 = (value) => Number(value || 0).toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
         const itemRows = [];
         for (const sale of sortedSales) {
+          const fallbackBranch = sale.branch_name || "Unknown";
           for (const item of (Array.isArray(sale.items) ? sale.items : [])) {
+            const branchLabel = item.branch_name || fallbackBranch;
             itemRows.push({
-              date: item.date || sale.date,
-              transaction_id: item.transaction_id || sale.transaction_id,
-              branch_name: item.branch_name || sale.branch_name || "Unknown",
+              date: formatShortItemDate(item.date || sale.date),
+              transaction_id: item.transaction_id || sale.transaction_id || "",
+              item_code: item.item_code || "",
               item_name: item.item_name || "Unknown",
+              company_name: item.company_name || `CASH SALES(${branchLabel})`,
               quantity: Number(item.quantity || 0),
+              uom: item.uom || "Pcs",
               discount_cents: toCents(item.discount),
               selling_price_cents: toCents(item.selling_price),
               total_amount_cents: toCents(item.total_amount),
+              stock_group: item.stock_group || "",
+              description_2: item.description_2 || "",
             });
           }
         }
@@ -24376,33 +24420,43 @@
         const itemTableHtml = itemRows.length ? `
           <h5 class="mt-4">Item sales details</h5>
           <p class="report-note">Showing all ${itemRows.length} sold item lines for this period and scope.</p>
-          <div class="table-responsive"><table class="table align-middle table-sm"><caption>Item-level sales breakdown</caption>
+          <div class="table-responsive"><table class="table table-sm item-sales-sheet-table"><caption>Item-level sales breakdown</caption>
           <thead><tr>
-            <th scope="col">Date sold</th>
-            <th scope="col">Shop</th>
-            <th scope="col">Voucher</th>
-            <th scope="col">Item sold</th>
-            <th scope="col" class="text-end">Quantity</th>
-            <th scope="col" class="text-end">Discount</th>
-            <th scope="col" class="text-end">Selling price</th>
-            <th scope="col" class="text-end">Total amount</th>
+            <th scope="col">Date</th>
+            <th scope="col">Doc No</th>
+            <th scope="col">Item Code</th>
+            <th scope="col">Item Description</th>
+            <th scope="col">Company Name</th>
+            <th scope="col">Qty</th>
+            <th scope="col">UOM</th>
+            <th scope="col">Unit Price</th>
+            <th scope="col">Disc</th>
+            <th scope="col">SubTotal</th>
+            <th scope="col">Stock Group</th>
+            <th scope="col">Description 2</th>
           </tr></thead>
           <tbody>${itemRows.map((row) => `<tr>
-            <td>${escape(new Date(row.date).toLocaleString())}</td>
-            <td>${escape(row.branch_name)}</td>
-            <td><code>${escape(row.transaction_id)}</code></td>
+            <td class="text-nowrap">${escape(row.date)}</td>
+            <td class="text-nowrap">${escape(row.transaction_id)}</td>
+            <td class="text-nowrap">${escape(row.item_code)}</td>
             <td>${escape(row.item_name)}</td>
-            <td class="text-end report-number">${row.quantity}</td>
-            <td class="text-end report-number">${money(row.discount_cents)}</td>
-            <td class="text-end report-number">${money(row.selling_price_cents)}</td>
-            <td class="text-end report-number">${money(row.total_amount_cents)}</td>
+            <td class="text-nowrap">${escape(row.company_name)}</td>
+            <td class="text-end report-number text-nowrap">${formatFixed2(row.quantity)}</td>
+            <td class="text-nowrap">${escape(row.uom)}</td>
+            <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.selling_price_cents))}</td>
+            <td class="text-end report-number text-nowrap">${row.discount_cents ? formatFixed2(centsToNumber(row.discount_cents)) : ""}</td>
+            <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.total_amount_cents))}</td>
+            <td class="text-nowrap">${escape(row.stock_group)}</td>
+            <td>${escape(row.description_2)}</td>
           </tr>`).join("")}</tbody>
-          <tfoot><tr class="fw-semibold">
-            <td colspan="4">Total</td>
-            <td class="text-end report-number">${totalItemQty}</td>
-            <td class="text-end report-number">${money(totalItemDiscount)}</td>
+          <tfoot><tr>
+            <td colspan="5">TOTAL</td>
+            <td class="text-end report-number">${formatFixed2(totalItemQty)}</td>
             <td></td>
-            <td class="text-end report-number">${money(totalItemAmount)}</td>
+            <td></td>
+            <td class="text-end report-number">${totalItemDiscount ? formatFixed2(centsToNumber(totalItemDiscount)) : ""}</td>
+            <td class="text-end report-number">${formatFixed2(centsToNumber(totalItemAmount))}</td>
+            <td colspan="2"></td>
           </tr></tfoot></table></div>` : "";
         return `<div class="row g-3 mb-3">${kpis.map(([label, value]) =>
           `<div class="col-6 col-xl-3"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>

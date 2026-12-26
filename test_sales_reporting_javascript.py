@@ -214,3 +214,82 @@ console.log(JSON.stringify({requests, initialHtml, filteredHtml, busy:fields['st
     assert 'Matcha' in out['initialHtml'] and 'MMK 160.00' in out['initialHtml']
     assert 'Matcha' in out['filteredHtml'] and 'Coffee' not in out['filteredHtml']
     assert out['busy'] == 'false'
+
+
+def test_item_sales_table_renders_12_columns_and_escapes_html():
+    out = run_report('''
+rows = [{
+  transaction_id: 'C6-2612/03630',
+  date: '2026-12-21T10:15:00',
+  total: 9200,
+  tax: 0,
+  refund_amount: 0,
+  payment_method: 'cash',
+  branch_name: 'C MART 6',
+  items: [{
+    date: '2026-12-21T10:15:00',
+    transaction_id: 'C6-2612/03630',
+    item_code: 'PA000028',
+    item_name: '<b>PET2GO GOAT MILK</b>',
+    company_name: 'CASH SALES(C MART 6)',
+    quantity: 1,
+    uom: 'Pcs',
+    selling_price: 9200,
+    discount: 0,
+    total_amount: 9200,
+    stock_group: 'PET FOOD & ACCESSORI',
+    description_2: '8858979703406',
+  }],
+}];
+await generateReport();
+console.log(JSON.stringify({html: fields['report-results'].innerHTML}));
+''')
+    html = out['html']
+    for header in (
+        'Date', 'Doc No', 'Item Code', 'Item Description', 'Company Name',
+        'Qty', 'UOM', 'Unit Price', 'Disc', 'SubTotal', 'Stock Group', 'Description 2',
+    ):
+        assert f'<th scope="col">{header}</th>' in html
+    assert '21-Dec-26' in html
+    assert 'PA000028' in html
+    assert 'CASH SALES(C MART 6)' in html
+    assert '9,200.00' in html
+    assert 'PET FOOD &amp; ACCESSORI' in html
+    assert '8858979703406' in html
+    assert '<b>PET2GO' not in html
+    assert '&lt;b&gt;PET2GO GOAT MILK&lt;/b&gt;' in html
+
+
+def test_sales_tab_shows_item_list_column_and_formats_items():
+    source = DASHBOARD.read_text(encoding='utf-8')
+    sales_section = source[source.index('<!-- Sales Section -->'):source.index('<!-- Returns & Exchanges Section -->')]
+    assert '<th>Items</th>' in sales_section
+    assert 'colspan="8"' in sales_section
+
+    helper = _function(source, 'formatSalesHistoryItemList')
+    out = _run_node_script(f'''
+function escapeHtml(v) {{
+  return String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}}
+{helper}
+console.log(JSON.stringify({{
+  empty: formatSalesHistoryItemList([]),
+  two: formatSalesHistoryItemList([
+    {{item_name: 'Pet Snack <1>', item_code: 'PA01', quantity: 2}},
+    {{item_name: 'Cat Food', quantity: 1}},
+  ]),
+  five: formatSalesHistoryItemList([
+    {{item_name: 'A', quantity: 1}},
+    {{item_name: 'B', quantity: 2}},
+    {{item_name: 'C', quantity: 3}},
+    {{item_name: 'D', quantity: 4}},
+    {{item_name: 'E', quantity: 5}},
+  ]),
+}}));
+''')
+    assert '—' in out['empty']
+    assert 'Pet Snack &lt;1&gt;' in out['two']
+    assert '&times;2' in out['two']
+    assert '<1>' not in out['two']
+    assert '+2 more' in out['five']
+    assert '>D ' in out['five'] and '>E ' in out['five']

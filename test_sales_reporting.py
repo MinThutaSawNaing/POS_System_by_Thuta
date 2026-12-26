@@ -514,15 +514,84 @@ def test_sales_report_includes_item_details_shop_and_discounts(world):
     wb = Workbook(xlsx_resp.data)
     assert 'Item Sales' in wb.paths
     item_rows = wb.rows('Item Sales')
+    assert item_rows[0] == [
+        'Date', 'Doc No', 'Item Code', 'Item Description', 'Company Name',
+        'Qty', 'UOM', 'Unit Price', 'Disc', 'SubTotal', 'Stock Group', 'Description 2',
+    ]
     flat_text = '\n'.join(str(cell) for row in item_rows for cell in row if cell is not None)
     assert 'Premium Coffee' in flat_text
     assert 'ITEM-DISC-1' in flat_text
-    assert 'Alpha' in flat_text
+    assert 'CASH SALES(Alpha)' in flat_text
     assert any(
         'Premium Coffee' in [str(c) for c in row if c is not None]
+        and '21-Sep-26' in [str(c) for c in row if c is not None]
         and 2.0 in row and 50.0 in row and 80.0 in row and 150.0 in row
         for row in item_rows
     )
+
+
+def test_item_sales_sheet_matches_12_column_layout_and_blank_zero_disc():
+    report = sales_report()
+    item_sheet = reports.build_sales_item_details_sheet([
+        {
+            'date': '2026-12-21T10:15:00',
+            'transaction_id': 'C6-2612/03630',
+            'branch_name': 'C MART 6',
+            'item_code': 'PA000028',
+            'item_name': 'PET2GO GOAT MILK STAR/STICK 100G',
+            'quantity': 1,
+            'uom': 'Pcs',
+            'selling_price': 9200.0,
+            'discount': 0.0,
+            'total_amount': 9200.0,
+            'stock_group': 'PET FOOD & ACCESSORI',
+            'description_2': '8858979703406/8858979703390',
+        },
+        {
+            'date': '2026-12-22T11:30:00',
+            'transaction_id': 'C2-2612/06256',
+            'branch_name': 'C MART 2',
+            'company_name': 'ACME PETS',
+            'item_code': 'PA000111',
+            'item_name': '=HYPERLINK("https://evil.invalid","ME-O CAT FOOD")',
+            'quantity': 2,
+            'uom': 'Pcs',
+            'selling_price': 2000.0,
+            'discount': 500.0,
+            'total_amount': 3500.0,
+            'stock_group': 'PET FOOD & ACCESSORI',
+            'description_2': '8850477012776',
+        },
+    ], report)
+    wb = Workbook(reports.build_report_xlsx(report, extra_sheets=[item_sheet]))
+    assert 'Item Sales' in wb.paths
+    xml = wb.sheet('Item Sales')
+    assert xml.findall('.//m:f', NS) == []
+    assert xml.findall('.//m:hyperlink', NS) == []
+    pane = xml.find('m:sheetViews/m:sheetView/m:pane', NS)
+    assert pane.attrib['state'] == 'frozen'
+    assert pane.attrib['ySplit'] == '1'
+    assert xml.find('m:autoFilter', NS).attrib['ref'] == 'A1:L3'
+
+    rows = wb.rows('Item Sales')
+    assert rows[0] == [
+        'Date', 'Doc No', 'Item Code', 'Item Description', 'Company Name',
+        'Qty', 'UOM', 'Unit Price', 'Disc', 'SubTotal', 'Stock Group', 'Description 2',
+    ]
+    assert rows[1] == [
+        '21-Dec-26', 'C6-2612/03630', 'PA000028', 'PET2GO GOAT MILK STAR/STICK 100G',
+        'CASH SALES(C MART 6)', 1.0, 'Pcs', 9200.0, None, 9200.0,
+        'PET FOOD & ACCESSORI', '8858979703406/8858979703390',
+    ]
+    assert rows[2][0] == '22-Dec-26'
+    assert rows[2][4] == 'ACME PETS'
+    assert rows[2][5] == 2.0
+    assert rows[2][8] == 500.0
+    assert rows[2][9] == 3500.0
+    assert rows[-1][0] == 'TOTAL'
+    assert rows[-1][5] == 3.0
+    assert rows[-1][8] == 500.0
+    assert rows[-1][9] == 12700.0
 
 
 def test_stock_report_sheet_builder_totals_and_formula_safety():

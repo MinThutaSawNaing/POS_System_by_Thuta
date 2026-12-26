@@ -147,6 +147,11 @@ def format_report_cell(value: Any, kind: str = "text", currency_suffix: str = "$
     """Format one cell for display (PDF) — never raises on odd money values."""
     if kind == "money":
         return f"{format_money_number(value, currency_suffix)} {currency_suffix}".strip()
+    if kind in ("decimal", "money_fixed"):
+        return f"{round(number_value(value), 2):,.2f}"
+    if kind == "money_blank_zero":
+        amount = round(number_value(value), 2)
+        return "" if amount == 0 else f"{amount:,.2f}"
     if kind == "int":
         return f"{int(round(number_value(value))):,}"
     if kind == "percent":
@@ -421,30 +426,45 @@ def build_sales_payment_summary_sheet(report):
 
 
 SALES_ITEM_COLUMNS = (
-    column('date', 'Date sold', width=22),
-    column('transaction_id', 'Voucher / Txn ID', width=32),
-    column('branch_name', 'Shop', width=22),
-    column('item_name', 'Item sold', width=32),
-    column('quantity', 'Quantity', width=14, align='right', kind='int'),
-    column('discount', 'Discount', width=18, align='right', kind='money'),
-    column('selling_price', 'Selling price', width=18, align='right', kind='money'),
-    column('total_amount', 'Total amount', width=18, align='right', kind='money'),
+    column('date', 'Date', width=13),
+    column('transaction_id', 'Doc No', width=18),
+    column('item_code', 'Item Code', width=14),
+    column('item_name', 'Item Description', width=32),
+    column('company_name', 'Company Name', width=26),
+    column('quantity', 'Qty', width=10, align='right', kind='decimal'),
+    column('uom', 'UOM', width=9),
+    column('selling_price', 'Unit Price', width=14, align='right', kind='money_fixed'),
+    column('discount', 'Disc', width=12, align='right', kind='money_blank_zero'),
+    column('total_amount', 'SubTotal', width=15, align='right', kind='money_fixed'),
+    column('stock_group', 'Stock Group', width=24),
+    column('description_2', 'Description 2', width=26),
 )
 
 
+def _format_sales_item_date(value: Any) -> str:
+    """Format a sale date as DD-Mon-YY (e.g. 21-Dec-26) to match accounting exports."""
+    if isinstance(value, datetime):
+        return value.strftime('%d-%b-%y')
+    text = str(value or '').strip()
+    if not text:
+        return ''
+    candidate = text.replace('T', ' ')[:10]
+    try:
+        return datetime.strptime(candidate, '%Y-%m-%d').strftime('%d-%b-%y')
+    except ValueError:
+        return text
+
+
 def build_sales_item_details_sheet(item_records, report):
-    """Build an item-level sales breakdown sheet for the sales workbook."""
+    """Build an item-level sales breakdown sheet matching the client's 12-column format."""
     rows = []
     total_qty = 0
     total_discount = _sales_money(0)
     total_amount = _sales_money(0)
     for record in item_records or ():
-        date_val = record.get('date')
-        date_text = (
-            date_val.strftime('%Y-%m-%d %H:%M:%S')
-            if isinstance(date_val, datetime)
-            else str(date_val or '').replace('T', ' ')[:19]
-        )
+        date_text = _format_sales_item_date(record.get('date'))
+        branch_name = str(record.get('branch_name') or 'Unknown')
+        company_name = str(record.get('company_name') or '').strip() or f'CASH SALES({branch_name})'
         qty = int(record.get('quantity') or 0)
         discount = _sales_money(record.get('discount'))
         selling_price = _sales_money(record.get('selling_price'))
@@ -455,17 +475,22 @@ def build_sales_item_details_sheet(item_records, report):
         rows.append({
             'date': date_text,
             'transaction_id': str(record.get('transaction_id') or ''),
-            'branch_name': str(record.get('branch_name') or 'Unknown'),
+            'item_code': str(record.get('item_code') or ''),
             'item_name': str(record.get('item_name') or 'Unknown'),
+            'company_name': company_name,
             'quantity': qty,
-            'discount': discount,
+            'uom': str(record.get('uom') or 'Pcs'),
             'selling_price': selling_price,
+            'discount': discount,
             'total_amount': line_total,
+            'stock_group': str(record.get('stock_group') or ''),
+            'description_2': str(record.get('description_2') or ''),
         })
     return {
         'name': 'Item Sales',
         'sheet_name': 'Item Sales',
         'title': 'Item Sales Breakdown',
+        'sheet_style': 'flat_blue',
         'currency_suffix': report['currency_suffix'],
         'meta': report['meta'],
         'columns': list(SALES_ITEM_COLUMNS),
@@ -1515,8 +1540,11 @@ def _pdf_column_widths(
 _XLSX_FORMATS = {
     "text": None,
     "int": "#,##0",
+    "decimal": "#,##0.00",
     "money": "#,##0.00",
     "money_int": "#,##0",
+    "money_fixed": "#,##0.00",
+    "money_blank_zero": "#,##0.00",
     "percent": '0"%"',
     "date": None,
 }
@@ -1567,55 +1595,76 @@ def _write_worksheet(
     if not columns:
         return
 
+    is_flat_blue = report.get("sheet_style") == "flat_blue"
+
     worksheet = workbook.add_worksheet(name[:31])
     worksheet.set_landscape()
     worksheet.set_paper(9)  # A4
     worksheet.set_margins(0.5, 0.5, 0.6, 0.6)
     worksheet.fit_to_pages(1, 0)
-    worksheet.hide_gridlines(2)
+    worksheet.hide_gridlines(0 if is_flat_blue else 2)
 
     title_format = workbook.add_format({"bold": True, "font_size": 13, "font_color": "#111111"})
     subtitle_format = workbook.add_format({"font_size": 9, "font_color": "#5c636a"})
-    header_format = workbook.add_format({
-        "bold": True, "font_size": 9, "font_color": "#ffffff", "bg_color": "#212529",
-        "border": 1, "border_color": "#212529", "align": "center", "valign": "vcenter",
-        "text_wrap": True,
-    })
-    body_formats = {
-        align: workbook.add_format({
-            "font_size": 9, "valign": "vcenter", "align": align,
-            "border": 1, "border_color": "#dee2e6", "text_wrap": align == "left",
+    if is_flat_blue:
+        header_format = workbook.add_format({
+            "bold": False, "font_name": "Calibri", "font_size": 10,
+            "font_color": "#1f4e78", "bg_color": "#bdd7ee",
+            "border": 1, "border_color": "#8ea9db", "align": "center", "valign": "vcenter",
+            "text_wrap": True,
         })
-        for align in ("left", "center", "right")
-    }
+    else:
+        header_format = workbook.add_format({
+            "bold": True, "font_size": 9, "font_color": "#ffffff", "bg_color": "#212529",
+            "border": 1, "border_color": "#212529", "align": "center", "valign": "vcenter",
+            "text_wrap": True,
+        })
     number_formats = {}
     total_formats = {}
     for align in ("left", "center", "right"):
         for kind, number_format in _XLSX_FORMATS.items():
-            body = {
-                "font_size": 9, "valign": "vcenter", "align": align,
-                "border": 1, "border_color": "#dee2e6",
-            }
+            if is_flat_blue:
+                body = {
+                    "font_name": "Calibri", "font_size": 10, "font_color": "#000000",
+                    "bg_color": "#eef5fb", "valign": "top", "align": align,
+                    "border": 1, "border_color": "#9bc2e6",
+                    "text_wrap": align == "left",
+                }
+            else:
+                body = {
+                    "font_size": 9, "valign": "vcenter", "align": align,
+                    "border": 1, "border_color": "#dee2e6",
+                }
             if number_format:
                 body["num_format"] = number_format
             number_formats[(align, kind)] = workbook.add_format(body)
-            total_formats[(align, kind)] = workbook.add_format({
-                **body, "bold": True, "bg_color": "#e9ecef",
-                "border_color": "#adb5bd", "top": 2, "top_color": "#212529",
-            })
+            if is_flat_blue:
+                total_formats[(align, kind)] = workbook.add_format({
+                    **body, "bold": True, "bg_color": "#bdd7ee", "font_color": "#1f4e78",
+                    "border_color": "#8ea9db", "top": 2, "top_color": "#5b9bd5",
+                })
+            else:
+                total_formats[(align, kind)] = workbook.add_format({
+                    **body, "bold": True, "bg_color": "#e9ecef",
+                    "border_color": "#adb5bd", "top": 2, "top_color": "#212529",
+                })
 
-    # Heading block keeps the sheet readable on its own (exports get emailed).
-    worksheet.write(0, 0, str(report.get("title") or "Report"), title_format)
-    meta_line = " · ".join(
-        f"{entry.get('label')}: {entry.get('value')}" for entry in report.get("meta") or []
-    )
-    subtitle = " · ".join(
-        part for part in [str(report.get("subtitle") or "").strip(), meta_line] if part
-    )
-    if subtitle:
-        worksheet.write(1, 0, subtitle, subtitle_format)
+    if is_flat_blue:
+        header_row = 0
+        worksheet.set_row(header_row, 20)
+    else:
+        # Heading block keeps the sheet readable on its own (exports get emailed).
+        worksheet.write(0, 0, str(report.get("title") or "Report"), title_format)
+        meta_line = " · ".join(
+            f"{entry.get('label')}: {entry.get('value')}" for entry in report.get("meta") or []
+        )
+        subtitle = " · ".join(
+            part for part in [str(report.get("subtitle") or "").strip(), meta_line] if part
+        )
+        if subtitle:
+            worksheet.write(1, 0, subtitle, subtitle_format)
+        header_row = 3
 
-    header_row = 3
     for index, entry in enumerate(columns):
         worksheet.write(header_row, index, str(entry.get("label") or ""), header_format)
 
@@ -1634,9 +1683,15 @@ def _write_worksheet(
                 # Optional SKU and Product Code must round-trip as blank, not a display placeholder.
                 # Write identifiers as text to retain leading zeros and avoid formulas.
                 worksheet.write_string(excel_row, index, str(value) if value is not None else "", cell_format)
-            elif kind in ("money", "int", "percent"):
+            elif kind in ("money", "money_fixed", "money_blank_zero", "int", "decimal", "percent"):
                 if kind == "int":
                     worksheet.write_number(excel_row, index, int(round(number_value(value))), cell_format)
+                elif kind == "money_blank_zero":
+                    num = number_value(value)
+                    if round(num, 2) == 0:
+                        worksheet.write_blank(excel_row, index, None, cell_format)
+                    else:
+                        worksheet.write_number(excel_row, index, num, cell_format)
                 else:
                     num = number_value(value)
                     fmt = cell_format
@@ -1645,6 +1700,11 @@ def _write_worksheet(
                         if rounded == int(rounded):
                             fmt = number_formats[(align, "money_int")]
                     worksheet.write_number(excel_row, index, num, fmt)
+            elif is_flat_blue:
+                worksheet.write_string(
+                    excel_row, index,
+                    str(value).strip() if value is not None else "", cell_format,
+                )
             else:
                 worksheet.write_string(
                     excel_row, index,
@@ -1671,17 +1731,20 @@ def _write_worksheet(
                                 str(report.get("totals_label") or "TOTAL"),
                                 total_formats[(align, "text")])
             elif key in totals:
-                if kind in ("money", "int", "percent"):
+                if kind in ("money", "money_fixed", "money_blank_zero", "int", "decimal", "percent"):
                     num = number_value(totals.get(key))
-                    fmt = total_formats[(align, kind)]
-                    if kind == "money" and is_zero_decimal_currency(currency_suffix):
-                        rounded = round(num, 2)
-                        if rounded == int(rounded):
-                            fmt = total_formats[(align, "money_int")]
-                    worksheet.write_number(
-                        totals_row, index, num,
-                        fmt,
-                    )
+                    if kind == "money_blank_zero" and round(num, 2) == 0:
+                        worksheet.write_blank(totals_row, index, None, total_formats[(align, kind)])
+                    else:
+                        fmt = total_formats[(align, kind)]
+                        if kind == "money" and is_zero_decimal_currency(currency_suffix):
+                            rounded = round(num, 2)
+                            if rounded == int(rounded):
+                                fmt = total_formats[(align, "money_int")]
+                        worksheet.write_number(
+                            totals_row, index, num,
+                            fmt,
+                        )
                 else:
                     worksheet.write_string(
                         totals_row, index, str(totals.get(key)),
