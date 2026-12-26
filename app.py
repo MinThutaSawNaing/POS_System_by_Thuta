@@ -2390,12 +2390,12 @@ class Product(db.Model):
                       db.UniqueConstraint('branch_id', 'product_number', name='uq_product_branch_product_number'),
                       db.UniqueConstraint('branch_id', 'catalog_id', name='uq_product_branch_catalog'))
     id = db.Column(db.Integer, primary_key=True)
-    barcode = db.Column(db.String(50))  # Physical scan value; unique inside a branch.
+    barcode = db.Column(db.String(255))  # Physical scan value (supports slash-separated multi-barcodes); unique inside a branch.
     sku = db.Column(db.String(100, collation='NOCASE'))  # Optional internal stock code, not a barcode.
     product_number = db.Column(db.String(100, collation='NOCASE'))  # Optional client product code, branch-unique.
     product_code = db.synonym('product_number')
     catalog_id = db.Column(db.String(64), default=lambda: uuid.uuid4().hex)
-    name = db.Column(db.String(100), nullable=False)
+    name = db.Column(db.String(200), nullable=False)
     price = db.Column(db.Float, nullable=False)
     cost = db.Column(db.Float)
     stock = db.Column(db.Integer, default=0)

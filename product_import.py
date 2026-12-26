@@ -81,6 +81,7 @@ ACTION_ALIASES = {
     'skip': 'skip',
     'ignore': 'skip',
 }
+COUNT_UNIT_ALIASES = frozenset({'pcs', 'pc', 'piece', 'pieces', 'ea', 'each', 'unit', 'units'})
 
 
 def _norm(value):
@@ -800,7 +801,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                     sku_product = None
                 if sku_product is not None:
                     if ((existing is not None and existing is not sku_product)
-                            or (barcode and sku_product.barcode != barcode)):
+                            or (barcode and sku_product.barcode and sku_product.barcode != barcode)):
                         errors.append('Barcode/SKU collision with a different existing product')
                     elif existing is None:
                         existing = sku_product
@@ -813,16 +814,33 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                     pn_product = None
                 if pn_product is not None:
                     if ((existing is not None and existing is not pn_product)
-                            or (barcode and pn_product.barcode != barcode)
-                            or (sku and (pn_product.sku or '').strip().casefold() != sku.casefold())):
+                            or (barcode and pn_product.barcode and pn_product.barcode != barcode)
+                            or (sku and pn_product.sku and pn_product.sku.strip().casefold() != sku.casefold())):
                         errors.append('Product code collision with a different existing product')
                     elif existing is None:
                         existing = pn_product
             same_names = names.get(_norm(name), []) if name else []
             if len(same_names) > 1 and explicit_action != 'delete':
                 errors.append('Ambiguous existing product name')
+            # Smart name-match: if no identifier matched yet, and exactly one existing
+            # product shares this name with NO conflicting barcode/SKU/product code,
+            # treat this row as updating that product (filling in its missing codes).
+            if (
+                existing is None
+                and len(same_names) == 1
+                and explicit_action != 'delete'
+                and (barcode or sku or product_number)
+            ):
+                candidate = same_names[0]
+                cand_pn = (getattr(candidate, 'product_number', None) or '').strip()
+                cand_sku = (candidate.sku or '').strip()
+                barcode_ok = (not barcode) or (not candidate.barcode) or (candidate.barcode == barcode) or (candidate.id in relinquished_barcodes)
+                sku_ok = (not sku) or (not cand_sku) or (cand_sku.casefold() == sku.casefold()) or (candidate.id in relinquished_skus)
+                pn_ok = (not product_number) or (not cand_pn) or (cand_pn.casefold() == product_number.casefold()) or (candidate.id in relinquished_product_numbers)
+                if barcode_ok and sku_ok and pn_ok:
+                    existing = candidate
             if barcode and same_names and explicit_action != 'delete' and any(
-                    p.barcode != barcode and p.id not in relinquished_barcodes for p in same_names):
+                    p is not existing and p.barcode != barcode and p.id not in relinquished_barcodes for p in same_names):
                 errors.append('Barcode/name collision with a different existing product')
             if sku and same_names and explicit_action != 'delete' and any(
                     p is not existing and p.id not in relinquished_skus for p in same_names):
@@ -837,8 +855,8 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
             row['product_id'] = existing.id
 
         same_names = names.get(_norm(name), []) if (name and pid is None) else []
-        if len(name) > 100 or len(barcode) > 50:
-            errors.append('Name or barcode exceeds maximum length (100/50)')
+        if len(name) > 200 or len(barcode) > 255:
+            errors.append('Name or barcode exceeds maximum length (200/255)')
         if len(sku) > 100:
             errors.append('SKU exceeds maximum length (100)')
         if len(product_number) > 100:
@@ -897,7 +915,7 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
             errors.append('Name is required for new products; map a name column')
 
         changes = {}
-        if pid is not None and barcode:
+        if barcode and (pid is not None or existing is None or not existing.barcode):
             changes['barcode'] = barcode
         if sku:
             changes['sku'] = sku
@@ -953,7 +971,14 @@ def _plan(columns, mapping, rows, products, categories, units, mode, create_cate
                 }:
                     existing_unit_unchanged = True
             if not existing_unit_unchanged:
-                matches = measures.get(_norm(unit_name), [])
+                norm_unit = _norm(unit_name)
+                matches = measures.get(norm_unit, [])
+                if not matches and norm_unit in COUNT_UNIT_ALIASES:
+                    for fallback_key in ('pcs', 'pc', 'piece', 'pieces', 'unit', 'units'):
+                        candidates = [u for u in measures.get(fallback_key, []) if u.is_active]
+                        if len(candidates) == 1:
+                            matches = candidates
+                            break
                 if len(matches) != 1 or not matches[0].is_active:
                     errors.append('Unknown, inactive or ambiguous unit: ' + unit_name)
                 else:

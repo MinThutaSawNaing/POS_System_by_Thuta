@@ -1595,3 +1595,29 @@ class ProductImportTests(unittest.TestCase):
         self.assertTrue(legacy_prev['success'], legacy_prev)
         self.assertEqual(legacy_prev['preview']['rows'][0]['product_code'], 'LG000001')
 
+    def test_smart_import_fills_missing_codes_allows_multi_barcodes_and_pcs_alias(self):
+        # 1. Existing product with product_code only (no barcode yet) can receive barcode cleanly.
+        by_code = self.product(name='Baby Bar Soap 180ML', barcode=None, product_number='BP000001', price=2650, cost=2100)
+        # 2. Existing product with name only (no barcode/code yet) can receive both cleanly.
+        by_name = self.product(name='Baby Bath 180ML', barcode=None, product_number=None, price=7750, cost=6200)
+        long_multi_barcode = '4710027688957/8836000189283/8836000189290/8836000189269/8836000189276'
+        sheet = workbook([
+            ['Name', 'Barcode', 'Product Code', 'Price', 'Cost', 'Top Level Category (Group)', 'Category', 'Unit', 'Tax Rate'],
+            ['Baby Bar Soap 180ML', '8851123343022', 'BP000001', 2650, 2100, 'BABY PRODUCT', 'BABY CARE', 'Pcs', 0],
+            ['Baby Bath 180ML', '8851123343084', 'BP000002', 7750, 6200, 'BABY PRODUCT', 'BABY CARE', 'Pcs', 0],
+            ['Good Baby Wipes 80PCS', long_multi_barcode, 'BP000049', 4900, 4000, 'BABY PRODUCT', 'BABY CARE', 'Pcs', 0],
+        ])
+        prev = self.post('preview', sheet, duplicate_mode='update', create_categories='true').get_json()
+        self.assertTrue(prev['success'], prev)
+        self.assertEqual(prev['preview']['summary'], {'create': 1, 'update': 2, 'skip': 0, 'error': 0}, prev)
+        commit = self.post('commit', sheet, duplicate_mode='update', create_categories='true',
+                           preview_token=prev['preview_token']).get_json()
+        self.assertTrue(commit['success'], commit)
+        db.session.refresh(by_code)
+        db.session.refresh(by_name)
+        self.assertEqual(by_code.barcode, '8851123343022')
+        self.assertEqual((by_name.barcode, by_name.product_number), ('8851123343084', 'BP000002'))
+        wipes = Product.query.filter_by(branch_id=self.branch.id, product_number='BP000049').one()
+        self.assertEqual(wipes.barcode, long_multi_barcode)
+        self.assertEqual(wipes.unit_id, self.unit.id)
+
