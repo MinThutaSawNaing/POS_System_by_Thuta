@@ -30937,12 +30937,53 @@
         document.getElementById("warehouse-bulk-status").textContent = message;
       }
 
+      function buildWarehouseBulkDraftItems(selectedItems) {
+        const grouped = new Map();
+        for (const item of selectedItems || []) {
+          const productId = Number(item.product_id);
+          const qty = Number(item.quantity || 0);
+          const key = Number.isFinite(productId) ? String(productId) : `row:${item.id}`;
+          const existing = grouped.get(key);
+          if (!existing) {
+            grouped.set(key, {
+              done: false,
+              rowId: String(item.id),
+              payload: {
+                product_id: productId,
+                quantity: 1,
+                batch_number: item.batch_number || null,
+              },
+              view: {
+                productName: item.product_name,
+                sku: item.sku || null,
+                productNumber: item.product_code || item.product_number || null,
+                availableQty: qty,
+                batchCount: 1,
+              },
+            });
+          } else {
+            existing.view.availableQty += qty;
+            existing.view.batchCount = (existing.view.batchCount || 1) + 1;
+            if (!existing.view.sku && item.sku) existing.view.sku = item.sku;
+            if (!existing.view.productNumber && (item.product_code || item.product_number)) {
+              existing.view.productNumber = item.product_code || item.product_number;
+            }
+            // Multiple batches of the same product deduct FIFO across all batches.
+            existing.payload.batch_number = null;
+          }
+        }
+        return [...grouped.values()];
+      }
+
       function renderWarehouseBulkItems(items, saved) {
         const table = document.getElementById("warehouse-bulk-items");
         table.innerHTML = "";
         items.forEach(item => {
+          const batchLabel = item.view.batchCount > 1
+            ? `${item.view.batchCount} batches (FIFO)`
+            : (item.payload.batch_number || "-");
           const row = document.createElement("tr");
-          row.innerHTML = `<td>${escapeHtml(item.view.productName)}${item.view.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.view.sku)}</small>` : ""}${item.view.productNumber ? `<small class="d-block text-muted text-break">Code: ${escapeHtml(item.view.productNumber)}</small>` : ""}<br><small>${escapeHtml(item.payload.batch_number || '-')}</small></td>
+          row.innerHTML = `<td>${escapeHtml(item.view.productName)}${item.view.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.view.sku)}</small>` : ""}${item.view.productNumber ? `<small class="d-block text-muted text-break">Code: ${escapeHtml(item.view.productNumber)}</small>` : ""}<br><small>${escapeHtml(batchLabel)}</small></td>
             <td>${Number(item.view.availableQty)}</td>
             <td><input class="form-control form-control-sm" type="number" min="1" step="1" max="${Number(item.view.availableQty)}" aria-label="Quantity for ${escapeHtml(item.view.productName)}" /></td>
             <td>${item.skipped ? 'Skipped (rejected)' : item.done ? 'Confirmed' : item.rejected ? 'Rejected' : saved ? 'Pending / retry' : 'Ready'}</td>`;
@@ -30969,11 +31010,7 @@
             return;
           }
           warehouseBulkDraftIdentity = inventoryIdentity();
-          warehouseBulkDraft = queue?.items || [...warehouseSelection.values()].map(item => ({
-            done: false, rowId: String(item.id),
-            payload: {product_id: Number(item.product_id), quantity: 1, batch_number: item.batch_number || null},
-            view: {productName: item.product_name, sku: item.sku || null, productNumber: item.product_code || item.product_number || null, availableQty: item.quantity}
-          }));
+          warehouseBulkDraft = queue?.items || buildWarehouseBulkDraftItems(warehouseSelection.values());
           const branch = document.getElementById("warehouse-bulk-branch");
           branch.innerHTML = branchesList.filter(b => b.is_active).map(b =>
             `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
@@ -31065,8 +31102,20 @@
           if (typeof markBranchFormSaved === "function") markBranchFormSaved("warehouseBulkTransferModal");
           renderWarehouseBulkItems(queue.items, true);
           const skipped = queue.items.filter(i => i.skipped).length;
-          warehouseBulkNotice(`Bulk transfer finished: ${queue.items.length - skipped} confirmed, ${skipped} skipped.`);
-          showToast("Bulk transfer finished.", "success");
+          const confirmed = queue.items.length - skipped;
+          const summaryMsg = skipped
+            ? `Bulk transfer finished: ${confirmed} confirmed, ${skipped} skipped.`
+            : `Bulk transfer finished: ${confirmed} item${confirmed === 1 ? "" : "s"} transferred.`;
+          warehouseBulkNotice(summaryMsg);
+          showToast(summaryMsg, "success");
+          const modalEl = document.getElementById("warehouseBulkTransferModal");
+          const modalInstance = modalEl && (
+            bootstrap.Modal.getInstance(modalEl)
+            || (typeof bootstrap.Modal.getOrCreateInstance === "function" ? bootstrap.Modal.getOrCreateInstance(modalEl) : null)
+          );
+          if (modalInstance && typeof modalInstance.hide === "function") {
+            modalInstance.hide();
+          }
         } catch (error) {
           // If saving progress failed after a commit, the stored pending row
           // still has its original key and can be replayed safely on reload.

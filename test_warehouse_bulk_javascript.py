@@ -30,7 +30,8 @@ const document = {getElementById:id=>fields[id] ||= new Element(), createElement
  querySelector:()=>new Element()};
 const sessionStorage = {getItem:k=>storage[k]||null,setItem:(k,v)=>{
  if(failStorage)throw Error('quota');storage[k]=v;},removeItem:k=>{if(failStorage)throw Error('quota');delete storage[k];}};
-const bootstrap = {Modal:class {show(){} static getInstance(){return {hide(){}}}}};
+let hidden = 0;
+const bootstrap = {Modal:class {show(){} static getInstance(){return {hide(){hidden++;}}}}};
 function requireCapability(){return authorized;}
 function hasCapability(){return authorized;}
 function showToast(message,kind){toasts.push({message,kind});}
@@ -211,4 +212,48 @@ select([item(10)]);showWarehouseBulkTransferModal();quantities([2]);
 mode='reject';await confirmWarehouseBulkTransfer();assert.equal(readWarehouseBulkQueue().items[0].rejected,true);
 mode='network';await confirmWarehouseBulkTransfer();assert.equal(readWarehouseBulkQueue().items[0].rejected,false);
 skipRejectedWarehouseBulkItem();assert.equal(readWarehouseBulkQueue().items[0].done,false);
+""")
+
+
+def test_duplicate_product_batches_merge_into_single_fifo_row():
+    run_bulk(r"""
+const cokeOld = {id: 101, product_id: 50, product_name: 'Coca-Cola', quantity: 20, batch_number: 'B-OLD', sku: 'COKE-1'};
+const cokeNew = {id: 102, product_id: 50, product_name: 'Coca-Cola', quantity: 200, batch_number: 'B-NEW', sku: 'COKE-1'};
+const sprite = {id: 103, product_id: 60, product_name: 'Sprite', quantity: 15, batch_number: 'B-SPR'};
+select([cokeOld, cokeNew, sprite]);
+showWarehouseBulkTransferModal();
+assert.equal(warehouseBulkDraft.length, 2);
+assert.equal(warehouseBulkDraft[0].payload.product_id, 50);
+assert.equal(warehouseBulkDraft[0].view.availableQty, 220);
+assert.equal(warehouseBulkDraft[0].view.batchCount, 2);
+assert.equal(warehouseBulkDraft[0].payload.batch_number, null);
+assert.equal(warehouseBulkDraft[1].payload.product_id, 60);
+assert.equal(warehouseBulkDraft[1].view.availableQty, 15);
+assert.equal(warehouseBulkDraft[1].payload.batch_number, 'B-SPR');
+assert.equal(fields['warehouse-bulk-items'].children.length, 2);
+assert.ok(fields['warehouse-bulk-items'].children[0].innerHTML.includes('2 batches (FIFO)'));
+assert.ok(fields['warehouse-bulk-items'].children[0].innerHTML.includes('220'));
+quantities([150, 5]);
+await confirmWarehouseBulkTransfer();
+assert.equal(requests.length, 2);
+assert.equal(requests[0].product_id, 50);
+assert.equal(requests[0].quantity, 150);
+assert.equal(requests[0].batch_number, null);
+assert.equal(requests[1].product_id, 60);
+assert.equal(requests[1].quantity, 5);
+assert.equal(requests[1].batch_number, 'B-SPR');
+""")
+
+
+def test_bulk_transfer_modal_auto_closes_on_completion_and_stays_open_on_failure():
+    run_bulk(r"""
+select([item(10), item(20)]);showWarehouseBulkTransferModal();quantities([2, 3]);
+mode = 'second-network';
+await confirmWarehouseBulkTransfer();
+assert.equal(hidden, 0);
+mode = 'success';
+await confirmWarehouseBulkTransfer();
+assert.equal(hidden, 1);
+assert.equal(readWarehouseBulkQueue(), null);
+assert.ok(toasts.some(t => t.kind === 'success' && t.message.includes('Bulk transfer finished')));
 """)
