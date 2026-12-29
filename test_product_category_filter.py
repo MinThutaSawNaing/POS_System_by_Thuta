@@ -74,6 +74,42 @@ def test_purchase_order_products_category_subtree_and_search(world, tree):
     assert c.get(f"/api/purchase_orders/products?limit=30&category_id={tree['root']}&q=NoSuchFilterProduct").get_json() == []
 
 
+def test_purchase_order_products_and_categories_branch_filter(world, tree):
+    c = client(world)
+    current_branch_id = world.scale['branch']
+    foreign_branch_id = world.scale['foreign']
+
+    # Default (no branch_id or branch_id=all) includes foreign branch products.
+    foreign_lookup = c.get(f"/api/purchase_orders/products?limit=30&branch_id={foreign_branch_id}").get_json()
+    assert foreign_lookup
+    assert all(row['branch_id'] == foreign_branch_id for row in foreign_lookup)
+    assert world.scale['foreign_product'] in {row['id'] for row in foreign_lookup}
+
+    # branch_id=current filters to the active session branch only.
+    current_lookup = c.get("/api/purchase_orders/products?limit=30&branch_id=current").get_json()
+    assert current_lookup
+    assert all(row['branch_id'] == current_branch_id for row in current_lookup)
+    assert world.scale['foreign_product'] not in {row['id'] for row in current_lookup}
+
+    # Categories for another active branch can be fetched by managers and validated with that branch.
+    foreign_cats = c.get(f"/api/categories?active_only=true&counts=false&branch_id={foreign_branch_id}").get_json()
+    assert tree['foreign'] in {row['id'] for row in foreign_cats}
+    assert c.get(f"/api/purchase_orders/products?limit=30&branch_id={foreign_branch_id}&category_id={tree['foreign']}").status_code == 200
+    assert c.get(f"/api/purchase_orders/products?limit=30&branch_id={foreign_branch_id}&category_id={tree['root']}").status_code == 400
+
+    # Invalid or unknown branch_id is rejected with 400.
+    for bad in ('bad', '-1', '999999999'):
+        assert c.get(f"/api/purchase_orders/products?limit=30&branch_id={bad}").status_code == 400
+        assert c.get(f"/api/categories?active_only=true&counts=false&branch_id={bad}").status_code == 400
+
+    # Offset paging returns non-overlapping subsequent pages and includes stock/category fields.
+    first_page = c.get("/api/purchase_orders/products?limit=50&offset=0").get_json()
+    second_page = c.get("/api/purchase_orders/products?limit=50&offset=50").get_json()
+    assert len(first_page) == 50 and second_page
+    assert not ({row['id'] for row in first_page} & {row['id'] for row in second_page})
+    assert 'stock' in first_page[0] and 'category' in first_page[0]
+
+
 def test_moq_products_category_subtree_and_search(world, tree):
     c = client(world)
     root_rows = c.get(f"/api/settings/moq/products?page=1&per_page=25&category_id={tree['root']}").get_json()['items']

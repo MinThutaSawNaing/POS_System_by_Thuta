@@ -6305,6 +6305,14 @@ def api_categories():
     branch_id = get_current_branch_id()
 
     if request.method == 'GET':
+        # Allow managers/admins to read another active branch's categories (e.g. PO branch filter)
+        if session.get('role') in ADMIN_ROLES:
+            raw_branch_id = (request.args.get('branch_id') or '').strip()
+            if raw_branch_id and raw_branch_id.lower() not in ('all', 'current'):
+                requested_branch_id = bounded_integer('branch_id', 1, 2147483647)
+                if not Branch.query.filter_by(id=requested_branch_id, is_active=True).first():
+                    raise InventoryQueryError('Branch filter is stale or inactive')
+                branch_id = requested_branch_id
         # Get all categories with optional filtering
         active_only = request.args.get('active_only', 'false').lower() == 'true'
         query = Category.query.filter_by(branch_id=branch_id)
@@ -11968,17 +11976,41 @@ def api_purchase_orders():
 @app.route('/api/purchase_orders/products', methods=['GET'])
 @manager_or_boss_required
 def api_purchase_order_products():
-    """Catalog choices from every branch for the shared purchase form."""
+    """Catalog choices from every branch (or a filtered branch) for the shared purchase form."""
     query = Product.query
     exact_id = request.args.get('id')
+    offset = 0
     if exact_id:
         query = query.filter(Product.id == bounded_integer('id', 1, 2147483647))
     else:
-        query = filter_product_category(query, get_current_branch_id())
+        raw_branch_id = (request.args.get('branch_id') or '').strip()
+        selected_branch_id = None
+        if raw_branch_id and raw_branch_id.lower() != 'all':
+            if raw_branch_id.lower() == 'current':
+                selected_branch_id = get_current_branch_id()
+            else:
+                selected_branch_id = bounded_integer('branch_id', 1, 2147483647)
+                if not Branch.query.filter_by(id=selected_branch_id, is_active=True).first():
+                    raise InventoryQueryError('Branch filter is stale or inactive')
+            if selected_branch_id is not None:
+                query = query.filter(Product.branch_id == selected_branch_id)
+        category_branch_id = selected_branch_id if selected_branch_id is not None else get_current_branch_id()
+        query = filter_product_category(query, category_branch_id)
         search = (request.args.get('q') or '').strip()
         if search:
             query = query.filter(Product.id.in_(product_lookup_candidates(search)))
-    products = query.order_by(Product.name.collate('NOCASE'), Product.id).limit(bounded_integer('limit', 30, 50)).all()
+        raw_offset = (request.args.get('offset') or '').strip()
+        if raw_offset:
+            try:
+                offset = int(raw_offset)
+            except ValueError:
+                raise InventoryQueryError('offset must be a non-negative integer') from None
+            if offset < 0 or offset > 50000:
+                raise InventoryQueryError('offset must be between 0 and 50000')
+    ordered = query.order_by(Product.name.collate('NOCASE'), Product.id)
+    if offset:
+        ordered = ordered.offset(offset)
+    products = ordered.limit(bounded_integer('limit', 30, 50)).all()
     branch_ids = {product.branch_id for product in products if product.branch_id}
     branch_names = dict(db.session.query(Branch.id, Branch.name).filter(Branch.id.in_(branch_ids)).all()) if branch_ids else {}
     return jsonify([{
@@ -11986,6 +12018,9 @@ def api_purchase_order_products():
         'name': product.name,
         'price': product.price,
         'cost': product.cost,
+        'stock': product.stock,
+        'category': product.category,
+        'branch_id': product.branch_id,
         'branch_name': branch_names.get(product.branch_id, 'Unassigned'),
         'sku': product.sku,
         'product_code': product.product_number,

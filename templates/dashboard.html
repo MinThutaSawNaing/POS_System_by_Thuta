@@ -2109,6 +2109,28 @@
       .pos-category-caret { font-size: .7em; opacity: .65; }
       .pos-category-hint { color: var(--pos-muted, #525252); font-size: .875rem; white-space: nowrap; }
       .pos-category-chip:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
+      /* Purchase Order product picker: spacious, scannable, visually distinct rows */
+      .po-picker-panel { background: #f9fafb; }
+      .po-picker-panel > summary { cursor: pointer; font-weight: 600; font-size: .98rem; }
+      .po-picker-results { min-height: 240px; max-height: min(52vh, 480px); }
+      .po-picker-row { display: flex; align-items: center; gap: .75rem; padding: .65rem .85rem; margin: 0; border-bottom: 1px solid #e5e7eb; background: #fff; cursor: pointer; transition: background-color .12s ease, box-shadow .12s ease; }
+      .po-picker-row:nth-child(even) { background: #f8fafc; }
+      .po-picker-row:hover { background: #eef4ff; }
+      .po-picker-row.is-selected { background: #e7f1ff; box-shadow: inset 4px 0 0 var(--primary-color, #0d6efd); }
+      .po-picker-row:last-child { border-bottom: none; }
+      .po-picker-checkbox { width: 1.15rem; height: 1.15rem; cursor: pointer; }
+      .po-picker-main { flex: 1 1 auto; min-width: 0; }
+      .po-picker-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .2rem; }
+      .po-picker-name { font-weight: 600; font-size: .95rem; color: #111827; word-break: break-word; }
+      .po-picker-branch-badge { display: inline-flex; align-items: center; gap: .25rem; padding: .15rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: #e0e7ff; color: #1e40af; white-space: nowrap; }
+      .po-picker-cat-badge { display: inline-flex; align-items: center; padding: .15rem .45rem; border-radius: 999px; font-size: .73rem; font-weight: 500; background: #f3f4f6; color: #4b5563; border: 1px solid #e5e7eb; white-space: nowrap; }
+      .po-picker-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; font-size: .8rem; color: #4b5563; }
+      .po-picker-meta-chip { display: inline-flex; align-items: center; gap: .2rem; }
+      .po-picker-stock-low { color: #b91c1c; font-weight: 600; }
+      .po-picker-cost { flex: 0 0 auto; text-align: right; padding-left: .5rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .po-picker-cost-label { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
+      .po-picker-cost-value { font-weight: 700; font-size: .95rem; color: #111827; }
+      .po-picker-empty { padding: 1.5rem 1rem; text-align: center; color: #6b7280; font-size: .9rem; }
       .pos-total-row { background: var(--pos-surface); border-top: 2px solid var(--gray-30); padding: .85rem .65rem; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: #198754; font-weight: 700; }
       /* Checkout money rows carry one colour per line so the breakdown reads at
          a glance: light green subtotal, yellow tax, orange coupon discount,
@@ -8451,7 +8473,7 @@
       tabindex="-1"
       aria-hidden="true"
     >
-      <div class="modal-dialog modal-lg">
+      <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header bg-primary text-white">
             <h5 class="modal-title"><i class="bi bi-file-earmark-plus me-2"></i>Create Purchase Order</h5>
@@ -8486,10 +8508,43 @@
                 <i class="bi bi-plus"></i> Add Item
               </button>
             </div>
-            <details class="border rounded p-2 mb-3">
+            <details class="po-picker-panel border rounded p-3 mb-3" open>
               <summary class="text-primary">Select Multiple Products</summary>
               <label for="po-products-search" class="form-label mt-2">Search products by name, product code, SKU or barcode</label>
-              <input type="search" id="po-products-search" class="form-control form-control-sm mb-2" placeholder="Starts with product name, product code, SKU or barcode…" oninput="loadPurchaseOrderProducts()" />
+              <input type="search" id="po-products-search" class="form-control mb-2" placeholder="Starts with product name, product code, SKU or barcode…" oninput="loadPurchaseOrderProducts()" />
+              <div
+                id="po-products-branch-filter"
+                class="d-flex flex-wrap align-items-center gap-2 mb-2"
+                role="group"
+                aria-label="Filter purchase order products by branch"
+              >
+                <button
+                  type="button"
+                  id="po-products-branch-all"
+                  class="btn btn-sm btn-primary"
+                  aria-pressed="true"
+                  onclick="setPurchaseOrderBranchFilter('all')"
+                >
+                  <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i><span>All Branches</span>
+                </button>
+                <button
+                  type="button"
+                  id="po-products-branch-current"
+                  class="btn btn-sm btn-outline-secondary"
+                  aria-pressed="false"
+                  onclick="setPurchaseOrderBranchFilter('current')"
+                >
+                  <i class="bi bi-shop me-1" aria-hidden="true"></i><span>Current branch</span>
+                </button>
+                <select
+                  id="po-products-branch-select"
+                  class="form-select form-select-sm w-auto"
+                  aria-label="Select branch to filter purchase order products"
+                  onchange="setPurchaseOrderBranchFilter(this.value)"
+                >
+                  <option value="all">All Branches</option>
+                </select>
+              </div>
               <div
                 id="po-products-category-chips"
                 class="pos-category-bar"
@@ -8500,11 +8555,16 @@
               <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(true)">Select results</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(false)">Clear selection</button>
-                <button type="button" id="po-products-add" class="btn btn-sm btn-outline-primary" onclick="addSelectedPurchaseOrderProducts()" disabled>Add selected (0)</button>
+                <button type="button" id="po-products-add" class="btn btn-sm btn-primary" onclick="addSelectedPurchaseOrderProducts()" disabled>Add selected (0)</button>
               </div>
-              <div id="po-products-results" class="overflow-auto" style="max-height: 240px" role="group" aria-label="Products to add"></div>
-              <small id="po-products-status" class="text-muted d-block" role="status"></small>
-              <small class="text-muted">Selections stay checked across searches and category filters. Add them together, then adjust each quantity and cost below.</small>
+              <div id="po-products-results" class="po-picker-results border rounded bg-white overflow-auto" role="group" aria-label="Products to add"></div>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                <small id="po-products-status" class="text-muted" role="status"></small>
+                <button type="button" id="po-products-load-more" class="btn btn-sm btn-outline-primary" onclick="loadPurchaseOrderProducts(true)" hidden>
+                  <i class="bi bi-plus-circle me-1" aria-hidden="true"></i>Load more (+50)
+                </button>
+              </div>
+              <small class="text-muted d-block mt-1">Selections stay checked across searches, branch filters, category filters, and Load more. Add them together, then adjust each quantity and cost below.</small>
             </details>
             <div id="po-items-container"></div>
           </div>
@@ -14118,6 +14178,7 @@
         });
         if (currentBranch) selector.value = currentBranch.id;
         updateBranchSaveButton();
+        if (typeof renderPurchaseOrderBranchFilter === "function") renderPurchaseOrderBranchFilter();
       }
 
       function updateBranchSaveButton() {
@@ -14142,6 +14203,7 @@
         updateBranchIndicators(current);
         toggleReportScopeControls();
         updateBranchSaveButton();
+        if (typeof renderPurchaseOrderBranchFilter === "function") renderPurchaseOrderBranchFilter();
         refreshAutomatedOfflineFetchOnStartup();
         if (typeof loadReceiptProfiles === "function") loadReceiptProfiles();
         if (hasCapability("catalog.write")) loadCategoryDropdowns();
@@ -29685,11 +29747,85 @@
         sequence: 0,
         controller: null,
         identity: null,
+        branchId: null,
+        hasMore: false,
+        loadingMore: false,
         categories: [],
         categoryId: null,
         categorySequence: 0,
         categoryController: null,
       };
+
+      function renderPurchaseOrderBranchFilter() {
+        const allBtn = document.getElementById("po-products-branch-all");
+        const currentBtn = document.getElementById("po-products-branch-current");
+        const select = document.getElementById("po-products-branch-select");
+        if (!allBtn && !currentBtn && !select) return;
+
+        const activeBranch = typeof currentBranch !== "undefined" && currentBranch ? currentBranch : null;
+        const activeBranchId = activeBranch?.id != null ? Number(activeBranch.id) : null;
+        const selectedBranchId = poProductPicker.branchId != null ? Number(poProductPicker.branchId) : null;
+        const isAll = selectedBranchId === null;
+        const isCurrent = !isAll && activeBranchId !== null && selectedBranchId === activeBranchId;
+
+        if (allBtn) {
+          allBtn.className = "btn btn-sm " + (isAll ? "btn-primary" : "btn-outline-secondary");
+          allBtn.setAttribute("aria-pressed", isAll ? "true" : "false");
+        }
+        if (currentBtn) {
+          currentBtn.className = "btn btn-sm " + (isCurrent ? "btn-primary" : "btn-outline-secondary");
+          currentBtn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+          currentBtn.disabled = activeBranchId === null;
+          currentBtn.replaceChildren();
+          const icon = document.createElement("i");
+          icon.className = "bi bi-shop me-1";
+          icon.setAttribute("aria-hidden", "true");
+          currentBtn.appendChild(icon);
+          const label = document.createElement("span");
+          label.textContent = activeBranch?.name ? `Current branch: ${activeBranch.name}` : "Current branch";
+          currentBtn.appendChild(label);
+        }
+        if (select) {
+          const available = (typeof branchesList !== "undefined" && Array.isArray(branchesList)
+            ? branchesList.filter(branch => branch && branch.is_active !== false && Number(branch.id) > 0)
+            : []);
+          const branches = available.length ? available : (activeBranchId !== null ? [activeBranch] : []);
+          select.replaceChildren();
+          const allOption = document.createElement("option");
+          allOption.value = "all";
+          allOption.textContent = "All Branches";
+          select.appendChild(allOption);
+          branches.forEach(branch => {
+            const option = document.createElement("option");
+            option.value = String(branch.id);
+            const isCurrentOption = activeBranchId !== null && Number(branch.id) === activeBranchId;
+            option.textContent = isCurrentOption ? `${branch.name} (Current)` : branch.name;
+            select.appendChild(option);
+          });
+          select.value = selectedBranchId !== null ? String(selectedBranchId) : "all";
+        }
+      }
+
+      function setPurchaseOrderBranchFilter(value) {
+        const activeBranchId = typeof currentBranch !== "undefined" && currentBranch?.id != null
+          ? Number(currentBranch.id)
+          : null;
+        let nextBranchId = null;
+        if (value === "current") {
+          nextBranchId = Number.isFinite(activeBranchId) && activeBranchId > 0 ? activeBranchId : null;
+        } else if (value !== "all" && value !== "" && value != null) {
+          const parsed = Number(value);
+          nextBranchId = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+        }
+        const changed = (poProductPicker.branchId ?? null) !== nextBranchId;
+        poProductPicker.branchId = nextBranchId;
+        renderPurchaseOrderBranchFilter();
+        if (!changed) return;
+        poProductPicker.categoryId = null;
+        if (typeof renderPurchaseOrderCategoryChips === "function") renderPurchaseOrderCategoryChips();
+        if (typeof loadPurchaseOrderCategories === "function") loadPurchaseOrderCategories();
+        loadPurchaseOrderProducts();
+      }
 
       function poCategoryById(categoryId) {
         const target = Number(categoryId);
@@ -29799,7 +29935,9 @@
           bar.innerHTML = '<span class="pos-category-hint">Loading categories…</span>';
         }
         try {
-          const response = await fetch("/api/categories?active_only=true&counts=false", {signal: poProductPicker.categoryController.signal});
+          const params = new URLSearchParams({active_only: "true", counts: "false"});
+          if (poProductPicker.branchId) params.set("branch_id", String(poProductPicker.branchId));
+          const response = await fetch(`/api/categories?${params}`, {signal: poProductPicker.categoryController.signal});
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const rows = await response.json();
           if (token !== poProductPicker.categorySequence || identity !== inventoryIdentity() || (bar && !bar.isConnected)) return;
@@ -29837,29 +29975,68 @@
         loadPurchaseOrderProducts();
       }
 
-      async function loadPurchaseOrderProducts() {
+      async function loadPurchaseOrderProducts(append = false) {
+        const pageSize = 50;
+        const isAppend = append === true;
+        if (isAppend && (!poProductPicker.hasMore || poProductPicker.loadingMore)) return;
         const token = ++poProductPicker.sequence;
         poProductPicker.controller?.abort();
         poProductPicker.controller = new AbortController();
         const identity = inventoryIdentity();
         const status = document.getElementById("po-products-status");
         const results = document.getElementById("po-products-results");
-        poProductPicker.items = [];
-        renderPurchaseOrderProducts();
-        status.textContent = "Searching…";
+        const loadMoreBtn = document.getElementById("po-products-load-more");
+        const offset = isAppend ? poProductPicker.items.length : 0;
+        if (isAppend) {
+          poProductPicker.loadingMore = true;
+          if (loadMoreBtn) {
+            loadMoreBtn.disabled = true;
+            loadMoreBtn.textContent = "Loading more…";
+          }
+          status.textContent = `Loading more products (${poProductPicker.items.length} shown)…`;
+        } else {
+          poProductPicker.items = [];
+          poProductPicker.hasMore = false;
+          poProductPicker.loadingMore = false;
+          renderPurchaseOrderProducts();
+          status.textContent = "Searching…";
+        }
         try {
-          const params = new URLSearchParams({limit: "30", q: document.getElementById("po-products-search").value.trim()});
+          const params = new URLSearchParams({limit: String(pageSize), q: document.getElementById("po-products-search").value.trim()});
+          if (offset > 0) params.set("offset", String(offset));
+          if (poProductPicker.branchId) params.set("branch_id", String(poProductPicker.branchId));
           if (poProductPicker.categoryId) params.set("category_id", String(poProductPicker.categoryId));
           const response = await fetch(`/api/purchase_orders/products?${params}`, {signal: poProductPicker.controller.signal});
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const items = await response.json();
           if (token !== poProductPicker.sequence || identity !== inventoryIdentity() || !results.isConnected) return;
-          if (!Array.isArray(items) || items.length > 30) throw new Error("Invalid product results");
-          poProductPicker.items = items;
+          if (!Array.isArray(items) || items.length > pageSize) throw new Error("Invalid product results");
+          if (isAppend) {
+            const seen = new Set(poProductPicker.items.map(item => String(item.id)));
+            items.forEach(item => {
+              if (!seen.has(String(item.id))) {
+                seen.add(String(item.id));
+                poProductPicker.items.push(item);
+              }
+            });
+          } else {
+            poProductPicker.items = items;
+          }
+          poProductPicker.hasMore = items.length === pageSize;
+          poProductPicker.loadingMore = false;
           renderPurchaseOrderProducts();
-          status.textContent = items.length === 30 ? "First 30 results — refine your search for more products." : `${items.length} results`;
+          const total = poProductPicker.items.length;
+          status.textContent = poProductPicker.hasMore
+            ? `Showing ${total} products — click "Load more" or refine your search for more.`
+            : `${total} ${total === 1 ? "result" : "results"}`;
         } catch (error) {
           if (token !== poProductPicker.sequence || identity !== inventoryIdentity() || error.name === "AbortError") return;
+          poProductPicker.loadingMore = false;
+          if (loadMoreBtn) {
+            loadMoreBtn.disabled = false;
+            loadMoreBtn.hidden = !poProductPicker.hasMore;
+            loadMoreBtn.textContent = "Load more (+50)";
+          }
           status.textContent = "Search failed. Type again to retry; selected products are unchanged.";
         }
       }
@@ -29868,23 +30045,89 @@
         const results = document.getElementById("po-products-results");
         results.replaceChildren();
         poProductPicker.items.forEach(product => {
+          const isChecked = poProductPicker.selected.has(String(product.id));
           const label = document.createElement("label");
-          label.className = "d-flex align-items-center gap-2 border-bottom py-2";
+          label.className = "po-picker-row" + (isChecked ? " is-selected" : "");
           const checkbox = document.createElement("input");
           checkbox.type = "checkbox";
-          checkbox.className = "form-check-input flex-shrink-0 m-0";
-          checkbox.checked = poProductPicker.selected.has(String(product.id));
+          checkbox.className = "form-check-input po-picker-checkbox flex-shrink-0 m-0";
+          checkbox.checked = isChecked;
           checkbox.addEventListener("change", () => {
             if (checkbox.checked) poProductPicker.selected.set(String(product.id), product);
             else poProductPicker.selected.delete(String(product.id));
+            label.className = "po-picker-row" + (checkbox.checked ? " is-selected" : "");
             updatePurchaseOrderProductCount();
           });
-          const text = document.createElement("span");
-          text.textContent = `${product.name}${product.sku ? ` | SKU: ${product.sku}` : ""}${(product.product_code || product.product_number) ? ` | Code: ${product.product_code || product.product_number}` : ""} — ${product.branch_name || "Unassigned"} | Cost: ${formatCurrency(product.cost ?? 0)}`;
+
+          const main = document.createElement("div");
+          main.className = "po-picker-main";
+
+          const titleRow = document.createElement("div");
+          titleRow.className = "po-picker-title-row";
+          const nameEl = document.createElement("span");
+          nameEl.className = "po-picker-name";
+          nameEl.textContent = product.name || "";
+          titleRow.appendChild(nameEl);
+
+          const branchBadge = document.createElement("span");
+          branchBadge.className = "po-picker-branch-badge";
+          branchBadge.textContent = product.branch_name || "Unassigned";
+          titleRow.appendChild(branchBadge);
+
+          if (product.category) {
+            const catBadge = document.createElement("span");
+            catBadge.className = "po-picker-cat-badge";
+            catBadge.textContent = product.category;
+            titleRow.appendChild(catBadge);
+          }
+          main.appendChild(titleRow);
+
+          const metaParts = [];
+          if (product.sku) metaParts.push({text: `SKU: ${product.sku}`});
+          const code = product.product_code || product.product_number;
+          if (code) metaParts.push({text: `Code: ${code}`});
+          if (product.barcode) metaParts.push({text: `Barcode: ${product.barcode}`});
+          if (product.stock !== undefined && product.stock !== null) {
+            const stockVal = Number(product.stock);
+            metaParts.push({
+              text: `Stock: ${Number.isFinite(stockVal) ? stockVal : product.stock}`,
+              low: Number.isFinite(stockVal) && stockVal <= 5,
+            });
+          }
+          if (metaParts.length) {
+            const metaRow = document.createElement("div");
+            metaRow.className = "po-picker-meta";
+            metaParts.forEach(part => {
+              const chip = document.createElement("span");
+              chip.className = "po-picker-meta-chip" + (part.low ? " po-picker-stock-low" : "");
+              chip.textContent = part.text;
+              metaRow.appendChild(chip);
+            });
+            main.appendChild(metaRow);
+          }
+
+          const costCol = document.createElement("div");
+          costCol.className = "po-picker-cost";
+          const costLabel = document.createElement("span");
+          costLabel.className = "po-picker-cost-label";
+          costLabel.textContent = "Cost";
+          const costValue = document.createElement("span");
+          costValue.className = "po-picker-cost-value";
+          costValue.textContent = formatCurrency(product.cost ?? 0);
+          costCol.appendChild(costLabel);
+          costCol.appendChild(costValue);
+
           label.appendChild(checkbox);
-          label.appendChild(text);
+          label.appendChild(main);
+          label.appendChild(costCol);
           results.appendChild(label);
         });
+        const loadMoreBtn = document.getElementById("po-products-load-more");
+        if (loadMoreBtn) {
+          loadMoreBtn.hidden = !poProductPicker.hasMore;
+          loadMoreBtn.disabled = Boolean(poProductPicker.loadingMore);
+          if (!poProductPicker.loadingMore) loadMoreBtn.textContent = "Load more (+50)";
+        }
         updatePurchaseOrderProductCount();
       }
 
@@ -29949,9 +30192,13 @@
 
         addPurchaseOrderItemRow();
         poProductPicker.selected.clear();
+        poProductPicker.branchId = null;
+        poProductPicker.hasMore = false;
+        poProductPicker.loadingMore = false;
         poProductPicker.categoryId = null;
         poProductPicker.identity = inventoryIdentity();
         document.getElementById("po-products-search").value = "";
+        if (typeof renderPurchaseOrderBranchFilter === "function") renderPurchaseOrderBranchFilter();
         if (typeof renderPurchaseOrderCategoryChips === "function") renderPurchaseOrderCategoryChips();
         loadPurchaseOrderProducts();
         if (typeof loadPurchaseOrderCategories === "function") loadPurchaseOrderCategories();

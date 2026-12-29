@@ -20,9 +20,14 @@ CATEGORY_PICKER = PICKER + (
     "buildPurchaseOrderCategoryChip", "renderPurchaseOrderCategoryChips",
     "loadPurchaseOrderCategories", "setPurchaseOrderCategoryFilter",
 )
+BRANCH_PICKER = CATEGORY_PICKER + (
+    "renderPurchaseOrderBranchFilter", "setPurchaseOrderBranchFilter",
+    "preparePurchaseOrderModal",
+)
 SETUP = r"""
 const poProductPicker = {selected:new Map(), items:[], sequence:0, controller:null,
-  identity:inventoryIdentity(), categories:[], categoryId:null,
+  identity:inventoryIdentity(), branchId:null, hasMore:false, loadingMore:false,
+  categories:[], categoryId:null,
   categorySequence:0, categoryController:null};
 let purchaseOrderSaving = false, authorized = true;
 function requireCapability() { return authorized; }
@@ -38,11 +43,16 @@ def run_js(names, script, harness=HARNESS):
 def test_selection_survives_search_and_select_results_then_clears():
     run_js(PICKER, r"""
 const load = loadPurchaseOrderProducts();
-assert.equal(new URL(pending[0].url, 'https://test').searchParams.get('limit'), '30');
+assert.equal(new URL(pending[0].url, 'https://test').searchParams.get('limit'), '50');
 reply(0, [first]); await load;
 let label = elements['po-products-results'].children[0];
-assert.equal(label.children[1].textContent, 'Coffee <dark> — One | Cost: $3.25');
+const titleRow = label.children[1].children[0];
+assert.equal(titleRow.children[0].textContent, 'Coffee <dark>');
+assert.equal(titleRow.children[1].textContent, 'One');
+assert.equal(label.children[2].children[1].textContent, '$3.25');
+assert.equal(label.className.includes('is-selected'), false);
 label.children[0].checked = true; label.children[0].emit('change');
+assert.equal(label.className.includes('is-selected'), true);
 assert.equal(elements['po-products-add'].textContent, 'Add selected (1)');
 elements['po-products-search'].value = ' Tea ';
 const next = loadPurchaseOrderProducts();
@@ -55,8 +65,46 @@ elements['po-products-results'].children[0].children[0].emit('change');
 assert.deepEqual([...poProductPicker.selected.keys()], ['1']);
 poProductPicker.items = [first]; renderPurchaseOrderProducts();
 assert.equal(elements['po-products-results'].children[0].children[0].checked, true);
+assert.equal(elements['po-products-results'].children[0].className.includes('is-selected'), true);
 selectPurchaseOrderProducts(false);
 assert.equal(elements['po-products-add'].disabled, true);
+""")
+
+
+def test_load_more_appends_next_page_and_preserves_selections():
+    run_js(PICKER, r"""
+const page1 = Array.from({length: 50}, (_, i) => ({
+  id: i + 1, name: `Item ${i + 1}`, branch_name: 'Main', price: 10, cost: 4.5, stock: i === 0 ? 2 : 20,
+}));
+const page2 = [
+  {id: 51, name: 'Item 51', branch_name: 'North', price: 12, cost: 6, stock: 8},
+  {id: 52, name: 'Item 52', branch_name: 'South', price: 15, cost: 7.25, stock: 0},
+];
+const initial = loadPurchaseOrderProducts();
+assert.equal(new URL(pending[0].url, 'https://test').searchParams.get('limit'), '50');
+assert.equal(new URL(pending[0].url, 'https://test').searchParams.has('offset'), false);
+reply(0, page1); await initial;
+assert.equal(poProductPicker.items.length, 50);
+assert.equal(poProductPicker.hasMore, true);
+assert.equal(elements['po-products-load-more'].hidden, false);
+
+// Check item #1 before loading more.
+elements['po-products-results'].children[0].children[0].checked = true;
+elements['po-products-results'].children[0].children[0].emit('change');
+assert.deepEqual([...poProductPicker.selected.keys()], ['1']);
+
+const more = loadPurchaseOrderProducts(true);
+const moreUrl = new URL(pending[1].url, 'https://test');
+assert.equal(moreUrl.searchParams.get('limit'), '50');
+assert.equal(moreUrl.searchParams.get('offset'), '50');
+reply(1, page2); await more;
+
+assert.equal(poProductPicker.items.length, 52);
+assert.equal(poProductPicker.hasMore, false);
+assert.equal(elements['po-products-load-more'].hidden, true);
+assert.equal(elements['po-products-results'].children.length, 52);
+assert.equal(elements['po-products-results'].children[0].children[0].checked, true);
+assert.equal(elements['po-products-status'].textContent, '52 results');
 """)
 
 
@@ -261,4 +309,83 @@ currentBranch = {id: 99};
 assert.equal(filter.categoryId, null);
 filter.reset();
 assert.equal(filter.categoryId, null);
+""")
+
+
+def test_branch_filter_supports_all_current_and_selected_branch_and_preserves_selection():
+    run_js(BRANCH_PICKER, r"""
+currentBranch = {id: 3, name: 'Main Store'};
+globalThis.branchesList = [
+  {id: 3, name: 'Main Store', is_active: true},
+  {id: 7, name: 'Airport Branch', is_active: true},
+  {id: 9, name: 'Closed Branch', is_active: false},
+];
+poProductPicker.identity = inventoryIdentity();
+
+renderPurchaseOrderBranchFilter();
+const allBtn = elements['po-products-branch-all'];
+const currentBtn = elements['po-products-branch-current'];
+const select = elements['po-products-branch-select'];
+
+assert.equal(allBtn.attributes['aria-pressed'], 'true');
+assert.equal(currentBtn.attributes['aria-pressed'], 'false');
+assert.equal(currentBtn.children[1].textContent, 'Current branch: Main Store');
+assert.deepEqual(select.children.map(o => [o.value, o.textContent]), [
+  ['all', 'All Branches'],
+  ['3', 'Main Store (Current)'],
+  ['7', 'Airport Branch'],
+]);
+assert.equal(select.value, 'all');
+
+// Keep a checked selection and active category before switching branches.
+poProductPicker.selected.set('1', first);
+poProductPicker.categoryId = 10;
+
+// Filter to current branch.
+setPurchaseOrderBranchFilter('current');
+assert.equal(poProductPicker.branchId, 3);
+assert.equal(poProductPicker.categoryId, null);
+assert.equal(allBtn.attributes['aria-pressed'], 'false');
+assert.equal(currentBtn.attributes['aria-pressed'], 'true');
+assert.equal(select.value, '3');
+assert.equal(new URL(pending[0].url, 'https://test').searchParams.get('branch_id'), '3');
+assert.equal(new URL(pending[1].url, 'https://test').searchParams.get('branch_id'), '3');
+reply(0, []); reply(1, [first]); await tick();
+assert.equal(poProductPicker.selected.has('1'), true);
+
+// Filter to a specific other branch via dropdown.
+setPurchaseOrderBranchFilter('7');
+assert.equal(poProductPicker.branchId, 7);
+assert.equal(allBtn.attributes['aria-pressed'], 'false');
+assert.equal(currentBtn.attributes['aria-pressed'], 'false');
+assert.equal(select.value, '7');
+assert.equal(new URL(pending[2].url, 'https://test').searchParams.get('branch_id'), '7');
+assert.equal(new URL(pending[3].url, 'https://test').searchParams.get('branch_id'), '7');
+reply(2, []); reply(3, [second]); await tick();
+assert.equal(poProductPicker.selected.has('1'), true);
+
+// Switch back to All Branches (default).
+setPurchaseOrderBranchFilter('all');
+assert.equal(poProductPicker.branchId, null);
+assert.equal(allBtn.attributes['aria-pressed'], 'true');
+assert.equal(currentBtn.attributes['aria-pressed'], 'false');
+assert.equal(select.value, 'all');
+assert.equal(new URL(pending[4].url, 'https://test').searchParams.has('branch_id'), false);
+assert.equal(new URL(pending[5].url, 'https://test').searchParams.has('branch_id'), false);
+reply(4, []); reply(5, [first, second]); await tick();
+assert.equal(poProductPicker.selected.has('1'), true);
+
+// Reopening the modal resets back to All Branches.
+setPurchaseOrderBranchFilter('7');
+reply(6, []); reply(7, []); await tick();
+assert.equal(poProductPicker.branchId, 7);
+globalThis.addPurchaseOrderItemRow = () => {};
+globalThis.setPurchaseOrderSaving = () => {};
+globalThis.makeRemoteInventorySelect = () => ({reset(){}});
+elements['po-supplier-id'] = new Element();
+preparePurchaseOrderModal();
+assert.equal(poProductPicker.branchId, null);
+assert.equal(allBtn.attributes['aria-pressed'], 'true');
+assert.equal(select.value, 'all');
+reply(8, []); reply(9, []); await tick();
 """)
