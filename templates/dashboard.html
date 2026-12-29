@@ -2131,6 +2131,10 @@
       .po-picker-cost-label { display: block; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: #6b7280; }
       .po-picker-cost-value { font-weight: 700; font-size: .95rem; color: #111827; }
       .po-picker-empty { padding: 1.5rem 1rem; text-align: center; color: #6b7280; font-size: .9rem; }
+      .po-items-toolbar { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: .375rem; padding: .55rem .75rem; }
+      .po-item-row { padding: .45rem .35rem; border-radius: .375rem; border-bottom: 1px solid #edf0f2; align-items: start; }
+      .po-item-row:nth-child(even) { background: #fafbfc; }
+      .po-item-row.is-selected { background: #e7f1ff; box-shadow: inset 3px 0 0 var(--primary-color, #0d6efd); }
       .pos-total-row { background: var(--pos-surface); border-top: 2px solid var(--gray-30); padding: .85rem .65rem; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: #198754; font-weight: 700; }
       /* Checkout money rows carry one colour per line so the breakdown reads at
          a glance: light green subtotal, yellow tax, orange coupon discount,
@@ -8558,6 +8562,10 @@
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(true)">Select results</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(false)">Clear selection</button>
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="po-products-default-qty">Default qty</label>
+                  <input type="number" id="po-products-default-qty" class="form-control" min="1" step="1" value="1" style="width: 76px" aria-label="Default quantity for added products" />
+                </div>
                 <button type="button" id="po-products-add" class="btn btn-sm btn-primary" onclick="addSelectedPurchaseOrderProducts()" disabled>Add selected (0)</button>
               </div>
               <div id="po-products-results" class="po-picker-results border rounded bg-white overflow-auto" role="group" aria-label="Products to add"></div>
@@ -8569,6 +8577,27 @@
               </div>
               <small class="text-muted d-block mt-1">Selections stay checked across searches, branch filters, category filters, and Load more. Add them together, then adjust each quantity and cost below.</small>
             </details>
+            <div id="po-items-toolbar" class="po-items-toolbar d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" id="po-items-select-all" class="btn btn-sm btn-outline-secondary" onclick="selectAllPurchaseOrderItems(true)">
+                  <i class="bi bi-check2-square me-1" aria-hidden="true"></i>Select all items
+                </button>
+                <button type="button" id="po-items-clear-selection" class="btn btn-sm btn-outline-secondary" onclick="selectAllPurchaseOrderItems(false)" disabled>
+                  Clear
+                </button>
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="po-items-bulk-qty">Set qty</label>
+                  <input type="number" id="po-items-bulk-qty" class="form-control" min="1" step="1" placeholder="Qty" style="width: 84px" aria-label="Bulk quantity to apply to purchase order items" />
+                  <button type="button" id="po-items-apply-qty" class="btn btn-outline-primary" onclick="applyBulkPurchaseOrderQuantity()">
+                    Apply to all
+                  </button>
+                </div>
+                <button type="button" id="po-items-remove-selected" class="btn btn-sm btn-outline-danger" onclick="removeSelectedPurchaseOrderItems()" disabled>
+                  <i class="bi bi-trash me-1" aria-hidden="true"></i>Remove selected
+                </button>
+              </div>
+              <small id="po-items-summary" class="text-muted fw-semibold" role="status"></small>
+            </div>
             <div id="po-items-container"></div>
           </div>
           <div class="modal-footer">
@@ -8582,7 +8611,7 @@
             <button type="button" class="btn btn-outline-primary" id="po-create-print-btn" onclick="savePurchaseOrder(true)">
               <i class="bi bi-printer me-1"></i>Create &amp; Print PO
             </button>
-            <button type="button" class="btn btn-primary" onclick="savePurchaseOrder()">
+            <button type="button" class="btn btn-primary" id="po-create-save-btn" onclick="savePurchaseOrder()">
               <i class="bi bi-check-lg me-1"></i>Create PO
             </button>
           </div>
@@ -28833,7 +28862,7 @@
       // Remote search keeps the native select visible: arrow keys, screen readers
       // and form/change semantics remain browser-native. At most 30 results plus
       // the selected option are retained, even when that selection is off-search.
-      function makeRemoteInventorySelect(select, endpoint, label, product = false) {
+      function makeRemoteInventorySelect(select, endpoint, label, product = false, lazy = false) {
         if (!select) return null;
         if (select.remoteLookup) return select.remoteLookup;
         const input = document.createElement("input");
@@ -28915,7 +28944,7 @@
           clearTimeout(timer);
           return load();
         }};
-        load(select.value || null);
+        if (!(lazy && select.value)) load(select.value || null);
         return select.remoteLookup;
       }
 
@@ -30240,6 +30269,17 @@
 
       function addSelectedPurchaseOrderProducts() {
         if (purchaseOrderSaving || poProductPicker.identity !== inventoryIdentity() || !requireCapability("admin")) return;
+        const defaultQtyInput = document.getElementById("po-products-default-qty");
+        const rawDefaultQty = defaultQtyInput ? String(defaultQtyInput.value || "").trim() : "";
+        let defaultQty = 1;
+        if (rawDefaultQty !== "") {
+          const parsed = Number(rawDefaultQty);
+          if (!Number.isInteger(parsed) || parsed < 1) {
+            showToast("Default quantity must be a whole number of at least 1.", "warning");
+            return;
+          }
+          defaultQty = parsed;
+        }
         const rows = Array.from(document.querySelectorAll(".po-item-row"));
         const existing = new Set(rows.map(row => row.querySelector(".po-item-product").value));
         const products = Array.from(poProductPicker.selected.values()).filter(product => !existing.has(String(product.id)));
@@ -30247,16 +30287,109 @@
           // Keep any partially entered manual line; discard only untouched placeholders.
           rows.filter(row => [".po-item-product", ".po-item-qty", ".po-item-cost"]
             .every(selector => !row.querySelector(selector).value)).forEach(row => row.remove());
-          products.forEach(product => addPurchaseOrderItemRow(product));
+          products.forEach(product => addPurchaseOrderItemRow(product, defaultQty));
         }
         poProductPicker.selected.clear();
         renderPurchaseOrderProducts();
-        showToast(products.length ? `Added ${products.length} products. Adjust quantities below.` : "Selected products are already in this order.", products.length ? "success" : "info");
+        if (typeof updatePurchaseOrderItemsSummary === "function") updatePurchaseOrderItemsSummary();
+        showToast(products.length ? `Added ${products.length} products (qty ${defaultQty} each). Adjust quantities below if needed.` : "Selected products are already in this order.", products.length ? "success" : "info");
+      }
+
+      function updatePurchaseOrderItemsSummary() {
+        const rows = Array.from(document.querySelectorAll(".po-item-row"));
+        let selectedCount = 0;
+        let filledItems = 0;
+        let totalQty = 0;
+        let totalCost = 0;
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".po-item-select");
+          const isSelected = Boolean(cb?.checked);
+          if (isSelected) selectedCount++;
+          if (row.classList) row.classList.toggle("is-selected", isSelected);
+          const productVal = row.querySelector?.(".po-item-product")?.value;
+          const qty = parseInt(row.querySelector?.(".po-item-qty")?.value || "0", 10);
+          const cost = parseFloat(row.querySelector?.(".po-item-cost")?.value || "0");
+          if (productVal) {
+            filledItems++;
+            if (Number.isFinite(qty) && qty > 0) {
+              totalQty += qty;
+              if (Number.isFinite(cost) && cost >= 0) totalCost += qty * cost;
+            }
+          }
+        });
+        const applyBtn = document.getElementById("po-items-apply-qty");
+        if (applyBtn) {
+          applyBtn.textContent = selectedCount > 0
+            ? `Apply to selected (${selectedCount})`
+            : `Apply to all (${rows.length})`;
+        }
+        const clearBtn = document.getElementById("po-items-clear-selection");
+        if (clearBtn) clearBtn.disabled = selectedCount === 0;
+        const removeBtn = document.getElementById("po-items-remove-selected");
+        if (removeBtn) {
+          removeBtn.disabled = selectedCount === 0;
+          removeBtn.textContent = selectedCount > 0 ? `Remove selected (${selectedCount})` : "Remove selected";
+        }
+        const summary = document.getElementById("po-items-summary");
+        if (summary) {
+          summary.textContent = `${filledItems} ${filledItems === 1 ? "item" : "items"} · Total qty: ${totalQty.toLocaleString()} · Est. total: ${formatCurrency(totalCost)}`;
+        }
+      }
+
+      function selectAllPurchaseOrderItems(selected) {
+        const rows = Array.from(document.querySelectorAll(".po-item-row"));
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".po-item-select");
+          if (cb) cb.checked = Boolean(selected);
+        });
+        updatePurchaseOrderItemsSummary();
+      }
+
+      function applyBulkPurchaseOrderQuantity() {
+        const qtyInput = document.getElementById("po-items-bulk-qty");
+        const raw = String(qtyInput?.value || "").trim();
+        const qty = Number(raw);
+        if (!raw || !Number.isInteger(qty) || qty < 1) {
+          showToast("Enter a whole quantity of at least 1.", "warning");
+          return;
+        }
+        const rows = Array.from(document.querySelectorAll(".po-item-row"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".po-item-select")?.checked);
+        const targets = selectedRows.length > 0 ? selectedRows : rows;
+        if (!targets.length) {
+          showToast("No items to update.", "warning");
+          return;
+        }
+        targets.forEach(row => {
+          const input = row.querySelector?.(".po-item-qty");
+          if (input) input.value = String(qty);
+        });
+        updatePurchaseOrderItemsSummary();
+        showToast(
+          selectedRows.length > 0
+            ? `Set quantity to ${qty} for ${targets.length} selected ${targets.length === 1 ? "item" : "items"}.`
+            : `Set quantity to ${qty} for all ${targets.length} ${targets.length === 1 ? "item" : "items"}.`,
+          "success"
+        );
+      }
+
+      function removeSelectedPurchaseOrderItems() {
+        const rows = Array.from(document.querySelectorAll(".po-item-row"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".po-item-select")?.checked);
+        if (!selectedRows.length) return;
+        selectedRows.forEach(row => row.remove());
+        if (!document.querySelectorAll(".po-item-row").length) {
+          addPurchaseOrderItemRow();
+        }
+        updatePurchaseOrderItemsSummary();
+        showToast(`Removed ${selectedRows.length} selected ${selectedRows.length === 1 ? "item" : "items"}.`, "info");
       }
 
       function setPurchaseOrderSaving(saving) {
         purchaseOrderSaving = Boolean(saving);
-        const saveBtn = document.querySelector("#addPurchaseOrderModal .btn-primary");
+        const saveBtn = document.getElementById("po-create-save-btn")
+          || document.querySelector("#addPurchaseOrderModal .modal-footer .btn-primary")
+          || document.querySelector("#addPurchaseOrderModal .btn-primary");
         const printBtn = document.getElementById("po-create-print-btn");
         if (printBtn) printBtn.disabled = purchaseOrderSaving;
         if (!saveBtn) return;
@@ -30293,28 +30426,36 @@
         poProductPicker.categoryId = null;
         poProductPicker.identity = inventoryIdentity();
         document.getElementById("po-products-search").value = "";
+        const defaultQtyInput = document.getElementById("po-products-default-qty");
+        if (defaultQtyInput) defaultQtyInput.value = "1";
+        const bulkQtyInput = document.getElementById("po-items-bulk-qty");
+        if (bulkQtyInput) bulkQtyInput.value = "";
         if (typeof renderPurchaseOrderBranchFilter === "function") renderPurchaseOrderBranchFilter();
         if (typeof renderPurchaseOrderCategoryChips === "function") renderPurchaseOrderCategoryChips();
+        if (typeof updatePurchaseOrderItemsSummary === "function") updatePurchaseOrderItemsSummary();
         loadPurchaseOrderProducts();
         if (typeof loadPurchaseOrderCategories === "function") loadPurchaseOrderCategories();
       }
 
-      function addPurchaseOrderItemRow(product = null) {
+      function addPurchaseOrderItemRow(product = null, defaultQty = 1) {
         const container = document.getElementById("po-items-container");
         const row = document.createElement("div");
         row.className = "row g-2 mb-2 po-item-row";
         row.innerHTML = `
+          <div class="col-auto d-flex align-items-center pt-2">
+            <input type="checkbox" class="form-check-input po-item-select m-0" aria-label="Select purchase order item" />
+          </div>
           <div class="col-md-5">
             <select class="form-select po-item-product" aria-label="Purchase product"></select>
           </div>
-          <div class="col-md-3">
+          <div class="col-md-2">
             <input type="number" min="1" step="1" class="form-control po-item-qty" placeholder="Qty" aria-label="Ordered quantity" />
           </div>
           <div class="col-md-3">
             <input type="number" min="0" step="0.01" class="form-control po-item-cost" placeholder="Unit Cost" aria-label="Unit cost" />
           </div>
-          <div class="col-md-1">
-            <button class="btn btn-outline-danger w-100" onclick="removePurchaseOrderItemRow(this)"><i class="bi bi-x"></i></button>
+          <div class="col-auto">
+            <button type="button" class="btn btn-outline-danger" onclick="removePurchaseOrderItemRow(this)" aria-label="Remove item"><i class="bi bi-x"></i></button>
           </div>
         `;
         container.appendChild(row);
@@ -30328,14 +30469,23 @@
           option.dataset.unitCost = String(product.cost ?? 0);
           productSelect.appendChild(option);
           productSelect.value = option.value;
-          row.querySelector(".po-item-qty").value = "1";
+          const qtyValue = Number.isInteger(Number(defaultQty)) && Number(defaultQty) >= 1 ? Number(defaultQty) : 1;
+          row.querySelector(".po-item-qty").value = String(qtyValue);
           row.querySelector(".po-item-cost").value = option.dataset.unitCost;
         }
-        makeRemoteInventorySelect(productSelect, "/api/purchase_orders/products", "Purchase product", true);
+        makeRemoteInventorySelect(productSelect, "/api/purchase_orders/products", "Purchase product", true, Boolean(product));
+        const syncSummary = () => {
+          if (typeof updatePurchaseOrderItemsSummary === "function") updatePurchaseOrderItemsSummary();
+        };
         productSelect.addEventListener("change", () => {
           const option = productSelect.selectedOptions[0];
           if (option?.value) row.querySelector(".po-item-cost").value = option.dataset.unitCost || "0";
+          syncSummary();
         });
+        row.querySelector(".po-item-select")?.addEventListener?.("change", syncSummary);
+        row.querySelector(".po-item-qty")?.addEventListener?.("input", syncSummary);
+        row.querySelector(".po-item-cost")?.addEventListener?.("input", syncSummary);
+        syncSummary();
       }
 
       function removePurchaseOrderItemRow(button) {
@@ -30345,6 +30495,7 @@
           return;
         }
         button.closest(".po-item-row").remove();
+        if (typeof updatePurchaseOrderItemsSummary === "function") updatePurchaseOrderItemsSummary();
       }
 
       function savePurchaseOrder(printAfter = false) {

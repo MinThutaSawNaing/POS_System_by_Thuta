@@ -139,6 +139,99 @@ assert.equal(elements['po-products-status'].textContent, 'Selected all 62 matchi
 """)
 
 
+def test_default_qty_and_bulk_item_selection_quantity_and_removal():
+    run_js(
+        PICKER + (
+            "updatePurchaseOrderItemsSummary",
+            "selectAllPurchaseOrderItems",
+            "applyBulkPurchaseOrderQuantity",
+            "removeSelectedPurchaseOrderItems",
+        ),
+        r"""
+function makeRow(product, qty, cost) {
+  const fields = {
+    '.po-item-select': {checked: false},
+    '.po-item-product': {value: String(product)},
+    '.po-item-qty': {value: String(qty)},
+    '.po-item-cost': {value: String(cost)},
+  };
+  return {
+    removed: false,
+    classList: {classes: new Set(), toggle(name, on) { on ? this.classes.add(name) : this.classes.delete(name); }},
+    querySelector(sel) { return fields[sel]; },
+    remove() { this.removed = true; },
+  };
+}
+
+// 1. Default qty is passed when adding selected products; invalid default qty is rejected.
+const added = [];
+globalThis.addPurchaseOrderItemRow = (product, qty) => added.push([product.id, qty]);
+document.querySelectorAll = () => [];
+poProductPicker.selected.set('1', first);
+poProductPicker.selected.set('2', second);
+document.getElementById('po-products-default-qty').value = '0';
+addSelectedPurchaseOrderProducts();
+assert.equal(added.length, 0);
+assert.equal(poProductPicker.selected.size, 2);
+
+document.getElementById('po-products-default-qty').value = '15';
+addSelectedPurchaseOrderProducts();
+assert.deepEqual(added, [[1, 15], [2, 15]]);
+
+// 2. Bulk item selection, bulk qty apply (to all vs selected), and remove selected.
+let rows = [makeRow(1, 15, 3.25), makeRow(2, 15, 1.50), makeRow(3, 5, 2.00)];
+document.querySelectorAll = () => rows.filter(r => !r.removed);
+
+updatePurchaseOrderItemsSummary();
+assert.equal(elements['po-items-apply-qty'].textContent, 'Apply to all (3)');
+assert.equal(elements['po-items-clear-selection'].disabled, true);
+assert.equal(elements['po-items-remove-selected'].disabled, true);
+assert.ok(elements['po-items-summary'].textContent.includes('3 items'));
+
+// With none selected, Apply qty updates all rows.
+document.getElementById('po-items-bulk-qty').value = '10';
+applyBulkPurchaseOrderQuantity();
+assert.deepEqual(rows.map(r => r.querySelector('.po-item-qty').value), ['10', '10', '10']);
+
+// Select all items, then uncheck the 3rd, and apply qty 25 only to the 2 selected.
+selectAllPurchaseOrderItems(true);
+assert.equal(elements['po-items-apply-qty'].textContent, 'Apply to selected (3)');
+rows[2].querySelector('.po-item-select').checked = false;
+updatePurchaseOrderItemsSummary();
+assert.equal(elements['po-items-apply-qty'].textContent, 'Apply to selected (2)');
+
+document.getElementById('po-items-bulk-qty').value = '25';
+applyBulkPurchaseOrderQuantity();
+assert.deepEqual(rows.map(r => r.querySelector('.po-item-qty').value), ['25', '25', '10']);
+
+// Remove selected removes only the 2 checked rows.
+removeSelectedPurchaseOrderItems();
+assert.equal(rows.filter(r => !r.removed).length, 1);
+assert.equal(rows[2].removed, false);
+
+// Clearing selection works cleanly.
+selectAllPurchaseOrderItems(true);
+selectAllPurchaseOrderItems(false);
+assert.equal(rows[2].querySelector('.po-item-select').checked, false);
+""",
+    )
+
+
+def test_bulk_added_rows_use_lazy_remote_select_without_firing_requests():
+    run_js(("makeRemoteInventorySelect",), r"""
+const parent = new Element('div');
+const select = new Element('select');
+const opt = new Element('option');
+opt.value = '42';
+opt.textContent = 'Bulk Product';
+select.appendChild(opt);
+select.value = '42';
+parent.appendChild(select);
+makeRemoteInventorySelect(select, '/api/purchase_orders/products', 'Purchase product', true, true);
+assert.equal(pending.length, 0);
+""")
+
+
 def test_late_failed_and_wrong_branch_searches_do_not_replace_results_or_selection():
     run_js(PICKER, r"""
 poProductPicker.selected.set('1', first);
