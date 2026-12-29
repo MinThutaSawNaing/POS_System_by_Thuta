@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is
 PICKER = (
     "inventoryIdentity", "loadPurchaseOrderProducts", "renderPurchaseOrderProducts",
     "updatePurchaseOrderProductCount", "selectPurchaseOrderProducts",
-    "addSelectedPurchaseOrderProducts",
+    "selectAllPurchaseOrderProducts", "addSelectedPurchaseOrderProducts",
 )
 CATEGORY_PICKER = PICKER + (
     "poCategoryById", "poCategoryChildren", "poCategoryChain",
@@ -105,6 +105,37 @@ assert.equal(elements['po-products-load-more'].hidden, true);
 assert.equal(elements['po-products-results'].children.length, 52);
 assert.equal(elements['po-products-results'].children[0].children[0].checked, true);
 assert.equal(elements['po-products-status'].textContent, '52 results');
+""")
+
+
+def test_select_all_loads_remaining_pages_for_active_filter_and_selects_all():
+    run_js(PICKER, r"""
+poProductPicker.branchId = 3;
+const page1 = Array.from({length: 50}, (_, i) => ({
+  id: i + 1, name: `Item ${i + 1}`, branch_name: 'Main', price: 10, cost: 4.5,
+}));
+const page2 = Array.from({length: 12}, (_, i) => ({
+  id: 51 + i, name: `Item ${51 + i}`, branch_name: 'Main', price: 10, cost: 4.5,
+}));
+const initial = loadPurchaseOrderProducts();
+reply(0, page1); await initial;
+assert.equal(poProductPicker.items.length, 50);
+assert.equal(poProductPicker.hasMore, true);
+
+const selectAll = selectAllPurchaseOrderProducts();
+assert.equal(elements['po-products-select-all'].disabled, true);
+const nextUrl = new URL(pending[1].url, 'https://test');
+assert.equal(nextUrl.searchParams.get('limit'), '50');
+assert.equal(nextUrl.searchParams.get('offset'), '50');
+assert.equal(nextUrl.searchParams.get('branch_id'), '3');
+reply(1, page2); await selectAll;
+
+assert.equal(poProductPicker.items.length, 62);
+assert.equal(poProductPicker.selected.size, 62);
+assert.equal(poProductPicker.hasMore, false);
+assert.equal(elements['po-products-select-all'].disabled, false);
+assert.equal(elements['po-products-add'].textContent, 'Add selected (62)');
+assert.equal(elements['po-products-status'].textContent, 'Selected all 62 matching products.');
 """)
 
 

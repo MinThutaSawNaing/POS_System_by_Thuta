@@ -8553,6 +8553,9 @@
                 hidden
               ></div>
               <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <button type="button" id="po-products-select-all" class="btn btn-sm btn-outline-primary" onclick="selectAllPurchaseOrderProducts()">
+                  <i class="bi bi-check2-all me-1" aria-hidden="true"></i>Select all
+                </button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(true)">Select results</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="selectPurchaseOrderProducts(false)">Clear selection</button>
                 <button type="button" id="po-products-add" class="btn btn-sm btn-primary" onclick="addSelectedPurchaseOrderProducts()" disabled>Add selected (0)</button>
@@ -30141,6 +30144,98 @@
         if (selected) poProductPicker.items.forEach(product => poProductPicker.selected.set(String(product.id), product));
         else poProductPicker.selected.clear();
         renderPurchaseOrderProducts();
+      }
+
+      async function selectAllPurchaseOrderProducts() {
+        const pageSize = 50;
+        const maxSelectable = 500;
+        poProductPicker.items.forEach(product => poProductPicker.selected.set(String(product.id), product));
+        renderPurchaseOrderProducts();
+
+        const status = document.getElementById("po-products-status");
+        const results = document.getElementById("po-products-results");
+        const selectAllBtn = document.getElementById("po-products-select-all");
+        const loadMoreBtn = document.getElementById("po-products-load-more");
+
+        if (!poProductPicker.hasMore || poProductPicker.items.length >= maxSelectable) {
+          if (status) {
+            const count = poProductPicker.items.length;
+            status.textContent = poProductPicker.hasMore && count >= maxSelectable
+              ? `Selected all ${maxSelectable} loaded products (maximum lines per purchase order).`
+              : `Selected all ${count} matching ${count === 1 ? "product" : "products"}.`;
+          }
+          return;
+        }
+
+        const token = ++poProductPicker.sequence;
+        poProductPicker.controller?.abort();
+        poProductPicker.controller = new AbortController();
+        const identity = inventoryIdentity();
+        poProductPicker.loadingMore = true;
+        if (selectAllBtn) {
+          selectAllBtn.disabled = true;
+          selectAllBtn.textContent = "Selecting all…";
+        }
+        if (loadMoreBtn) loadMoreBtn.disabled = true;
+
+        try {
+          const seen = new Set(poProductPicker.items.map(item => String(item.id)));
+          const q = (document.getElementById("po-products-search")?.value || "").trim();
+          while (poProductPicker.hasMore && poProductPicker.items.length < maxSelectable) {
+            if (status) status.textContent = `Selecting all (${poProductPicker.items.length} loaded)…`;
+            const params = new URLSearchParams({limit: String(pageSize), q, offset: String(poProductPicker.items.length)});
+            if (poProductPicker.branchId) params.set("branch_id", String(poProductPicker.branchId));
+            if (poProductPicker.categoryId) params.set("category_id", String(poProductPicker.categoryId));
+            const response = await fetch(`/api/purchase_orders/products?${params}`, {signal: poProductPicker.controller.signal});
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const items = await response.json();
+            if (token !== poProductPicker.sequence || identity !== inventoryIdentity() || (results && !results.isConnected)) return;
+            if (!Array.isArray(items) || items.length > pageSize) throw new Error("Invalid product results");
+            let addedInBatch = 0;
+            items.forEach(item => {
+              if (poProductPicker.items.length < maxSelectable && !seen.has(String(item.id))) {
+                seen.add(String(item.id));
+                poProductPicker.items.push(item);
+                poProductPicker.selected.set(String(item.id), item);
+                addedInBatch++;
+              }
+            });
+            poProductPicker.hasMore = items.length === pageSize && addedInBatch > 0;
+            if (items.length < pageSize || addedInBatch === 0) break;
+          }
+          poProductPicker.loadingMore = false;
+          renderPurchaseOrderProducts();
+          if (status) {
+            const count = poProductPicker.items.length;
+            status.textContent = poProductPicker.hasMore && count >= maxSelectable
+              ? `Selected all ${maxSelectable} loaded products (maximum lines per purchase order).`
+              : `Selected all ${count} matching ${count === 1 ? "product" : "products"}.`;
+          }
+        } catch (error) {
+          if (token !== poProductPicker.sequence || identity !== inventoryIdentity() || error.name === "AbortError") return;
+          poProductPicker.loadingMore = false;
+          renderPurchaseOrderProducts();
+          if (status) status.textContent = "Could not load all products. Already loaded results remain selected.";
+        } finally {
+          if (token === poProductPicker.sequence) {
+            poProductPicker.loadingMore = false;
+            if (selectAllBtn) {
+              selectAllBtn.disabled = false;
+              selectAllBtn.replaceChildren();
+              const icon = document.createElement("i");
+              icon.className = "bi bi-check2-all me-1";
+              icon.setAttribute("aria-hidden", "true");
+              selectAllBtn.appendChild(icon);
+              const label = document.createElement("span");
+              label.textContent = "Select all";
+              selectAllBtn.appendChild(label);
+            }
+            if (loadMoreBtn) {
+              loadMoreBtn.disabled = false;
+              loadMoreBtn.hidden = !poProductPicker.hasMore;
+            }
+          }
+        }
       }
 
       function addSelectedPurchaseOrderProducts() {
