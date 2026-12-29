@@ -7084,6 +7084,24 @@
               hidden
             ></div>
             <div id="barcode-products-pagination" class="mb-2"></div>
+            <div id="barcode-bulk-toolbar" class="po-items-toolbar d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="barcode-bulk-qty">Set labels</label>
+                  <input type="number" id="barcode-bulk-qty" class="form-control" min="1" step="1" placeholder="Qty" style="width: 80px" aria-label="Bulk barcode label quantity for selected products" />
+                  <button type="button" id="barcode-apply-qty" class="btn btn-outline-primary" onclick="applyBulkBarcodeQuantity()" disabled>
+                    Apply to selected
+                  </button>
+                </div>
+                <button type="button" id="barcode-match-stock" class="btn btn-sm btn-outline-success" onclick="matchBarcodeQuantitiesToStock()" disabled>
+                  <i class="bi bi-boxes me-1" aria-hidden="true"></i>Match stock
+                </button>
+                <button type="button" id="barcode-clear-selection" class="btn btn-sm btn-outline-secondary" onclick="clearBarcodeSelections()" disabled>
+                  Clear selection
+                </button>
+              </div>
+              <small id="barcode-selection-summary" class="text-muted fw-semibold" role="status">0 selected</small>
+            </div>
             <small class="text-muted">30 results per page. Selected rows and quantities are retained across searches and category filters (up to 100 products).</small>
             <div
               class="table-responsive barcode-products-scroll"
@@ -7202,9 +7220,14 @@
             <div class="row g-3">
               <div class="col-md-6">
                 <div class="card h-100">
-                  <div class="card-header d-flex justify-content-between align-items-center">
+                  <div class="card-header d-flex justify-content-between align-items-center gap-2 flex-wrap">
                     <strong>Return Items (from original sale)</strong>
-                    <button class="btn btn-sm btn-outline-primary" onclick="addReturnItemRow()"><i class="bi bi-plus"></i> Add</button>
+                    <div class="d-flex align-items-center gap-2">
+                      <button type="button" id="return-fill-full-qty" class="btn btn-sm btn-outline-secondary" onclick="fillAllReturnQuantities()">
+                        <i class="bi bi-check-all me-1" aria-hidden="true"></i>Return full qty
+                      </button>
+                      <button class="btn btn-sm btn-outline-primary" onclick="addReturnItemRow()"><i class="bi bi-plus"></i> Add</button>
+                    </div>
                   </div>
                   <div class="card-body" id="return-items-container"></div>
                 </div>
@@ -8456,7 +8479,29 @@
             <div class="mb-3"><label for="edit-po-supplier" class="form-label">Supplier</label><select id="edit-po-supplier" class="form-select" required></select></div>
             <div class="mb-3"><label for="edit-po-expected" class="form-label">Expected delivery date</label><input id="edit-po-expected" class="form-control" type="date"></div>
             <div class="mb-3"><label for="edit-po-notes" class="form-label">Notes</label><textarea id="edit-po-notes" class="form-control" rows="3"></textarea></div>
-            <h6>Order lines</h6><div id="edit-po-items"></div>
+            <h6>Order lines</h6>
+            <div id="edit-po-toolbar" class="po-items-toolbar d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" id="edit-po-select-all" class="btn btn-sm btn-outline-secondary" onclick="selectAllEditPurchaseOrderLines(true)">
+                  <i class="bi bi-check2-square me-1" aria-hidden="true"></i>Select all
+                </button>
+                <button type="button" id="edit-po-clear-selection" class="btn btn-sm btn-outline-secondary" onclick="selectAllEditPurchaseOrderLines(false)" disabled>
+                  Clear
+                </button>
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="edit-po-bulk-qty">Set qty</label>
+                  <input type="number" id="edit-po-bulk-qty" class="form-control" min="1" step="1" placeholder="Qty" style="width: 84px" aria-label="Bulk quantity for purchase order lines" />
+                  <button type="button" id="edit-po-apply-qty" class="btn btn-outline-primary" onclick="applyBulkEditPurchaseOrderQuantity()">
+                    Apply to all
+                  </button>
+                </div>
+                <button type="button" id="edit-po-remove-selected" class="btn btn-sm btn-outline-danger" onclick="removeSelectedEditPurchaseOrderLines()" disabled>
+                  <i class="bi bi-trash me-1" aria-hidden="true"></i>Remove selected
+                </button>
+              </div>
+              <small id="edit-po-summary" class="text-muted fw-semibold" role="status"></small>
+            </div>
+            <div id="edit-po-items"></div>
             <button id="edit-po-add-line" type="button" class="btn btn-outline-primary btn-sm" onclick="addPurchaseOrderEditLine()"><i class="bi bi-plus-lg me-1"></i>Add line</button>
           </div>
           <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button><button id="edit-po-save" type="submit" class="btn btn-primary">Save changes</button></div>
@@ -8644,6 +8689,30 @@
             </div>
             <p class="mb-2">PO: <strong id="receive-po-number">-</strong></p>
             <p id="receive-po-retry-status" class="text-warning" role="status" hidden></p>
+            <div id="receive-po-toolbar" class="po-items-toolbar d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" id="receive-po-select-all" class="btn btn-sm btn-outline-secondary" onclick="selectAllReceivePurchaseOrderItems(true)">
+                  <i class="bi bi-check2-square me-1" aria-hidden="true"></i>Select all
+                </button>
+                <button type="button" id="receive-po-clear-selection" class="btn btn-sm btn-outline-secondary" onclick="selectAllReceivePurchaseOrderItems(false)" disabled>
+                  Clear
+                </button>
+                <button type="button" id="receive-po-fill-remaining" class="btn btn-sm btn-outline-success" onclick="fillReceivePurchaseOrderRemaining()">
+                  <i class="bi bi-check-all me-1" aria-hidden="true"></i>Receive all remaining
+                </button>
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="receive-po-bulk-qty">Set qty</label>
+                  <input type="number" id="receive-po-bulk-qty" class="form-control" min="0" step="1" placeholder="Qty" style="width: 84px" aria-label="Bulk receiving quantity" />
+                  <button type="button" id="receive-po-apply-qty" class="btn btn-outline-primary" onclick="applyBulkReceivePurchaseOrderQuantity()">
+                    Apply to all
+                  </button>
+                </div>
+                <button type="button" id="receive-po-reset-zero" class="btn btn-sm btn-outline-secondary" onclick="resetReceivePurchaseOrderQuantities()">
+                  Reset to 0
+                </button>
+              </div>
+              <small id="receive-po-summary" class="text-muted fw-semibold" role="status"></small>
+            </div>
             <div id="receive-po-items-container"></div>
             <div id="receive-po-pagination" class="mt-2"></div>
             <small class="text-muted">Receive the displayed lines, then use Next for more items. Changing pages discards unsubmitted quantities.</small>
@@ -8656,7 +8725,7 @@
             >
               Cancel
             </button>
-            <button type="button" class="btn btn-success" onclick="submitPurchaseReceiving()">
+            <button type="button" id="receive-po-confirm-btn" class="btn btn-success" onclick="submitPurchaseReceiving()">
               <i class="bi bi-check-lg me-1"></i>Confirm Goods Received
             </button>
           </div>
@@ -8881,6 +8950,21 @@
             <select id="warehouse-bulk-branch" class="form-select mb-3"></select>
             <label for="warehouse-bulk-notes" class="form-label">Notes</label>
             <textarea id="warehouse-bulk-notes" class="form-control mb-3" rows="2"></textarea>
+            <div id="warehouse-bulk-toolbar" class="po-items-toolbar d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" id="warehouse-bulk-fill-max" class="btn btn-sm btn-outline-success" onclick="fillWarehouseBulkTransferMax()">
+                  <i class="bi bi-check-all me-1" aria-hidden="true"></i>Transfer all available
+                </button>
+                <div class="input-group input-group-sm w-auto">
+                  <label class="input-group-text" for="warehouse-bulk-qty-all">Set qty</label>
+                  <input type="number" id="warehouse-bulk-qty-all" class="form-control" min="1" step="1" placeholder="Qty" style="width: 84px" aria-label="Bulk transfer quantity for all items" />
+                  <button type="button" id="warehouse-bulk-apply-qty" class="btn btn-outline-primary" onclick="applyWarehouseBulkQuantity()">
+                    Apply to all
+                  </button>
+                </div>
+              </div>
+              <small id="warehouse-bulk-summary" class="text-muted fw-semibold" role="status"></small>
+            </div>
             <div class="table-responsive">
               <table class="table table-sm"><thead><tr><th>Product / Batch</th><th>Available</th><th>Quantity</th><th>Status</th></tr></thead><tbody id="warehouse-bulk-items"></tbody></table>
             </div>
@@ -21471,7 +21555,7 @@
                           <td>${escapeHtml(product.name)}${product.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(product.sku)}</small>` : ""}${(product.product_code || product.product_number) ? `<small class="d-block text-muted text-break">Code: ${escapeHtml(product.product_code || product.product_number)}</small>` : ""}</td>
                           <td>${formatCurrency(product.price)}</td>
                           <td>
-                            <input type="number" class="form-control form-control-sm barcode-qty" data-id="${product.id}" min="1" step="1" value="1" />
+                            <input type="number" class="form-control form-control-sm barcode-qty" data-id="${product.id}" data-stock="${Number(product.stock) || 0}" min="1" step="1" value="1" />
                           </td>
                           <td>${product.stock}</td>
                       `;
@@ -21486,7 +21570,13 @@
                 updateBarcodeSelectAllState();
               }
             };
+            table.oninput = (event) => {
+              if (event.target.classList.contains("barcode-qty")) {
+                if (typeof updateBarcodeLabelSummary === "function") updateBarcodeLabelSummary();
+              }
+            };
             updateBarcodeSelectAllState();
+            if (typeof updateBarcodeLabelSummary === "function") updateBarcodeLabelSummary();
             if (resultCount) resultCount.textContent = `${data.length} results${payload.has_more ? " — more available" : ""}; ${barcodeSelectedRows.size} selected`;
           })
           .catch((error) => {
@@ -21510,6 +21600,93 @@
             showToast(`Print at most ${BARCODE_SELECTION_LIMIT} selected products at a time.`, "warning");
           } else barcodeSelectedRows.set(id, checkbox.closest("tr"));
         } else barcodeSelectedRows.delete(id);
+        if (typeof updateBarcodeLabelSummary === "function") updateBarcodeLabelSummary();
+      }
+
+      function updateBarcodeLabelSummary() {
+        const count = barcodeSelectedRows.size;
+        let totalLabels = 0;
+        barcodeSelectedRows.forEach((row) => {
+          const input = row.querySelector?.(".barcode-qty");
+          const qty = parseInt(input?.value || "1", 10);
+          totalLabels += Number.isFinite(qty) && qty > 0 ? qty : 1;
+        });
+        const applyBtn = document.getElementById("barcode-apply-qty");
+        if (applyBtn) {
+          applyBtn.disabled = count === 0;
+          applyBtn.textContent = count > 0 ? `Apply to selected (${count})` : "Apply to selected";
+        }
+        const matchBtn = document.getElementById("barcode-match-stock");
+        if (matchBtn) matchBtn.disabled = count === 0;
+        const clearBtn = document.getElementById("barcode-clear-selection");
+        if (clearBtn) clearBtn.disabled = count === 0;
+        const summary = document.getElementById("barcode-selection-summary");
+        if (summary) {
+          summary.textContent = count > 0
+            ? `${count} selected · Total labels: ${totalLabels.toLocaleString()}`
+            : "0 selected";
+        }
+      }
+
+      function applyBulkBarcodeQuantity() {
+        if (!barcodeSelectedRows.size) {
+          showToast("Select at least one product first.", "warning");
+          return;
+        }
+        const qtyInput = document.getElementById("barcode-bulk-qty");
+        const raw = String(qtyInput?.value || "").trim();
+        const qty = Number(raw);
+        if (!raw || !Number.isInteger(qty) || qty < 1) {
+          showToast("Enter a whole label quantity of at least 1.", "warning");
+          return;
+        }
+        let updated = 0;
+        barcodeSelectedRows.forEach((row) => {
+          const input = row.querySelector?.(".barcode-qty");
+          if (input) {
+            input.value = String(qty);
+            updated++;
+          }
+        });
+        updateBarcodeLabelSummary();
+        showToast(`Set ${qty} ${qty === 1 ? "label" : "labels"} for ${updated} selected ${updated === 1 ? "product" : "products"}.`, "success");
+      }
+
+      function matchBarcodeQuantitiesToStock() {
+        if (!barcodeSelectedRows.size) {
+          showToast("Select at least one product first.", "warning");
+          return;
+        }
+        let updated = 0;
+        let skippedZero = 0;
+        barcodeSelectedRows.forEach((row) => {
+          const input = row.querySelector?.(".barcode-qty");
+          if (!input) return;
+          const stock = parseInt(input.dataset?.stock ?? "0", 10);
+          if (Number.isFinite(stock) && stock >= 1) {
+            input.value = String(stock);
+            updated++;
+          } else {
+            skippedZero++;
+          }
+        });
+        updateBarcodeLabelSummary();
+        showToast(
+          skippedZero > 0
+            ? `Matched stock for ${updated} products (${skippedZero} with 0 stock kept unchanged).`
+            : `Matched label quantities to stock for ${updated} ${updated === 1 ? "product" : "products"}.`,
+          updated > 0 ? "success" : "info"
+        );
+      }
+
+      function clearBarcodeSelections() {
+        barcodeSelectedRows.forEach((row) => {
+          const cb = row.querySelector?.(".product-checkbox");
+          if (cb) cb.checked = false;
+        });
+        barcodeSelectedRows.clear();
+        updateBarcodeSelectAllState();
+        updateBarcodeLabelSummary();
       }
 
       function getVisibleBarcodeProductRows() {
@@ -24215,6 +24392,23 @@
 
         document.getElementById("return-items-container").appendChild(row);
         makeSelectSearchable(select);
+      }
+
+      function fillAllReturnQuantities() {
+        const rows = Array.from(document.querySelectorAll("#return-items-container .return-item-row"));
+        let updated = 0;
+        rows.forEach((row) => {
+          const select = row.querySelector?.(".return-item-select");
+          const input = row.querySelector?.(".return-item-qty");
+          const max = Number(select?.selectedOptions?.[0]?.dataset?.maxQty || input?.max || 0);
+          if (input && Number.isFinite(max) && max >= 1) {
+            input.value = String(max);
+            updated++;
+          }
+        });
+        if (typeof refreshReturnExchangeSummary === "function") refreshReturnExchangeSummary();
+        if (updated) showToast(`Set full returnable quantity for ${updated} ${updated === 1 ? "line" : "lines"}.`, "success");
+        else showToast("Select a return item first.", "info");
       }
 
       function addExchangeItemRow() {
@@ -29014,6 +29208,9 @@
           document.getElementById("edit-po-items").replaceChildren();
           po.items.forEach(item => addPurchaseOrderEditLine(item));
           document.getElementById("edit-po-add-line").disabled = editingPurchaseOrder.linesLocked;
+          const editBulkQty = document.getElementById("edit-po-bulk-qty");
+          if (editBulkQty) editBulkQty.value = "";
+          if (typeof updateEditPurchaseOrderSummary === "function") updateEditPurchaseOrderSummary();
           bootstrap.Modal.getOrCreateInstance(document.getElementById("editPurchaseOrderModal")).show();
         } catch (error) { showToast(error.message, "error"); }
       }
@@ -29021,8 +29218,9 @@
       function addPurchaseOrderEditLine(item = {}) {
         if (!hasManagerOrBossAccess() || !editingPurchaseOrder) return;
         const row = document.createElement("div");
-        row.className = "row g-2 mb-3 edit-po-line";
-        row.innerHTML = `<div class="col-md-5"><label class="form-label">Product<select class="form-select edit-po-product" required></select></label></div>
+        row.className = "row g-2 mb-3 edit-po-line align-items-end";
+        row.innerHTML = `<div class="col-auto pb-2"><input type="checkbox" class="form-check-input edit-po-select m-0" aria-label="Select order line" /></div>
+          <div class="col-md-5"><label class="form-label">Product<select class="form-select edit-po-product" required></select></label></div>
           <div class="col"><label class="form-label">Quantity<input class="form-control edit-po-quantity" type="number" min="1" step="1" required></label></div>
           <div class="col"><label class="form-label">Unit cost<input class="form-control edit-po-cost" type="number" min="0" step="0.01" required></label></div>
           <div class="col-auto align-self-end"><button type="button" class="btn btn-outline-danger mb-2" aria-label="Remove order line"><i class="bi bi-trash"></i></button></div>`;
@@ -29031,10 +29229,106 @@
         if (item.product_id != null) product.add(new Option((item.product_name || "Current product") + (item.sku ? ` | SKU: ${item.sku}` : "") + ((item.product_code || item.product_number) ? ` | Code: ${item.product_code || item.product_number}` : ""), String(item.product_id), true, true));
         row.querySelector(".edit-po-quantity").value = item.ordered_qty ?? item.quantity ?? 1;
         row.querySelector(".edit-po-cost").value = item.unit_cost ?? 0;
-        row.querySelector("button").addEventListener("click", () => { if (!recordManagementSaving && !editingPurchaseOrder.linesLocked) row.remove(); });
+        const syncEditSummary = () => {
+          if (typeof updateEditPurchaseOrderSummary === "function") updateEditPurchaseOrderSummary();
+        };
+        row.querySelector("button").addEventListener("click", () => {
+          if (!recordManagementSaving && !editingPurchaseOrder.linesLocked) {
+            row.remove();
+            syncEditSummary();
+          }
+        });
+        row.querySelector(".edit-po-select")?.addEventListener?.("change", syncEditSummary);
+        row.querySelector(".edit-po-quantity")?.addEventListener?.("input", syncEditSummary);
+        row.querySelector(".edit-po-cost")?.addEventListener?.("input", syncEditSummary);
         document.getElementById("edit-po-items").appendChild(row);
-        if (!editingPurchaseOrder.linesLocked) makeRemoteInventorySelect(product, "/api/purchase_orders/products", "Purchase product", true);
+        if (!editingPurchaseOrder.linesLocked) makeRemoteInventorySelect(product, "/api/purchase_orders/products", "Purchase product", true, item.product_id != null);
         row.querySelectorAll("input, select, button").forEach(field => field.disabled = editingPurchaseOrder.linesLocked);
+        syncEditSummary();
+      }
+
+      function updateEditPurchaseOrderSummary() {
+        const locked = Boolean(editingPurchaseOrder?.linesLocked);
+        const rows = Array.from(document.querySelectorAll("#edit-po-items .edit-po-line"));
+        let selectedCount = 0;
+        let totalQty = 0;
+        let totalCost = 0;
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".edit-po-select");
+          if (cb?.checked) selectedCount++;
+          const qty = parseInt(row.querySelector?.(".edit-po-quantity")?.value || "0", 10);
+          const cost = parseFloat(row.querySelector?.(".edit-po-cost")?.value || "0");
+          if (Number.isFinite(qty) && qty > 0) {
+            totalQty += qty;
+            if (Number.isFinite(cost) && cost >= 0) totalCost += qty * cost;
+          }
+        });
+        const selectAllBtn = document.getElementById("edit-po-select-all");
+        if (selectAllBtn) selectAllBtn.disabled = locked || rows.length === 0;
+        const clearBtn = document.getElementById("edit-po-clear-selection");
+        if (clearBtn) clearBtn.disabled = locked || selectedCount === 0;
+        const bulkQtyInput = document.getElementById("edit-po-bulk-qty");
+        if (bulkQtyInput) bulkQtyInput.disabled = locked || rows.length === 0;
+        const applyBtn = document.getElementById("edit-po-apply-qty");
+        if (applyBtn) {
+          applyBtn.disabled = locked || rows.length === 0;
+          applyBtn.textContent = selectedCount > 0 ? `Apply to selected (${selectedCount})` : `Apply to all (${rows.length})`;
+        }
+        const removeBtn = document.getElementById("edit-po-remove-selected");
+        if (removeBtn) {
+          removeBtn.disabled = locked || selectedCount === 0;
+          removeBtn.textContent = selectedCount > 0 ? `Remove selected (${selectedCount})` : "Remove selected";
+        }
+        const summary = document.getElementById("edit-po-summary");
+        if (summary) {
+          summary.textContent = `${rows.length} ${rows.length === 1 ? "line" : "lines"} · Total qty: ${totalQty.toLocaleString()} · Est. total: ${formatCurrency(totalCost)}`;
+        }
+      }
+
+      function selectAllEditPurchaseOrderLines(selected) {
+        if (editingPurchaseOrder?.linesLocked) return;
+        const rows = Array.from(document.querySelectorAll("#edit-po-items .edit-po-line"));
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".edit-po-select");
+          if (cb && !cb.disabled) cb.checked = Boolean(selected);
+        });
+        updateEditPurchaseOrderSummary();
+      }
+
+      function applyBulkEditPurchaseOrderQuantity() {
+        if (editingPurchaseOrder?.linesLocked) return;
+        const qtyInput = document.getElementById("edit-po-bulk-qty");
+        const raw = String(qtyInput?.value || "").trim();
+        const qty = Number(raw);
+        if (!raw || !Number.isInteger(qty) || qty < 1) {
+          showToast("Enter a whole quantity of at least 1.", "warning");
+          return;
+        }
+        const rows = Array.from(document.querySelectorAll("#edit-po-items .edit-po-line"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".edit-po-select")?.checked);
+        const targets = selectedRows.length > 0 ? selectedRows : rows;
+        if (!targets.length) return;
+        targets.forEach(row => {
+          const input = row.querySelector?.(".edit-po-quantity");
+          if (input && !input.disabled) input.value = String(qty);
+        });
+        updateEditPurchaseOrderSummary();
+        showToast(
+          selectedRows.length > 0
+            ? `Set quantity to ${qty} for ${targets.length} selected ${targets.length === 1 ? "line" : "lines"}.`
+            : `Set quantity to ${qty} for all ${targets.length} ${targets.length === 1 ? "line" : "lines"}.`,
+          "success"
+        );
+      }
+
+      function removeSelectedEditPurchaseOrderLines() {
+        if (editingPurchaseOrder?.linesLocked || recordManagementSaving) return;
+        const rows = Array.from(document.querySelectorAll("#edit-po-items .edit-po-line"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".edit-po-select")?.checked);
+        if (!selectedRows.length) return;
+        selectedRows.forEach(row => row.remove());
+        updateEditPurchaseOrderSummary();
+        showToast(`Removed ${selectedRows.length} selected ${selectedRows.length === 1 ? "line" : "lines"}.`, "info");
       }
 
       async function savePurchaseOrderEdit() {
@@ -30607,18 +30901,30 @@
             container.innerHTML = "";
 
             po.items.forEach((item) => {
-              const remaining = item.ordered_qty - item.received_qty;
+              const remaining = Math.max(0, Number(item.ordered_qty) - Number(item.received_qty));
               const row = document.createElement("div");
-              row.className = "row g-2 mb-2 align-items-center";
+              row.className = "row g-2 mb-2 align-items-center receive-po-row";
               row.innerHTML = `
+                <div class="col-auto">
+                  <input type="checkbox" class="form-check-input receive-item-select m-0" ${retry || remaining <= 0 ? "disabled" : ""} aria-label="Select ${escapeHtml(item.product_name)}" />
+                </div>
                 <div class="col-md-5"><strong>${escapeHtml(item.product_name)}</strong>${item.sku ? `<small class="d-block text-muted text-break">SKU: ${escapeHtml(item.sku)}</small>` : ""}${(item.product_code || item.product_number) ? `<small class="d-block text-muted text-break">Code: ${escapeHtml(item.product_code || item.product_number)}</small>` : ""}</div>
                 <div class="col-md-3"><small>Remaining: ${remaining}</small></div>
-                <div class="col-md-4">
-                  <input type="number" min="0" max="${remaining}" value="${savedItems?.find(saved => saved.purchase_order_item_id === item.id)?.received_qty || 0}" ${retry ? "disabled" : ""} class="form-control receive-item-qty" data-po-item-id="${item.id}" />
+                <div class="col">
+                  <input type="number" min="0" max="${remaining}" value="${savedItems?.find(saved => saved.purchase_order_item_id === item.id)?.received_qty || 0}" ${retry ? "disabled" : ""} class="form-control receive-item-qty" data-po-item-id="${item.id}" data-remaining="${remaining}" />
                 </div>
               `;
               container.appendChild(row);
+              const syncReceive = () => {
+                if (typeof updateReceivePurchaseOrderSummary === "function") updateReceivePurchaseOrderSummary();
+              };
+              row.querySelector?.(".receive-item-select")?.addEventListener?.("change", syncReceive);
+              row.querySelector?.(".receive-item-qty")?.addEventListener?.("input", syncReceive);
             });
+            const bulkInput = document.getElementById("receive-po-bulk-qty");
+            if (bulkInput) bulkInput.value = "";
+            if (typeof setReceivePurchaseOrderToolbarDisabled === "function") setReceivePurchaseOrderToolbarDisabled(Boolean(retry));
+            if (typeof updateReceivePurchaseOrderSummary === "function") updateReceivePurchaseOrderSummary();
 
             const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById("receivePurchaseOrderModal"));
             modal.show();
@@ -30629,6 +30935,112 @@
             console.error("Error loading PO details:", err);
             showToast(err.message || "Failed to load purchase order details", "error");
           });
+      }
+
+      function setReceivePurchaseOrderToolbarDisabled(disabled) {
+        ["receive-po-select-all", "receive-po-clear-selection", "receive-po-fill-remaining",
+          "receive-po-bulk-qty", "receive-po-apply-qty", "receive-po-reset-zero"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.disabled = Boolean(disabled);
+          });
+      }
+
+      function updateReceivePurchaseOrderSummary() {
+        const rows = Array.from(document.querySelectorAll("#receive-po-items-container .receive-po-row"));
+        let selectedCount = 0;
+        let receivingLines = 0;
+        let totalReceiving = 0;
+        let locked = false;
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".receive-item-select");
+          const qtyInput = row.querySelector?.(".receive-item-qty");
+          if (qtyInput?.disabled) locked = true;
+          if (cb?.checked) selectedCount++;
+          const qty = parseInt(qtyInput?.value || "0", 10);
+          if (Number.isFinite(qty) && qty > 0) {
+            receivingLines++;
+            totalReceiving += qty;
+          }
+        });
+        const applyBtn = document.getElementById("receive-po-apply-qty");
+        if (applyBtn) {
+          applyBtn.textContent = selectedCount > 0 ? `Apply to selected (${selectedCount})` : `Apply to all (${rows.length})`;
+        }
+        const clearBtn = document.getElementById("receive-po-clear-selection");
+        if (clearBtn) clearBtn.disabled = locked || selectedCount === 0;
+        const summary = document.getElementById("receive-po-summary");
+        if (summary) {
+          summary.textContent = `${receivingLines} of ${rows.length} lines · Total receiving: ${totalReceiving.toLocaleString()}`;
+        }
+      }
+
+      function selectAllReceivePurchaseOrderItems(selected) {
+        const rows = Array.from(document.querySelectorAll("#receive-po-items-container .receive-po-row"));
+        rows.forEach(row => {
+          const cb = row.querySelector?.(".receive-item-select");
+          if (cb && !cb.disabled) cb.checked = Boolean(selected);
+        });
+        updateReceivePurchaseOrderSummary();
+      }
+
+      function fillReceivePurchaseOrderRemaining() {
+        const rows = Array.from(document.querySelectorAll("#receive-po-items-container .receive-po-row"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".receive-item-select")?.checked);
+        const targets = selectedRows.length > 0 ? selectedRows : rows;
+        let updated = 0;
+        targets.forEach(row => {
+          const input = row.querySelector?.(".receive-item-qty");
+          if (!input || input.disabled) return;
+          const remaining = Math.max(0, parseInt(input.dataset?.remaining ?? input.max ?? "0", 10) || 0);
+          input.value = String(remaining);
+          updated++;
+        });
+        updateReceivePurchaseOrderSummary();
+        if (updated) showToast(`Filled remaining quantities for ${updated} ${updated === 1 ? "line" : "lines"}.`, "success");
+      }
+
+      function applyBulkReceivePurchaseOrderQuantity() {
+        const qtyInput = document.getElementById("receive-po-bulk-qty");
+        const raw = String(qtyInput?.value || "").trim();
+        const qty = Number(raw);
+        if (raw === "" || !Number.isInteger(qty) || qty < 0) {
+          showToast("Enter a whole quantity of 0 or more.", "warning");
+          return;
+        }
+        const rows = Array.from(document.querySelectorAll("#receive-po-items-container .receive-po-row"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".receive-item-select")?.checked);
+        const targets = selectedRows.length > 0 ? selectedRows : rows;
+        let updated = 0;
+        let capped = 0;
+        targets.forEach(row => {
+          const input = row.querySelector?.(".receive-item-qty");
+          if (!input || input.disabled) return;
+          const remaining = Math.max(0, parseInt(input.dataset?.remaining ?? input.max ?? "0", 10) || 0);
+          const applied = Math.min(qty, remaining);
+          if (applied < qty) capped++;
+          input.value = String(applied);
+          updated++;
+        });
+        updateReceivePurchaseOrderSummary();
+        if (updated) {
+          showToast(
+            capped > 0
+              ? `Updated ${updated} lines (${capped} capped at remaining quantity).`
+              : `Set quantity to ${qty} for ${updated} ${updated === 1 ? "line" : "lines"}.`,
+            capped > 0 ? "info" : "success"
+          );
+        }
+      }
+
+      function resetReceivePurchaseOrderQuantities() {
+        const rows = Array.from(document.querySelectorAll("#receive-po-items-container .receive-po-row"));
+        const selectedRows = rows.filter(row => row.querySelector?.(".receive-item-select")?.checked);
+        const targets = selectedRows.length > 0 ? selectedRows : rows;
+        targets.forEach(row => {
+          const input = row.querySelector?.(".receive-item-qty");
+          if (input && !input.disabled) input.value = "0";
+        });
+        updateReceivePurchaseOrderSummary();
       }
 
       function purchaseReceivingStorageKey(poId) {
@@ -30715,7 +31127,8 @@
             if (receivingInFlight || inventoryIdentity() !== identity) return;
             receivingInFlight = true;
             receivingOpenSequence++;
-            const confirmBtn = document.querySelector('#receivePurchaseOrderModal .btn-success');
+            const confirmBtn = document.getElementById("receive-po-confirm-btn")
+              || document.querySelector('#receivePurchaseOrderModal .btn-success');
             const originalBtnContent = confirmBtn ? confirmBtn.innerHTML : '';
             const restoreConfirmButton = () => {
               receivingInFlight = false;
@@ -31876,10 +32289,87 @@
           const input = row.querySelector("input");
           input.value = item.payload.quantity;
           input.disabled = saved;
+          input.dataset.availableQty = String(Number(item.view.availableQty));
+          input.addEventListener("input", () => {
+            if (typeof updateWarehouseBulkSummary === "function") updateWarehouseBulkSummary();
+          });
           table.appendChild(row);
         });
         const next = items.find(item => !item.done);
         document.getElementById("warehouse-bulk-skip").hidden = !next?.rejected;
+        ["warehouse-bulk-fill-max", "warehouse-bulk-qty-all", "warehouse-bulk-apply-qty"].forEach(id => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = Boolean(saved);
+        });
+        if (!saved) {
+          const bulkQtyEl = document.getElementById("warehouse-bulk-qty-all");
+          if (bulkQtyEl) bulkQtyEl.value = "";
+        }
+        if (typeof updateWarehouseBulkSummary === "function") updateWarehouseBulkSummary();
+      }
+
+      function updateWarehouseBulkSummary() {
+        const table = document.getElementById("warehouse-bulk-items");
+        const summary = document.getElementById("warehouse-bulk-summary");
+        if (!table || !summary) return;
+        const rows = Array.from(table.children || []);
+        let totalQty = 0;
+        rows.forEach(row => {
+          const val = parseInt(row.querySelector?.("input")?.value || "0", 10);
+          if (Number.isFinite(val) && val > 0) totalQty += val;
+        });
+        summary.textContent = `${rows.length} ${rows.length === 1 ? "item" : "items"} · Total qty: ${totalQty.toLocaleString()}`;
+      }
+
+      function fillWarehouseBulkTransferMax() {
+        const table = document.getElementById("warehouse-bulk-items");
+        if (!table) return;
+        const rows = Array.from(table.children || []);
+        let updated = 0;
+        rows.forEach((row, idx) => {
+          const input = row.querySelector?.("input");
+          if (!input || input.disabled) return;
+          const maxQty = Number(warehouseBulkDraft?.[idx]?.view?.availableQty ?? input.dataset?.availableQty ?? input.max ?? 0);
+          if (Number.isFinite(maxQty) && maxQty >= 1) {
+            input.value = String(maxQty);
+            updated++;
+          }
+        });
+        updateWarehouseBulkSummary();
+        if (updated) showToast(`Set all ${updated} ${updated === 1 ? "item" : "items"} to full available stock.`, "success");
+      }
+
+      function applyWarehouseBulkQuantity() {
+        const qtyInput = document.getElementById("warehouse-bulk-qty-all");
+        const raw = String(qtyInput?.value || "").trim();
+        const qty = Number(raw);
+        if (!raw || !Number.isInteger(qty) || qty < 1) {
+          showToast("Enter a whole quantity of at least 1.", "warning");
+          return;
+        }
+        const table = document.getElementById("warehouse-bulk-items");
+        if (!table) return;
+        const rows = Array.from(table.children || []);
+        let updated = 0;
+        let capped = 0;
+        rows.forEach((row, idx) => {
+          const input = row.querySelector?.("input");
+          if (!input || input.disabled) return;
+          const maxQty = Number(warehouseBulkDraft?.[idx]?.view?.availableQty ?? input.dataset?.availableQty ?? input.max ?? qty);
+          const applied = Number.isFinite(maxQty) && maxQty >= 1 ? Math.min(qty, maxQty) : qty;
+          if (applied < qty) capped++;
+          input.value = String(applied);
+          updated++;
+        });
+        updateWarehouseBulkSummary();
+        if (updated) {
+          showToast(
+            capped > 0
+              ? `Updated ${updated} items (${capped} capped at available warehouse stock).`
+              : `Set quantity to ${qty} for all ${updated} ${updated === 1 ? "item" : "items"}.`,
+            capped > 0 ? "info" : "success"
+          );
+        }
       }
 
       function showWarehouseBulkTransferModal(resumeOnly = false) {
