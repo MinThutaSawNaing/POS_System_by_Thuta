@@ -904,9 +904,9 @@
     return null;
   }
   function exportLinks(parent, path, filters, t = token()) {
-    [["pdf", "PDF / Print", "bi-printer"], ["xlsx", "Excel (XLSX)", "bi-file-earmark-spreadsheet"]].forEach(([format, label, icon]) => {
+    [["pdf", "PDF / Print", "bi-printer", "btn btn-outline-secondary"], ["xlsx", "Excel (XLSX)", "bi-file-earmark-spreadsheet", "btn btn-outline-primary"]].forEach(([format, label, icon, variant]) => {
       const route = `${API}${path}?${query({...filters, format})}`;
-      const link = node("a", null, "btn btn-outline-secondary");
+      const link = node("a", null, variant);
       const glyph = node("i", null, `bi ${icon}`);
       glyph.setAttribute("aria-hidden", "true");
       link.append(glyph, node("span", label));

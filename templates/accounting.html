@@ -1,160 +1,404 @@
 <section id="accounting-section" data-capability="accounting" style="display: none" aria-labelledby="accounting-title">
   <style>
+    /* Microsoft Office Fluent Layout using the App's Existing Color System */
     #accounting-section {
-      --acc-pad-x: 1.25rem;
+      --acc-pad-x: 1rem;
+      --office-excel: var(--accent, #0f62fe);
+      --office-excel-hover: var(--accent-hover, #0043ce);
+      --office-excel-pressed: var(--accent-pressed, #002d9c);
+      --office-excel-soft: var(--accent-soft, #edf5ff);
+      --office-excel-tint: var(--accent-soft, #edf5ff);
+      --office-word: var(--accent, #0f62fe);
+      --office-word-hover: var(--accent-hover, #0043ce);
+      --office-word-soft: var(--accent-soft, #edf5ff);
+      --office-canvas: var(--gray-10, #f4f4f4);
+      --office-ribbon: #fafafa;
+      --office-surface: #ffffff;
+      --office-hover: var(--gray-20, #e0e0e0);
+      --office-border: var(--surface-border, #e0e0e0);
+      --office-border-subtle: var(--gray-20, #e0e0e0);
+      --office-border-input: var(--gray-30, #c6c6c6);
+      --office-gridline: var(--gray-20, #e0e0e0);
+      --office-ink: var(--gray-100, #161616);
+      --office-ink-secondary: var(--gray-70, #525252);
+      --office-success: #1b5e20;
+      --office-success-bg: #e8f5e9;
+      --office-warning: #7a4600;
+      --office-warning-bg: #fff8e1;
+      --office-danger: #a61b1b;
+      --office-danger-bg: #fdecea;
+      --office-radius: 2px;
+      --office-radius-md: 4px;
+      font-family: "Segoe UI", "Calibri", "Padauk", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--office-ink);
+      background: var(--office-canvas);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius-md);
+      padding: 0;
+      overflow: hidden;
+    }
+    #accounting-section .accounting-workspace-body {
+      padding: 0.75rem var(--acc-pad-x) 1rem;
     }
     #accounting-section .bi {
       line-height: 1;
       display: inline-flex;
       align-items: center;
     }
+    /* Crisp Office Fluent inputs & controls */
     #accounting-section .btn,
     #accounting-section .form-control,
-    #accounting-section .form-select { min-height: 40px; min-width: 0; max-width: 100%; }
+    #accounting-section .form-select {
+      min-height: 34px;
+      min-width: 0;
+      max-width: 100%;
+      border-radius: var(--office-radius);
+      font-size: 0.84rem;
+    }
     #accounting-section .form-control,
-    #accounting-section .form-select { height: 40px; }
-    #accounting-section .card-body { padding: 1.15rem var(--acc-pad-x); }
+    #accounting-section .form-select {
+      height: 34px;
+      padding: 0.25rem 0.6rem;
+      background-color: var(--office-surface);
+      border: 1px solid var(--office-border-input);
+      color: var(--office-ink);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+    #accounting-section .form-control:hover:not(:disabled),
+    #accounting-section .form-select:hover:not(:disabled) {
+      border-color: var(--office-ink);
+    }
+    #accounting-section .form-control:focus,
+    #accounting-section .form-select:focus {
+      border-color: var(--office-excel);
+      box-shadow: inset 0 -2px 0 0 var(--office-excel), 0 0 0 1px rgba(15, 98, 254, 0.18);
+      outline: none;
+    }
+    #accounting-section .form-check-input {
+      border-color: var(--office-border-input);
+      border-radius: var(--office-radius);
+    }
+    #accounting-section .form-check-input:checked {
+      background-color: var(--office-excel);
+      border-color: var(--office-excel);
+    }
+    #accounting-section .card {
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      box-shadow: none;
+    }
+    #accounting-section .card-body {
+      padding: 0.85rem var(--acc-pad-x);
+    }
+    /* Office Fluent buttons */
     #accounting-section .btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 0.4rem;
-      font-weight: 500;
-      line-height: 1.25;
+      font-weight: 600;
+      line-height: 1.2;
+      padding: 0.35rem 0.85rem;
       white-space: normal;
       overflow-wrap: break-word;
+      cursor: pointer;
       transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
     }
+    #accounting-section .btn:focus-visible,
+    #accounting-tabs .nav-link:focus-visible,
+    #accounting-section .table-responsive:focus-visible,
+    #accounting-section summary:focus-visible {
+      outline: 2px solid var(--office-excel);
+      outline-offset: 2px;
+    }
+    #accounting-section .btn-primary {
+      background-color: var(--office-excel);
+      border-color: var(--office-excel);
+      color: #ffffff;
+    }
+    #accounting-section .btn-primary:hover:not(:disabled) {
+      background-color: var(--office-excel-hover);
+      border-color: var(--office-excel-hover);
+      color: #ffffff;
+    }
+    #accounting-section .btn-primary:active:not(:disabled) {
+      background-color: var(--office-excel-pressed);
+      border-color: var(--office-excel-pressed);
+    }
+    #accounting-section .btn-outline-primary {
+      color: var(--office-excel);
+      border-color: var(--office-excel);
+      background-color: var(--office-surface);
+    }
+    #accounting-section .btn-outline-primary:hover:not(:disabled) {
+      background-color: var(--office-excel-soft);
+      border-color: var(--office-excel-hover);
+      color: var(--office-excel-pressed);
+    }
+    #accounting-section .btn-outline-secondary {
+      color: var(--office-ink);
+      border-color: var(--office-border-input);
+      background-color: var(--office-surface);
+    }
+    #accounting-section .btn-outline-secondary:hover:not(:disabled) {
+      background-color: var(--office-hover);
+      border-color: var(--office-ink);
+      color: var(--office-ink);
+    }
+    #accounting-section .btn-outline-danger {
+      color: var(--office-danger);
+      border-color: var(--office-danger);
+      background-color: var(--office-surface);
+    }
+    #accounting-section .btn-outline-danger:hover:not(:disabled) {
+      background-color: var(--office-danger-bg);
+      border-color: var(--office-danger);
+      color: #7c181d;
+    }
+    #accounting-section .btn-danger {
+      background-color: var(--office-danger);
+      border-color: var(--office-danger);
+      color: #ffffff;
+    }
+    #accounting-section .btn-danger:hover:not(:disabled) {
+      background-color: #821d22;
+      border-color: #821d22;
+    }
     #accounting-section .btn-sm {
-      min-height: 32px;
-      padding: 0.25rem 0.65rem;
-      font-size: 0.8125rem;
+      min-height: 28px;
+      padding: 0.2rem 0.55rem;
+      font-size: 0.78rem;
+      font-weight: 500;
       white-space: nowrap;
     }
     #accounting-section .card,
     #accounting-section .row > *,
     #accounting-section .table-responsive { min-width: 0; max-width: 100%; }
+
+    /* Excel Green Application Title Bar */
     #accounting-section .accounting-header {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 1rem var(--acc-pad-x);
+      background: var(--office-excel);
+      color: #ffffff;
+      border: none;
+      border-bottom: 1px solid var(--office-excel-pressed);
+      border-radius: 0;
+      padding: 0.75rem var(--acc-pad-x);
+      margin-bottom: 0 !important;
+    }
+    #accounting-section .accounting-header .accounting-app-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--office-radius);
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      flex: 0 0 auto;
+    }
+    #accounting-section .accounting-header #accounting-title {
+      color: #ffffff;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    #accounting-section .accounting-header .accounting-header-subtitle,
+    #accounting-section .accounting-header #accounting-book-status {
+      color: rgba(255, 255, 255, 0.88) !important;
+      font-size: 0.78rem;
     }
     #accounting-section .accounting-live-pill {
       display: inline-flex;
       align-items: center;
-      gap: 0.4rem;
-      padding: 0.2rem 0.6rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
+      gap: 0.35rem;
+      padding: 0.12rem 0.5rem;
+      border-radius: var(--office-radius);
+      font-size: 0.72rem;
       font-weight: 600;
-      background: var(--accent-soft, #edf5ff);
-      color: var(--accent, #0f62fe);
-      border: 1px solid rgba(15, 98, 254, 0.18);
+      background: rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.32);
       white-space: nowrap;
     }
     #accounting-section .accounting-live-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: currentColor;
+      background: #ffffff;
       flex: 0 0 auto;
     }
+    /* Quick Access Toolbar buttons inside Excel Green title bar */
+    #accounting-section .accounting-header .btn {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      color: #ffffff;
+      min-height: 32px;
+      padding: 0.25rem 0.7rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    #accounting-section .accounting-header .btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.24);
+      border-color: rgba(255, 255, 255, 0.55);
+      color: #ffffff;
+    }
+    #accounting-section .accounting-header .btn:focus-visible {
+      outline: 2px solid #ffffff;
+      outline-offset: 2px;
+    }
+
+    /* Excel Name Box + Formula Bar style Context Bar */
     #accounting-section .accounting-context-bar {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 1rem var(--acc-pad-x);
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      padding: 0.6rem 0.85rem;
     }
     #accounting-section .accounting-field-label {
       display: block;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--gray-70, #525252);
-      margin-bottom: 0.35rem;
+      color: var(--office-ink-secondary);
+      margin-bottom: 0.25rem;
       line-height: 1.2;
     }
     #accounting-section .accounting-scope-pill {
       display: flex;
       align-items: center;
       gap: 0.5rem;
-      min-height: 40px;
-      padding: 0.45rem 0.85rem;
-      border-radius: 0.375rem;
-      background: var(--gray-10, #f4f4f4);
-      border: 1px solid var(--surface-border, #e0e0e0);
-      color: var(--gray-90, #262626);
-      font-size: 0.8125rem;
+      min-height: 34px;
+      padding: 0.3rem 0.7rem;
+      border-radius: var(--office-radius);
+      background: var(--office-ribbon);
+      border: 1px solid var(--office-border-subtle);
+      color: var(--office-ink);
+      font-size: 0.82rem;
       line-height: 1.35;
     }
+    #accounting-section .accounting-scope-fx {
+      font-family: Georgia, "Times New Roman", serif;
+      font-style: italic;
+      font-weight: 700;
+      font-size: 0.82rem;
+      color: var(--office-excel);
+      padding-right: 0.45rem;
+      border-right: 1px solid var(--office-border);
+      user-select: none;
+      flex: 0 0 auto;
+    }
+    #accounting-section #accounting-location-help {
+      font-size: 0.75rem;
+      color: var(--office-ink-secondary);
+    }
+
+    /* Microsoft Office Ribbon Tab Strip */
     #accounting-tabs {
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
-      gap: 0.15rem;
+      border-bottom: 1px solid var(--office-border);
+      gap: 0.1rem;
       overflow-x: auto;
       overflow-y: hidden;
       scrollbar-width: none;
       -ms-overflow-style: none;
+      padding: 0 0.25rem;
+      background: var(--office-canvas);
+      margin-bottom: 0 !important;
     }
     #accounting-tabs::-webkit-scrollbar { display: none; }
     #accounting-tabs .nav-link {
       flex: 0 0 auto;
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
+      gap: 0.38rem;
       margin-bottom: -1px;
-      border: none;
-      border-bottom: 2px solid transparent;
-      border-radius: 0.375rem 0.375rem 0 0;
-      color: var(--gray-70, #525252);
-      font-size: 0.875rem;
+      border: 1px solid transparent;
+      border-bottom: 3px solid transparent;
+      border-radius: var(--office-radius) var(--office-radius) 0 0;
+      color: var(--office-ink-secondary);
+      font-size: 0.84rem;
       font-weight: 500;
-      padding: 0.55rem 0.75rem;
+      padding: 0.5rem 0.85rem;
       white-space: nowrap;
       background: transparent;
+      cursor: pointer;
       transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
     }
     #accounting-tabs .nav-link:hover:not(:disabled) {
-      color: var(--gray-100, #161616);
-      background: rgba(15, 98, 254, 0.05);
+      color: var(--office-ink);
+      background: var(--office-hover);
     }
     #accounting-tabs .nav-link.active {
-      color: var(--accent, #0f62fe);
-      background: #fff;
-      border-bottom-color: var(--accent, #0f62fe);
+      color: var(--office-excel);
+      background: var(--office-surface);
+      border-color: var(--office-border) var(--office-border) var(--office-excel);
+      border-bottom-width: 3px;
       font-weight: 600;
     }
+    #accounting-tabs .nav-link.active .bi {
+      color: var(--office-excel);
+    }
+
+    /* Ribbon Command Surface connected to Active Tab */
+    #accounting-panel > .card:first-child {
+      border-top: none;
+      border-radius: 0 0 var(--office-radius) var(--office-radius);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    #accounting-panel-title {
+      font-size: 0.98rem;
+      font-weight: 600;
+      color: var(--office-ink);
+    }
+    #accounting-panel-help {
+      font-size: 0.8rem;
+      color: var(--office-ink-secondary) !important;
+    }
+
+    /* Ribbon Filter Band */
     #accounting-section .accounting-filter-wrap {
-      background: var(--gray-10, #f4f4f4);
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.375rem;
-      padding: 0.9rem 1rem;
-      margin-top: 0.85rem;
+      background: var(--office-ribbon);
+      border: 1px solid var(--office-border-subtle);
+      border-radius: var(--office-radius);
+      padding: 0.65rem 0.85rem;
+      margin-top: 0.7rem;
     }
     @media (min-width: 992px) {
       #accounting-filter-form > :last-child { margin-left: auto; }
     }
     #accounting-section .accounting-filter-wrap .form-label {
       display: block;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--gray-70, #525252);
-      margin-bottom: 0.35rem;
+      color: var(--office-ink-secondary);
+      margin-bottom: 0.25rem;
       line-height: 1.2;
     }
+
+    /* Office Task Pane Editor */
+    #accounting-editor {
+      border: 1px solid var(--office-border) !important;
+      border-top: 3px solid var(--office-excel) !important;
+      border-radius: var(--office-radius);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+
+    /* Excel Spreadsheet Data Grid */
     #accounting-section .accounting-table-card {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
       overflow: hidden;
       contain: layout style;
     }
     #accounting-section .table tbody tr {
       content-visibility: auto;
-      contain-intrinsic-size: auto 44px;
+      contain-intrinsic-size: auto 36px;
     }
     #accounting-section .accounting-inline-pager {
       display: flex;
@@ -162,10 +406,11 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
-      padding: 0.5rem var(--acc-pad-x);
-      background: var(--gray-10, #f4f4f4);
-      border-top: 1px solid var(--surface-border, #e0e0e0);
-      font-size: 0.8125rem;
+      padding: 0.42rem var(--acc-pad-x);
+      background: var(--office-canvas);
+      border-top: 1px solid var(--office-border);
+      font-size: 0.78rem;
+      color: var(--office-ink-secondary);
     }
     #accounting-section .accounting-table-header {
       display: flex;
@@ -173,24 +418,36 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
-      padding: 0.7rem var(--acc-pad-x);
-      background: #fff;
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+      padding: 0.5rem var(--acc-pad-x);
+      background: var(--office-canvas);
+      border-bottom: 1px solid var(--office-border);
     }
     #accounting-section .accounting-table-title {
-      font-size: 0.875rem;
+      font-size: 0.84rem;
       font-weight: 600;
-      color: var(--gray-100, #161616);
+      color: var(--office-ink);
       margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+    #accounting-section .accounting-table-title::before {
+      content: "";
+      display: inline-block;
+      width: 3px;
+      height: 14px;
+      background: var(--office-excel);
+      border-radius: 1px;
+      flex: 0 0 auto;
     }
     #accounting-section .accounting-table-count {
-      font-size: 0.75rem;
+      font-size: 0.74rem;
       font-weight: 600;
-      color: var(--gray-70, #525252);
-      background: var(--gray-10, #f4f4f4);
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 999px;
-      padding: 0.15rem 0.6rem;
+      color: var(--office-ink-secondary);
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      padding: 0.12rem 0.5rem;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -200,17 +457,19 @@
       overscroll-behavior: contain;
       scrollbar-gutter: stable;
       scrollbar-width: thin;
-      scrollbar-color: var(--gray-30, #c6c6c6) transparent;
+      scrollbar-color: var(--gray-30, #c6c6c6) var(--office-canvas);
       -webkit-overflow-scrolling: touch;
+      background: var(--office-surface);
     }
     #accounting-section .table-responsive.accounting-table-scroll-compact {
       max-height: min(32vh, 260px);
     }
-    #accounting-section .table-responsive::-webkit-scrollbar { width: 8px; height: 8px; }
-    #accounting-section .table-responsive::-webkit-scrollbar-track { background: transparent; }
+    #accounting-section .table-responsive::-webkit-scrollbar { width: 10px; height: 10px; }
+    #accounting-section .table-responsive::-webkit-scrollbar-track { background: var(--office-canvas); }
     #accounting-section .table-responsive::-webkit-scrollbar-thumb {
       background: var(--gray-30, #c6c6c6);
-      border-radius: 4px;
+      border: 2px solid var(--office-canvas);
+      border-radius: 0;
     }
     #accounting-section .table-responsive::-webkit-scrollbar-thumb:hover {
       background: var(--gray-50, #8d8d8d);
@@ -219,24 +478,30 @@
       position: sticky;
       top: 0;
       z-index: 2;
-      background: var(--gray-10, #f4f4f4);
-      color: var(--gray-70, #525252);
-      font-size: 0.75rem;
+      background: var(--office-canvas);
+      color: var(--office-ink);
+      font-size: 0.74rem;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
-      box-shadow: inset 0 -1px 0 var(--surface-border, #e0e0e0);
-      padding-top: 0.65rem;
-      padding-bottom: 0.65rem;
+      letter-spacing: 0.025em;
+      border-bottom: 1px solid var(--gray-30, #c6c6c6);
+      border-right: 1px solid var(--office-gridline);
+      box-shadow: inset 0 -1px 0 var(--gray-30, #c6c6c6);
+      padding: 0.45rem 0.65rem;
+    }
+    #accounting-section .table-responsive thead th:last-child {
+      border-right: none;
     }
     #accounting-section .table {
       font-variant-numeric: tabular-nums;
-      font-size: 0.875rem;
+      font-size: 0.84rem;
       margin-bottom: 0;
+      border-collapse: separate;
+      border-spacing: 0;
+      color: var(--office-ink);
     }
     #accounting-section .table > :not(caption) > * > * {
-      padding: 0.65rem 0.75rem;
+      padding: 0.42rem 0.65rem;
       vertical-align: middle;
     }
     #accounting-section .table > :not(caption) > * > :first-child {
@@ -246,7 +511,22 @@
       padding-right: var(--acc-pad-x);
     }
     #accounting-section .table tbody td {
-      border-color: var(--surface-border, #e0e0e0);
+      border-bottom: 1px solid var(--office-gridline);
+      border-right: 1px solid var(--office-border-subtle);
+      background-color: var(--office-surface);
+    }
+    #accounting-section .table tbody td:last-child {
+      border-right: none;
+    }
+    #accounting-section .table tbody tr:nth-child(even) td {
+      background-color: var(--office-ribbon);
+    }
+    #accounting-section .table tbody tr:hover td {
+      background-color: var(--office-excel-soft) !important;
+      color: var(--office-ink);
+    }
+    #accounting-section .table tbody tr:hover td:first-child {
+      box-shadow: inset 3px 0 0 0 var(--office-excel);
     }
     #accounting-section .table th:not(.accounting-money) { white-space: normal; }
     #accounting-section .table th,
@@ -256,106 +536,120 @@
       text-align: right;
       white-space: nowrap;
       font-weight: 500;
+      font-variant-numeric: tabular-nums;
     }
     #accounting-section .accounting-lines-details {
-      min-width: 140px;
+      min-width: 132px;
     }
     #accounting-section .accounting-lines-details > summary {
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 0.35rem;
-      padding: 0.2rem 0.55rem;
-      border-radius: 0.375rem;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      background: var(--gray-10, #f4f4f4);
-      color: var(--gray-90, #262626);
-      font-size: 0.8125rem;
+      padding: 0.16rem 0.5rem;
+      border-radius: var(--office-radius);
+      border: 1px solid var(--office-border);
+      background: var(--office-canvas);
+      color: var(--office-ink);
+      font-size: 0.78rem;
       font-weight: 500;
       user-select: none;
     }
     #accounting-section .accounting-lines-details > summary:hover {
-      background: var(--gray-20, #e0e0e0);
+      background: var(--office-hover);
+      border-color: var(--office-border-input);
     }
     #accounting-section .accounting-lines-details[open] > summary {
-      margin-bottom: 0.5rem;
-      background: var(--accent-soft, #edf5ff);
-      border-color: rgba(15, 98, 254, 0.25);
-      color: var(--accent, #0f62fe);
+      margin-bottom: 0.45rem;
+      background: var(--office-excel-soft);
+      border-color: var(--office-excel);
+      color: var(--office-excel-pressed);
     }
+
+    /* Office Summary KPI Strip */
     #accounting-section .accounting-kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-      gap: 0.75rem;
-      margin-bottom: 1rem;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
     }
     #accounting-section .accounting-kpi-card {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 0.85rem var(--acc-pad-x);
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-left: 3px solid var(--office-excel);
+      border-radius: var(--office-radius);
+      padding: 0.6rem 0.85rem;
     }
     #accounting-section .accounting-kpi-label {
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: 600;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--gray-70, #525252);
-      margin-bottom: 0.25rem;
+      color: var(--office-ink-secondary);
+      margin-bottom: 0.2rem;
     }
     #accounting-section .accounting-kpi-value {
-      font-size: 1.2rem;
+      font-size: 1.12rem;
       font-weight: 700;
-      color: var(--gray-100, #161616);
+      color: var(--office-ink);
       font-variant-numeric: tabular-nums;
       line-height: 1.25;
     }
+
+    /* Office Fluent Status Tags (crisp 2px corners, not puffy pills) */
     #accounting-section .accounting-badge {
       display: inline-flex;
       align-items: center;
       gap: 0.25rem;
-      padding: 0.2rem 0.55rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
+      padding: 0.14rem 0.48rem;
+      border-radius: var(--office-radius);
+      font-size: 0.73rem;
       font-weight: 600;
-      line-height: 1.2;
+      line-height: 1.25;
       white-space: nowrap;
       border: 1px solid transparent;
     }
     #accounting-section .accounting-badge-neutral {
-      background: var(--gray-10, #f4f4f4);
-      color: var(--gray-70, #525252);
-      border-color: var(--surface-border, #e0e0e0);
+      background: var(--office-canvas);
+      color: var(--office-ink-secondary);
+      border-color: var(--office-border);
     }
     #accounting-section .accounting-badge-success {
-      background: #e8f5e9;
-      color: #1b5e20;
+      background: var(--office-success-bg);
+      color: var(--office-success);
       border-color: #c8e6c9;
     }
     #accounting-section .accounting-badge-info {
-      background: var(--accent-soft, #edf5ff);
-      color: #0043ce;
-      border-color: rgba(15, 98, 254, 0.2);
+      background: var(--office-word-soft);
+      color: var(--accent-hover, #0043ce);
+      border-color: rgba(15, 98, 254, 0.22);
     }
     #accounting-section .accounting-badge-warning {
-      background: #fff8e1;
-      color: #7a4600;
+      background: var(--office-warning-bg);
+      color: var(--office-warning);
       border-color: #ffe082;
     }
     #accounting-section .accounting-badge-danger {
-      background: #fdecea;
-      color: #a61b1b;
+      background: var(--office-danger-bg);
+      color: var(--office-danger);
       border-color: #f5c2c0;
     }
     #accounting-section .accounting-btn-amber {
-      color: #7a4600;
-      border-color: #d97706;
-      background: #fff;
+      color: var(--office-warning);
+      border-color: #c27803;
+      background: var(--office-surface);
     }
     #accounting-section .accounting-btn-amber:hover:not(:disabled) {
-      color: #5c3400;
-      background: #fffbeb;
-      border-color: #b45309;
+      color: #663d00;
+      background: var(--office-warning-bg);
+      border-color: #9e6000;
+    }
+
+    /* Office Backstage Collapsible Governance Panels */
+    #accounting-section .accounting-governance-bar {
+      margin-top: 1.15rem;
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--office-border);
     }
     #accounting-section .accounting-drawer > summary {
       list-style: none;
@@ -364,41 +658,50 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.75rem;
-      padding: 0.9rem var(--acc-pad-x);
+      padding: 0.65rem var(--acc-pad-x);
+      background: var(--office-ribbon);
       user-select: none;
+      transition: background-color 150ms ease;
+    }
+    #accounting-section .accounting-drawer > summary:hover {
+      background: var(--office-hover);
     }
     #accounting-section .accounting-drawer > summary::-webkit-details-marker { display: none; }
     #accounting-section .accounting-drawer-chevron {
       transition: transform 180ms ease;
-      color: var(--gray-70, #525252);
+      color: var(--office-ink-secondary);
       flex: 0 0 auto;
     }
     #accounting-section .accounting-drawer[open] .accounting-drawer-chevron {
       transform: rotate(180deg);
     }
     #accounting-section .accounting-drawer-body {
-      padding: 0.95rem var(--acc-pad-x) 1.1rem;
-      border-top: 1px solid var(--surface-border, #e0e0e0);
+      padding: 0.8rem var(--acc-pad-x) 0.95rem;
+      background: var(--office-surface);
+      border-top: 1px solid var(--office-border-subtle);
     }
+
+    /* Excel Workbook Status Bar Pagination */
     #accounting-section .accounting-pagination-bar {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 0.65rem var(--acc-pad-x);
+      background: var(--office-canvas);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      padding: 0.45rem var(--acc-pad-x);
+      font-size: 0.8rem;
     }
     #accounting-section .accounting-skeleton-card {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 1rem;
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      padding: 0.85rem;
     }
     #accounting-section .accounting-skeleton-row {
-      height: 14px;
-      border-radius: 4px;
-      background: linear-gradient(90deg, #ececec 25%, #f5f5f5 50%, #ececec 75%);
+      height: 13px;
+      border-radius: var(--office-radius);
+      background: linear-gradient(90deg, #edebe9 25%, #f8f8f8 50%, #edebe9 75%);
       background-size: 200% 100%;
       animation: accounting-shimmer 1.3s ease-in-out infinite;
-      margin-bottom: 0.75rem;
+      margin-bottom: 0.65rem;
     }
     #accounting-section .accounting-skeleton-row:last-child { margin-bottom: 0; }
     @keyframes accounting-shimmer {
@@ -415,64 +718,140 @@
     @media (prefers-reduced-motion: reduce) {
       #accounting-section .btn,
       #accounting-tabs .nav-link,
-      #accounting-section .accounting-drawer-chevron { transition: none; }
+      #accounting-section .accounting-drawer-chevron,
+      #accounting-section .accounting-drawer > summary { transition: none; }
       #accounting-section .accounting-skeleton-row,
       #accounting-section .accounting-spin { animation: none; }
     }
-    #accounting-section .accounting-lines > fieldset { min-width: 0; background: #fff; }
+    #accounting-section .accounting-lines > fieldset {
+      min-width: 0;
+      background: var(--office-surface);
+      border-color: var(--office-border) !important;
+      border-radius: var(--office-radius) !important;
+    }
     #accounting-section .accounting-payment-blockers-scroll {
       max-height: min(36vh, 300px);
       overflow: auto;
       overscroll-behavior: contain;
       scrollbar-width: thin;
     }
+
+    /* Word-style Beginner Guide Modal */
+    #accounting-help-modal .modal-content {
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius-md);
+      overflow: hidden;
+    }
+    #accounting-help-modal .modal-header {
+      background: var(--office-word);
+      color: #ffffff;
+      border-bottom: 1px solid var(--office-word-hover);
+      padding: 0.75rem 1.1rem;
+    }
+    #accounting-help-modal .modal-header .modal-title {
+      color: #ffffff;
+      font-weight: 600;
+    }
+    #accounting-help-modal .modal-body {
+      background: var(--office-surface);
+      color: var(--office-ink);
+      padding: 1.15rem 1.25rem;
+    }
+    #accounting-help-modal .modal-body h4 {
+      color: var(--office-word);
+      font-weight: 700;
+      padding-bottom: 0.3rem;
+      border-bottom: 1px solid var(--office-border-subtle);
+    }
+    #accounting-help-modal .modal-body .border.rounded {
+      border-radius: var(--office-radius) !important;
+      border-color: var(--office-border-subtle) !important;
+      border-left: 3px solid var(--office-word) !important;
+      background: var(--office-ribbon);
+    }
+    #accounting-help-modal .modal-footer {
+      background: var(--office-canvas);
+      border-top: 1px solid var(--office-border);
+      padding: 0.6rem 1.1rem;
+    }
+
+    /* Excel-style Double Entry Voucher Audit Modal */
+    #accounting-double-entry-modal .modal-content {
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius-md);
+      overflow: hidden;
+    }
     #accounting-double-entry-modal .modal-header {
-      background: #f8f9fa;
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+      background: var(--office-excel);
+      color: #ffffff;
+      border-bottom: 1px solid var(--office-excel-pressed);
+      padding: 0.75rem 1.1rem;
+    }
+    #accounting-double-entry-modal .modal-header .modal-title {
+      color: #ffffff;
+      font-weight: 600;
+    }
+    #accounting-double-entry-modal .modal-header .modal-title .bi {
+      color: #ffffff !important;
+    }
+    #accounting-double-entry-modal .modal-header .accounting-badge {
+      background: rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+    #accounting-double-entry-modal .modal-body {
+      background: var(--office-canvas);
+      padding: 0.9rem 1.1rem;
+    }
+    #accounting-double-entry-modal .modal-footer {
+      background: var(--office-canvas);
+      border-top: 1px solid var(--office-border);
+      padding: 0.6rem 1.1rem;
     }
     #accounting-double-entry-modal .accounting-de-summary {
-      background: #f8f9fa;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
-      padding: 0.85rem 1rem;
-      margin-bottom: 1rem;
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-left: 3px solid var(--office-excel);
+      border-radius: var(--office-radius);
+      padding: 0.75rem 0.95rem;
+      margin-bottom: 0.85rem;
     }
     #accounting-double-entry-modal .accounting-de-flow {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 0.45rem;
-      margin-top: 0.6rem;
-      padding-top: 0.6rem;
-      border-top: 1px dashed var(--surface-border, #d8d8d8);
-      font-size: 0.8125rem;
+      margin-top: 0.55rem;
+      padding-top: 0.55rem;
+      border-top: 1px solid var(--office-border-subtle);
+      font-size: 0.8rem;
     }
     #accounting-double-entry-modal .accounting-de-chip {
       display: inline-flex;
       align-items: center;
       gap: 0.3rem;
-      padding: 0.2rem 0.55rem;
-      border-radius: 0.375rem;
+      padding: 0.16rem 0.5rem;
+      border-radius: var(--office-radius);
       font-weight: 600;
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       line-height: 1.25;
     }
     #accounting-double-entry-modal .accounting-de-chip-dr {
-      background: #e8f5e9;
-      color: #1b5e20;
+      background: var(--office-success-bg);
+      color: var(--office-success);
       border: 1px solid #c8e6c9;
     }
     #accounting-double-entry-modal .accounting-de-chip-cr {
-      background: #edf5ff;
-      color: #0043ce;
+      background: var(--office-word-soft);
+      color: var(--accent-hover, #0043ce);
       border: 1px solid rgba(15, 98, 254, 0.25);
     }
     #accounting-double-entry-modal .accounting-de-card {
-      background: #fff;
-      border: 1px solid var(--surface-border, #e0e0e0);
-      border-radius: 0.5rem;
+      background: var(--office-surface);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
       overflow: hidden;
-      margin-bottom: 1rem;
+      margin-bottom: 0.85rem;
     }
     #accounting-double-entry-modal .accounting-de-card:last-child {
       margin-bottom: 0;
@@ -483,66 +862,82 @@
       align-items: center;
       justify-content: space-between;
       gap: 0.5rem;
-      padding: 0.65rem 1rem;
-      background: #f4f4f4;
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
-      font-size: 0.85rem;
+      padding: 0.55rem 0.9rem;
+      background: var(--office-ribbon);
+      border-bottom: 1px solid var(--office-border);
+      font-size: 0.83rem;
     }
     #accounting-double-entry-modal .accounting-de-table-wrap {
       max-height: min(46vh, 420px);
       overflow: auto;
+      background: var(--office-surface);
     }
     #accounting-double-entry-modal .accounting-de-table {
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-variant-numeric: tabular-nums;
       margin-bottom: 0;
+      border-collapse: separate;
+      border-spacing: 0;
     }
     #accounting-double-entry-modal .accounting-de-table thead th {
       position: sticky;
       top: 0;
       z-index: 2;
-      background: #f4f4f4;
-      color: #525252;
-      font-size: 0.73rem;
+      background: var(--office-canvas);
+      color: var(--office-ink);
+      font-size: 0.72rem;
       font-weight: 600;
       text-transform: uppercase;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.025em;
       white-space: nowrap;
-      border-bottom: 1px solid var(--surface-border, #e0e0e0);
+      border-bottom: 1px solid var(--gray-30, #c6c6c6);
+      border-right: 1px solid var(--office-gridline);
     }
-    #accounting-double-entry-modal .accounting-de-table tbody tr.accounting-de-matched {
-      background: #f0f7ff;
+    #accounting-double-entry-modal .accounting-de-table thead th:last-child {
+      border-right: none;
+    }
+    #accounting-double-entry-modal .accounting-de-table tbody td {
+      border-bottom: 1px solid var(--office-gridline);
+      border-right: 1px solid var(--office-border-subtle);
+    }
+    #accounting-double-entry-modal .accounting-de-table tbody td:last-child {
+      border-right: none;
+    }
+    #accounting-double-entry-modal .accounting-de-table tbody tr.accounting-de-matched td {
+      background: var(--office-excel-tint);
     }
     #accounting-double-entry-modal .accounting-de-code {
       display: inline-block;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 0.78rem;
+      font-family: "Consolas", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.77rem;
       font-weight: 600;
-      padding: 0.12rem 0.45rem;
-      border-radius: 0.25rem;
-      background: #f4f4f4;
-      border: 1px solid #dcdcdc;
-      color: #161616;
+      padding: 0.1rem 0.42rem;
+      border-radius: var(--office-radius);
+      background: var(--office-canvas);
+      border: 1px solid var(--office-border);
+      color: var(--office-ink);
       white-space: nowrap;
     }
     #accounting-double-entry-modal .accounting-de-dr {
       text-align: right;
       white-space: nowrap;
       font-weight: 600;
-      color: #1b5e20;
+      color: var(--office-success);
     }
     #accounting-double-entry-modal .accounting-de-cr {
       text-align: right;
       white-space: nowrap;
       font-weight: 600;
-      color: #0043ce;
+      color: var(--office-word);
     }
+    /* Classic Excel Accounting Double-Underline Totals Row */
     #accounting-double-entry-modal .accounting-de-table tfoot td {
-      background: #f8f9fa;
-      border-top: 2px solid #c6c6c6;
+      background: var(--office-canvas);
+      border-top: 1px solid var(--office-ink);
+      border-bottom: 3px double var(--office-ink);
       font-weight: 700;
-      padding-top: 0.6rem;
-      padding-bottom: 0.6rem;
+      padding-top: 0.5rem;
+      padding-bottom: 0.5rem;
     }
     #accounting-section [hidden] { display: none !important; }
   </style>
@@ -550,11 +945,12 @@
   <div class="accounting-header d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
     <div>
       <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-        <h2 id="accounting-title" class="h4 mb-0 d-inline-flex align-items-center gap-2"><i class="bi bi-journal-bookmark text-primary" aria-hidden="true"></i><span>Accounting</span></h2>
+        <span class="accounting-app-icon" aria-hidden="true"><i class="bi bi-file-earmark-spreadsheet"></i></span>
+        <h2 id="accounting-title" class="h4 mb-0 d-inline-flex align-items-center gap-2"><span>Accounting Workbook</span></h2>
         <span class="accounting-live-pill"><span class="accounting-live-dot" aria-hidden="true"></span>Live ledger</span>
       </div>
-      <p class="text-muted small mb-1">Live books, reviewed opening balances and FIFO inventory. Online only — financial data is never saved for offline use.</p>
-      <p id="accounting-book-status" class="small text-secondary mb-0"></p>
+      <p class="accounting-header-subtitle small mb-0">Live books, reviewed opening balances and FIFO inventory. Online only — financial data is never saved for offline use.</p>
+      <p id="accounting-book-status" class="small mb-0"></p>
     </div>
     <div class="d-flex flex-wrap align-items-center gap-2 flex-shrink-0">
       <button id="accounting-help-btn" type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#accounting-help-modal" aria-label="Accounting beginner guide" title="Accounting beginner guide">
@@ -568,6 +964,7 @@
     </div>
   </div>
 
+  <div class="accounting-workspace-body">
   <div id="accounting-error" class="alert alert-danger" role="alert" tabindex="-1" hidden></div>
   <div id="accounting-notice" class="alert alert-info" role="status" aria-live="polite" hidden></div>
   <div id="accounting-loading" class="accounting-skeleton-card mb-3" role="status" aria-label="Loading live accounting data" hidden>
@@ -632,7 +1029,7 @@
         <div class="col-12 col-md-7 col-lg-8">
           <span class="accounting-field-label" aria-hidden="true">Active scope</span>
           <div class="accounting-scope-pill w-100">
-            <i class="bi bi-building text-primary flex-shrink-0" aria-hidden="true"></i>
+            <span class="accounting-scope-fx" aria-hidden="true">fx</span>
             <p id="accounting-scope-note" class="mb-0"></p>
           </div>
         </div>
@@ -700,7 +1097,7 @@
       <div id="accounting-document" class="card mt-3" hidden></div>
     </div>
 
-    <div class="mt-4 pt-2 border-top">
+    <div class="accounting-governance-bar">
       <div class="small fw-semibold text-uppercase text-muted mb-2">Ledger governance &amp; safety tools</div>
       <div class="card border-warning mb-3">
         <details class="accounting-drawer">
@@ -746,13 +1143,14 @@
       </div>
     </div>
   </div>
+  </div>
 
   <div class="modal fade" id="accounting-help-modal" tabindex="-1" aria-labelledby="accounting-help-modal-title" aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 class="modal-title h5" id="accounting-help-modal-title"><i class="bi bi-question-circle me-2" aria-hidden="true"></i>Accounting Beginner Guide</h3>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          <h3 class="modal-title h5" id="accounting-help-modal-title"><i class="bi bi-file-earmark-word me-2" aria-hidden="true"></i>Accounting Beginner Guide</h3>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
           <p class="text-muted">A simple guide to what every section, balance, and button in the Accounting tab does.</p>
@@ -881,7 +1279,7 @@
             <span id="accounting-double-entry-ref" class="accounting-badge accounting-badge-info" hidden></span>
             <span id="accounting-double-entry-currency" class="accounting-badge accounting-badge-neutral" hidden></span>
           </div>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div id="accounting-double-entry-body" class="modal-body">
           <div id="accounting-double-entry-error" class="alert alert-danger" role="alert" tabindex="-1" hidden></div>
