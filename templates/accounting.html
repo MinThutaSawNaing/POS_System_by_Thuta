@@ -176,12 +176,12 @@
     #accounting-section .row > *,
     #accounting-section .table-responsive { min-width: 0; max-width: 100%; }
 
-    /* Excel Green Application Title Bar */
+    /* Neutral, Low-Profile Application Title Bar */
     #accounting-section .accounting-header {
-      background: var(--office-excel);
-      color: #ffffff;
+      background: var(--office-surface);
+      color: var(--office-ink);
       border: none;
-      border-bottom: 1px solid var(--office-excel-pressed);
+      border-bottom: 1px solid var(--office-border);
       border-radius: 0;
       padding: 0.75rem var(--acc-pad-x);
       margin-bottom: 0 !important;
@@ -190,9 +190,9 @@
       width: 28px;
       height: 28px;
       border-radius: var(--office-radius);
-      background: rgba(255, 255, 255, 0.16);
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      color: #ffffff;
+      background: var(--office-canvas);
+      border: 1px solid var(--office-border);
+      color: var(--office-ink-secondary);
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -200,14 +200,14 @@
       flex: 0 0 auto;
     }
     #accounting-section .accounting-header #accounting-title {
-      color: #ffffff;
+      color: var(--office-ink);
       font-size: 1.05rem;
       font-weight: 600;
       letter-spacing: -0.01em;
     }
     #accounting-section .accounting-header .accounting-header-subtitle,
     #accounting-section .accounting-header #accounting-book-status {
-      color: rgba(255, 255, 255, 0.88) !important;
+      color: var(--office-ink-secondary) !important;
       font-size: 0.78rem;
     }
     #accounting-section .accounting-live-pill {
@@ -218,35 +218,35 @@
       border-radius: var(--office-radius);
       font-size: 0.72rem;
       font-weight: 600;
-      background: rgba(255, 255, 255, 0.16);
-      color: #ffffff;
-      border: 1px solid rgba(255, 255, 255, 0.32);
+      background: var(--office-canvas);
+      color: var(--office-ink-secondary);
+      border: 1px solid var(--office-border);
       white-space: nowrap;
     }
     #accounting-section .accounting-live-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #ffffff;
+      background: var(--office-success);
       flex: 0 0 auto;
     }
-    /* Quick Access Toolbar buttons inside Excel Green title bar */
+    /* Quick Access Toolbar buttons inside title bar */
     #accounting-section .accounting-header .btn {
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.32);
-      color: #ffffff;
+      background: var(--office-surface);
+      border: 1px solid var(--office-border-input);
+      color: var(--office-ink);
       min-height: 32px;
       padding: 0.25rem 0.7rem;
       font-size: 0.8rem;
       font-weight: 600;
     }
     #accounting-section .accounting-header .btn:hover:not(:disabled) {
-      background: rgba(255, 255, 255, 0.24);
-      border-color: rgba(255, 255, 255, 0.55);
-      color: #ffffff;
+      background: var(--office-hover);
+      border-color: var(--office-ink);
+      color: var(--office-ink);
     }
     #accounting-section .accounting-header .btn:focus-visible {
-      outline: 2px solid #ffffff;
+      outline: 2px solid var(--office-excel);
       outline-offset: 2px;
     }
 
