@@ -69,7 +69,7 @@ def test_left_edge_swipe_conflict_is_removed():
 @pytest.mark.parametrize(
     "role,expected_pinned,expected_more_sample",
     [
-        ("manager", ["dashboard", "pos", "sales", "products"], ["branch-inventory", "categories", "warehouse", "settings"]),
+        ("manager", ["reports", "pos", "sales", "products"], ["dashboard", "branch-inventory", "categories", "warehouse", "settings"]),
         ("cashier", ["pos", "sales", "products", "shifts"], ["branch-inventory", "categories", "returns", "deliveries"]),
         ("accounting", ["accounting", "reports", "sales", "returns"], []),
     ],
@@ -260,3 +260,222 @@ function check(ok, msg) {{ if (!ok) throw new Error(msg); }}
         timeout=60,
     )
     assert 'data-test-result="passed"' in result.stdout, result.stdout[-4000:] + result.stderr[-1000:]
+
+
+@pytest.mark.skipif(not BROWSER, reason="Local Chrome/Chromium/Edge required")
+@pytest.mark.parametrize("width,height", [(360, 740), (390, 844), (768, 1024), (1280, 800), (1920, 1080)])
+def test_mobile_card_tables_and_reports_across_screens(tmp_path, width, height):
+    rendered = _render_dashboard_shell("manager")
+    styles = re.search(r"<style>(.*?)</style>", rendered, re.S).group(1)
+    reports_html = rendered[
+        rendered.index("<!-- Reports Section -->") : rendered.index("<!-- Promotions Section -->")
+    ].replace('id="reports-section" style="display: none"', 'id="reports-section" style="display: block"')
+    products_html = rendered[
+        rendered.index("<!-- Products Section -->") : rendered.index("<!-- Branch Inventory Section -->")
+    ].replace('id="products-section" style="display: none"', 'id="products-section" style="display: block"')
+    source = (ROOT / "templates/dashboard.html").read_text(encoding="utf-8")
+    table_js = "\n".join(
+        _function(source, name)
+        for name in (
+            "extractTableHeaderLabels",
+            "enhanceMobileTable",
+            "enhanceAllMobileTables",
+            "scheduleMobileTableEnhancement",
+            "initMobileTableEnhancer",
+            "toCents",
+            "centsToNumber",
+            "reportEscape",
+            "reportPaymentTotals",
+            "renderSalesReport",
+            "renderStockReport",
+            "applyReportDatePreset",
+        )
+    )
+    css = (ROOT / "public/vendor/bootstrap/bootstrap.min.css").read_text(encoding="utf-8")
+    chart_js = (ROOT / "public/vendor/chartjs/chart.umd.min.js").read_text(encoding="utf-8")
+
+    script = r"""
+let mobileTableEnhancerObserver = null;
+let mobileTableEnhanceScheduled = false;
+const pendingMobileTables = new Set();
+let generatedCount = 0;
+function formatCurrency(v) { return Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " MMK"; }
+function yangonToday() { return "2027-01-02"; }
+function generateReport() { generatedCount++; }
+""" + table_js + r"""
+function check(ok, msg) { if (!ok) throw new Error(msg); }
+
+(async () => {
+  document.getElementById("report-scope-controls").style.display = "block";
+  document.getElementById("start-date").value = "2026-12-27";
+  document.getElementById("end-date").value = "2027-01-02";
+
+  initMobileTableEnhancer();
+
+  // Render full Sales Report (KPIs + Payment Allocation + 12-col Item Sales Details + Latest Transactions)
+  const sampleSales = [
+    {
+      transaction_id: "TX-20270102-0001",
+      date: "2027-01-02T10:15:00",
+      branch_name: "Main Branch",
+      total: 45000,
+      tax: 0,
+      refund_amount: 5000,
+      payment_method: "cash",
+      payment_breakdown: { cash: 45000 },
+      items: [
+        {
+          date: "2027-01-02",
+          transaction_id: "TX-20270102-0001",
+          item_code: "SKU-001",
+          item_name: "Premium Arabica Coffee Beans 500g",
+          company_name: "CASH SALES(Main Branch)",
+          quantity: 2,
+          uom: "Bag",
+          discount: 1000,
+          selling_price: 23000,
+          total_amount: 45000,
+          stock_group: "Beverages",
+          description_2: "Fresh roast batch"
+        }
+      ]
+    }
+  ];
+  document.getElementById("report-results").innerHTML = renderSalesReport(sampleSales);
+
+  // Render full 13-col Stock Report with totals footer
+  document.getElementById("stock-report-results").innerHTML = renderStockReport({
+    include_cost: true,
+    items: [
+      {
+        branch_name: "Main Branch",
+        product_name: "Premium Arabica Coffee Beans 500g",
+        barcode: "8851234567890",
+        sku: "SKU-001",
+        product_number: "P-100",
+        category: "Beverages",
+        shop_stock: 18,
+        warehouse_stock: 60,
+        total_stock: 78,
+        sold_qty: 12,
+        status_key: "in_stock",
+        unit: "Bag",
+        cost: 15000,
+        price: 23000,
+        stock_value: 1170000,
+        retail_value: 1794000
+      }
+    ]
+  });
+
+  // Dynamically populate Products table (all 14 columns: checkbox + photo + data + md/lg-hidden cols + Actions)
+  document.getElementById("products-table").innerHTML = `
+    <tr>
+      <td><input type="checkbox" class="form-check-input"></td>
+      <td><span class="badge bg-light text-dark">Img</span></td>
+      <td>8851234567890</td>
+      <td>SKU-001</td>
+      <td>P-100</td>
+      <td>Premium Arabica Coffee Beans 500g</td>
+      <td>23,000 MMK</td>
+      <td data-capability="admin">15,000 MMK</td>
+      <td>18</td>
+      <td class="d-none d-md-table-cell">Bag</td>
+      <td>Drinks</td>
+      <td>Beverages</td>
+      <td class="d-none d-lg-table-cell">0%</td>
+      <td data-capability="catalog.write">
+        <button class="btn btn-sm btn-outline-primary">Edit</button>
+        <button class="btn btn-sm btn-outline-danger">Delete</button>
+      </td>
+    </tr>
+  `;
+
+  // Wait two frames so MutationObserver + rAF enhancement runs automatically
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  // Verify quick date preset button updates dates and triggers report generation
+  document.querySelector('[data-report-preset="today"]').click();
+  check(document.getElementById("start-date").value === "2027-01-02", "Today preset must set start date");
+  check(document.getElementById("end-date").value === "2027-01-02", "Today preset must set end date");
+  check(generatedCount === 1, "Today preset must trigger generateReport");
+
+  // Verify charts container height is crisp on every viewport
+  const salesWrapRect = document.querySelector(".report-chart-wrap--sales").getBoundingClientRect();
+  const paymentWrapRect = document.querySelector(".report-chart-wrap--payment").getBoundingClientRect();
+  check(salesWrapRect.height >= 220 && salesWrapRect.height <= 360, "Sales chart height out of range: " + salesWrapRect.height);
+  check(paymentWrapRect.height >= 220 && paymentWrapRect.height <= 360, "Payment chart height out of range: " + paymentWrapRect.height);
+
+  // Verify mobile table labels were populated across both Reports and Products
+  const itemTable = document.querySelector("#report-results .item-sales-sheet-table");
+  const stockTable = document.querySelector("#stock-report-results table");
+  const productsTable = document.querySelector("#products-section table");
+  for (const tbl of [itemTable, stockTable, productsTable]) {
+    check(tbl.classList.contains("mobile-card-table"), "Table must be enhanced with mobile-card-table");
+  }
+  const stockFirstRowCells = [...stockTable.querySelectorAll("tbody tr:first-child td")];
+  check(stockFirstRowCells[0].getAttribute("data-mobile-label") === "Branch", "Expected Branch label");
+  check(stockFirstRowCells[1].getAttribute("data-mobile-label") === "Product", "Expected Product label");
+  check(stockFirstRowCells[4].getAttribute("data-mobile-label") === "Shop Stock", "Expected Shop Stock label");
+  const stockFootTotal = stockTable.querySelector("tfoot td.mobile-card-total-header");
+  check(Boolean(stockFootTotal), "Stock report tfoot must mark Total header");
+  const stockFootShop = [...stockTable.querySelectorAll("tfoot td")].find((td) => td.getAttribute("data-mobile-label") === "Shop Stock");
+  check(Boolean(stockFootShop), "Stock report tfoot must map colspan-offset Shop Stock label");
+  const productActionCell = productsTable.querySelector("tbody td.mobile-card-actions-cell");
+  check(Boolean(productActionCell), "Products actions column must be classified as mobile-card-actions-cell");
+
+  if (window.innerWidth < 768) {
+    // Phones: tables must render as stacked cards with ZERO horizontal scrolling
+    check(document.documentElement.scrollWidth <= window.innerWidth + 1,
+      "Page overflowed on mobile: " + document.documentElement.scrollWidth + " > " + window.innerWidth);
+    for (const wrap of document.querySelectorAll(".table-responsive.mobile-card-table-wrap")) {
+      check(wrap.scrollWidth <= wrap.clientWidth + 2,
+        "Mobile card table must not require horizontal sliding: " + wrap.scrollWidth + " > " + wrap.clientWidth);
+    }
+    check(getComputedStyle(stockTable).display === "block", "Table must stack as block cards on mobile");
+    check(getComputedStyle(stockFirstRowCells[0]).display === "flow-root", "Cells must render as flow-root label/value rows on mobile");
+    // Previously md-hidden Unit cell must now be visible inside mobile cards
+    const unitCell = productsTable.querySelector("tbody td.d-md-table-cell");
+    check(getComputedStyle(unitCell).display === "flow-root", "Responsive-hidden columns should show in mobile cards");
+  } else {
+    // Tablets, laptops, monitors (>= 768px): native table layout must remain completely untouched
+    check(getComputedStyle(stockTable).display === "table", "Table must remain native display:table on tablet/desktop");
+    check(getComputedStyle(stockFirstRowCells[0]).display === "table-cell", "Cells must remain native table-cell on tablet/desktop");
+  }
+
+  document.body.dataset.testResult = "passed";
+})().catch((err) => {
+  document.body.dataset.testResult = "failed";
+  document.body.append(err.stack || String(err));
+});
+"""
+    page = tmp_path / f"tables_reports_{width}.html"
+    page.write_text(
+        '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        f"<style>{css}\n{styles}</style></head><body>"
+        f'<div class="main-content" id="main-content">{reports_html}{products_html}</div>'
+        f"<script>{chart_js}\n{script}</script></body></html>",
+        encoding="utf-8",
+    )
+    result = subprocess.run(
+        [
+            BROWSER,
+            "--headless",
+            "--disable-gpu",
+            "--no-sandbox",
+            "--disable-dev-shm-usage",
+            "--no-first-run",
+            "--no-default-browser-check",
+            f"--user-data-dir={tmp_path / 'profile'}",
+            f"--window-size={width},{height}",
+            "--virtual-time-budget=3000",
+            "--dump-dom",
+            page.as_uri(),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert 'data-test-result="passed"' in result.stdout, result.stdout[-4000:] + result.stderr[-1000:]
+

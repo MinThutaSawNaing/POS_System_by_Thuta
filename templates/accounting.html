@@ -528,6 +528,44 @@
     #accounting-section .table tbody tr:hover td:first-child {
       box-shadow: inset 3px 0 0 0 var(--office-excel);
     }
+    @media (max-width: 767.98px) {
+      #accounting-section .accounting-table-card {
+        background: transparent;
+        border: 0;
+        overflow: visible;
+        contain: none;
+      }
+      #accounting-section .accounting-table-header {
+        background: var(--office-surface);
+        border: 1px solid var(--office-border);
+        border-radius: 8px;
+        margin-bottom: 0.65rem;
+      }
+      #accounting-section .table-responsive.mobile-card-table-wrap {
+        max-height: none;
+        overflow: visible;
+        scrollbar-gutter: auto;
+      }
+      #accounting-section .table tbody tr:hover td {
+        background-color: transparent !important;
+      }
+      #accounting-section .table tbody tr:hover td:first-child {
+        box-shadow: none;
+      }
+      #accounting-section .table tbody tr:nth-child(even) td {
+        background-color: transparent;
+      }
+      #accounting-section .table > :not(caption) > * > :first-child,
+      #accounting-section .table > :not(caption) > * > :last-child {
+        padding-left: 0.78rem;
+        padding-right: 0.78rem;
+      }
+      #accounting-section .accounting-inline-pager {
+        border: 1px solid var(--office-border);
+        border-radius: 8px;
+        margin-top: 0.5rem;
+      }
+    }
     #accounting-section .table th:not(.accounting-money) { white-space: normal; }
     #accounting-section .table th,
     #accounting-section .table td,

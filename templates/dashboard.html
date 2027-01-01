@@ -2123,8 +2123,321 @@
         }
 
         .table-responsive .btn {
-          padding: 0.25rem 0.45rem;
+          padding: 0.3rem 0.55rem;
+          font-size: 0.8rem;
+        }
+
+        /* ==============================================================
+           App-wide Mobile Card Tables (< 768px only)
+           Monitors, POS terminals, laptops, and tablets (>= 768px) keep
+           their exact native multi-column table layout untouched.
+           On phones, tables stack into clean zero-horizontal-scroll cards
+           so users never have to slide tables side-to-side.
+           ============================================================== */
+        .table-responsive.mobile-card-table-wrap {
+          overflow-x: visible !important;
+          overflow-y: visible !important;
+          max-height: none !important;
+          border: 0 !important;
+          background: transparent !important;
+          padding: 0 !important;
+        }
+
+        table.mobile-card-table {
+          display: block;
+          width: 100% !important;
+          min-width: 0 !important;
+          border-collapse: separate;
+          border-spacing: 0;
+          margin-bottom: 0;
+          background: transparent !important;
+          table-layout: auto !important;
+        }
+
+        table.mobile-card-table > caption {
+          display: block;
+          padding: 0 0 0.5rem;
           font-size: 0.78rem;
+          color: var(--gray-70);
+          caption-side: top;
+        }
+
+        table.mobile-card-table > thead {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          white-space: nowrap;
+          border: 0;
+        }
+
+        table.mobile-card-table > tbody,
+        table.mobile-card-table > tfoot {
+          display: block;
+          width: 100%;
+        }
+
+        table.mobile-card-table > tbody > tr,
+        table.mobile-card-table > tfoot > tr {
+          display: block;
+          width: 100%;
+          background: #ffffff;
+          border: 1px solid var(--surface-border);
+          border-radius: 10px;
+          margin-bottom: 0.75rem;
+          overflow: hidden;
+          box-shadow: 0 1px 3px rgba(22, 22, 22, 0.06);
+          content-visibility: visible !important;
+        }
+
+        table.mobile-card-table > tbody > tr:last-child {
+          margin-bottom: 0.25rem;
+        }
+
+        table.mobile-card-table > tfoot > tr {
+          border-color: #b6d0ff;
+          background: #f7faff;
+        }
+
+        table.mobile-card-table > tbody > tr > td,
+        table.mobile-card-table > tfoot > tr > td {
+          display: flow-root;
+          width: 100% !important;
+          min-width: 0 !important;
+          padding: 0.54rem 0.78rem !important;
+          border: 0 !important;
+          border-bottom: 1px solid #f0f0f0 !important;
+          background: transparent !important;
+          color: var(--app-ink) !important;
+          text-align: right !important;
+          white-space: normal !important;
+          overflow-wrap: anywhere;
+          word-break: break-word;
+          box-shadow: none !important;
+        }
+
+        table.mobile-card-table > tbody > tr > td:last-child,
+        table.mobile-card-table > tfoot > tr > td:last-child {
+          border-bottom: 0 !important;
+        }
+
+        /* Show responsive-hidden columns inside mobile cards (never overriding [hidden] or capability rules) */
+        table.mobile-card-table td.d-none.d-sm-table-cell:not([hidden]),
+        table.mobile-card-table td.d-none.d-md-table-cell:not([hidden]),
+        table.mobile-card-table td.d-none.d-lg-table-cell:not([hidden]),
+        table.mobile-card-table td.d-none.d-xl-table-cell:not([hidden]) {
+          display: flow-root !important;
+        }
+
+        body.operational-workspace table.mobile-card-table [data-capability="admin"],
+        body.operational-workspace table.mobile-card-table [data-capability="catalog.write"],
+        body.operational-workspace table.mobile-card-table [data-capability="deliveries.write"],
+        body.operational-workspace table.mobile-card-table [data-capability="labels"],
+        body.operational-workspace table.mobile-card-table [data-capability="branches.switch"],
+        body.operational-workspace table.mobile-card-table [data-capability="debts"],
+        table.mobile-card-table td[hidden],
+        table.mobile-card-table td.mobile-card-empty-cell {
+          display: none !important;
+        }
+
+        table.mobile-card-table > tbody > tr > td::before,
+        table.mobile-card-table > tfoot > tr > td::before {
+          content: attr(data-mobile-label);
+          float: left;
+          width: 42%;
+          padding-right: 0.75rem;
+          text-align: left;
+          font-size: 0.72rem;
+          font-weight: 600;
+          letter-spacing: 0.02em;
+          text-transform: uppercase;
+          color: var(--gray-70);
+          line-height: 1.38;
+          padding-top: 0.1rem;
+        }
+
+        table.mobile-card-table td[data-mobile-label=""]::before,
+        table.mobile-card-table td.mobile-card-span-cell::before,
+        table.mobile-card-table td.mobile-card-actions-cell::before,
+        table.mobile-card-table td.mobile-card-total-header::before {
+          display: none;
+        }
+
+        table.mobile-card-table > tbody > tr > td > *,
+        table.mobile-card-table > tfoot > tr > td > * {
+          max-width: 100%;
+        }
+
+        /* Primary title band on each card for effortless scanning */
+        table.mobile-card-table > tbody > tr > td.mobile-card-primary-cell {
+          background: #f8f9fb !important;
+          border-bottom: 1px solid var(--surface-border) !important;
+          font-weight: 600;
+          padding-top: 0.62rem !important;
+          padding-bottom: 0.62rem !important;
+        }
+
+        /* Totals header band in tfoot */
+        table.mobile-card-table > tfoot > tr > td.mobile-card-total-header {
+          display: block !important;
+          text-align: left !important;
+          background: var(--accent-soft) !important;
+          color: var(--accent-pressed) !important;
+          border-bottom: 1px solid #b6d0ff !important;
+          font-size: 0.82rem;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+        }
+
+        /* Empty state / loading spinner / colspan banner rows */
+        table.mobile-card-table td.mobile-card-span-cell {
+          display: block !important;
+          text-align: center !important;
+          padding: 1.15rem 0.75rem !important;
+        }
+
+        /* Checkbox selection row at top of card */
+        table.mobile-card-table td.mobile-card-select-cell {
+          display: flex !important;
+          justify-content: space-between;
+          align-items: center;
+          background: #f4f6f9 !important;
+          border-bottom: 1px solid var(--surface-border) !important;
+          padding: 0.45rem 0.78rem !important;
+        }
+
+        table.mobile-card-table td.mobile-card-select-cell::before {
+          float: none;
+          width: auto;
+          padding-top: 0;
+        }
+
+        table.mobile-card-table td.mobile-card-select-cell input[type="checkbox"] {
+          width: 1.15rem;
+          height: 1.15rem;
+        }
+
+        /* Action buttons footer bar */
+        table.mobile-card-table td.mobile-card-actions-cell {
+          display: flex !important;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          align-items: center;
+          gap: 0.4rem;
+          background: #fafafa !important;
+          border-top: 1px solid var(--surface-border) !important;
+          border-bottom: 0 !important;
+          padding: 0.6rem 0.78rem !important;
+          text-align: left !important;
+        }
+
+        table.mobile-card-table td.mobile-card-actions-cell .table-actions,
+        table.mobile-card-table td.mobile-card-actions-cell .btn-group {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          gap: 0.35rem;
+          width: 100%;
+        }
+
+        table.mobile-card-table td.mobile-card-actions-cell .btn {
+          min-height: 36px;
+          margin: 0 !important;
+        }
+
+        /* Editable input cells inside form tables stack vertically for full input width */
+        table.mobile-card-table td.mobile-card-input-cell {
+          display: flex !important;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 0.25rem;
+          text-align: left !important;
+        }
+
+        table.mobile-card-table td.mobile-card-input-cell::before {
+          float: none;
+          width: 100%;
+          padding-right: 0;
+          padding-top: 0;
+        }
+
+        /* Avoid sticky touch hover color on branch inventory cards */
+        #branch-inventory-table > tr:hover > td {
+          --bs-table-bg-state: transparent;
+          --bs-table-color-state: var(--app-ink);
+          background-color: transparent;
+          color: var(--app-ink);
+        }
+
+        /* Reports responsive tuning on phones */
+        #reports-section {
+          padding: 0.75rem !important;
+        }
+
+        #reports-section .report-filter-panel {
+          padding: 0.85rem !important;
+        }
+
+        #reports-section .card-body {
+          padding: 0.85rem;
+        }
+
+        #reports-section .card-header {
+          padding: 0.75rem 0.85rem;
+        }
+
+        #reports-section .report-kpi {
+          padding: 0.78rem 0.85rem;
+        }
+
+        #reports-section .report-chart-wrap {
+          height: 230px;
+        }
+
+        #reports-section .report-chart-wrap--payment {
+          height: 245px;
+        }
+
+        #reports-section .report-stock-controls {
+          width: 100%;
+        }
+
+        #reports-section .report-stock-controls .form-control,
+        #reports-section .report-stock-controls .form-select {
+          width: 100% !important;
+          flex: 1 1 100%;
+        }
+
+        #reports-section .report-preset-group {
+          width: 100%;
+        }
+
+        #reports-section .report-preset-btn {
+          flex: 1 1 calc(50% - 0.25rem);
+        }
+
+        #reports-section .report-action-btn {
+          flex: 1 1 calc(50% - 0.25rem);
+        }
+
+        #reports-section .item-sales-sheet-table tbody td {
+          background: transparent !important;
+          border-color: #f0f0f0 !important;
+        }
+
+        #reports-section .item-sales-sheet-table tfoot td {
+          background: transparent !important;
+          border-color: #dbe8ff !important;
+          color: var(--app-ink) !important;
+        }
+
+        #reports-section .item-sales-sheet-table tfoot td.mobile-card-total-header {
+          background: #dbe8ff !important;
+          color: #1f4e78 !important;
         }
 
         /* Modal fullscreen on mobile */
@@ -2240,6 +2553,14 @@
           margin-left: 0;
         }
 
+        #reports-section {
+          padding: 1rem;
+        }
+
+        #reports-section .report-chart-wrap {
+          height: 270px;
+        }
+
         /* Product cards - 3 columns on tablet */
         .product-grid-col {
           width: 33.333%;
@@ -2262,6 +2583,10 @@
           display: none !important;
         }
 
+        #reports-section .report-chart-wrap {
+          height: 295px;
+        }
+
         /* Product cards - 4 columns on desktop */
         .product-grid-col {
           width: 25%;
@@ -2275,6 +2600,10 @@
 
       @media (min-width: 1200px) {
         /* Extra large devices */
+        #reports-section .report-chart-wrap {
+          height: 310px;
+        }
+
         .product-grid-col {
           width: 20%;
         }
@@ -2287,6 +2616,14 @@
 
       @media (min-width: 1600px) {
         /* Ultra-wide / 4K screens */
+        #reports-section {
+          padding: 1.5rem;
+        }
+
+        #reports-section .report-chart-wrap {
+          height: 340px;
+        }
+
         #product-grid {
           grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
         }
@@ -3902,9 +4239,18 @@
           #reports-section .btn-outline-secondary { color: var(--gray-100); border-color: var(--surface-border); background: #ffffff; }
           #reports-section .btn:focus-visible, #reports-section input:focus, #reports-section select:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
           #reports-section .report-context, #reports-section .form-text, #reports-section .report-note { color: var(--gray-70); }
-          #reports-section .report-kpi { background: var(--gray-10); border: 1px solid var(--surface-border); border-radius: 8px; padding: 1rem; height: 100%; }
-          #reports-section .report-kpi-value { display: block; font-size: 1.4rem; font-weight: 700; overflow-wrap: anywhere; }
+          #reports-section .report-kpi { background: var(--gray-10); border: 1px solid var(--surface-border); border-radius: 8px; padding: 1rem; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 0.25rem; }
+          #reports-section .report-kpi > span { font-size: 0.78rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--gray-70); }
+          #reports-section .report-kpi-value { display: block; font-size: clamp(1.08rem, 2.2vw, 1.45rem); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
           #reports-section .report-number, #reports-section .report-kpi-value { font-variant-numeric: tabular-nums; }
+          #reports-section .report-chart-wrap { position: relative; width: 100%; height: 280px; }
+          #reports-section .report-preset-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+          #reports-section .report-preset-btn { min-height: 34px; padding: 0.3rem 0.7rem; font-size: 0.8rem; font-weight: 600; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--gray-10); color: var(--gray-90); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+          #reports-section .report-preset-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+          #reports-section .report-preset-btn.is-active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+          #reports-section .report-stock-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+          #reports-section .report-stock-controls .form-control { width: 220px; }
+          #reports-section .report-stock-controls .form-select { width: 155px; }
           #reports-section .table th { background: var(--gray-10); color: var(--gray-70); font-size: .85rem; }
           #reports-section .table > :not(caption) > * > * { border-color: var(--surface-border); }
           #reports-section .report-state { padding: 2rem 1rem; text-align: center; color: var(--gray-70); }
@@ -3922,19 +4268,27 @@
             </span>
           </div>
           <button class="btn btn-outline-secondary" onclick="refreshCurrentSection()">
-            <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Refresh</span><span class="d-sm-none">↻</span>
+            <i class="bi bi-arrow-repeat"></i> <span>Refresh</span>
           </button>
         </div>
-        <div class="row mb-3 g-3 report-filter-panel">
-          <div class="col-12 col-sm-6 col-md-3">
+        <div class="row mx-0 mb-3 g-3 report-filter-panel">
+          <div class="col-12">
+            <div class="report-preset-group" role="group" aria-label="Quick report date ranges">
+              <button type="button" class="report-preset-btn" data-report-preset="today" onclick="applyReportDatePreset('today')">Today</button>
+              <button type="button" class="report-preset-btn is-active" data-report-preset="7d" onclick="applyReportDatePreset('7d')">Last 7 days</button>
+              <button type="button" class="report-preset-btn" data-report-preset="30d" onclick="applyReportDatePreset('30d')">Last 30 days</button>
+              <button type="button" class="report-preset-btn" data-report-preset="month" onclick="applyReportDatePreset('month')">This month</button>
+            </div>
+          </div>
+          <div class="col-12 col-sm-6 col-lg-3">
             <label class="form-label" for="start-date">Start Date</label>
             <input type="date" id="start-date" class="form-control" />
           </div>
-          <div class="col-12 col-sm-6 col-md-3">
+          <div class="col-12 col-sm-6 col-lg-3">
             <label class="form-label" for="end-date">End Date</label>
             <input type="date" id="end-date" class="form-control" />
           </div>
-          <div class="col-12 col-md-3" id="report-scope-controls" style="display: none">
+          <div class="col-12 col-sm-6 col-lg-3" id="report-scope-controls" style="display: none">
             <div class="report-scope-highlight h-100">
               <label class="form-label" for="report-scope">Branch Report View</label>
               <select id="report-scope" class="form-select">
@@ -3945,7 +4299,7 @@
               <div class="form-text mb-0">Managers, Boss and Accounting can switch between combined branch reports or a single branch report.</div>
             </div>
           </div>
-          <div class="col-12 col-md-3" id="report-branch-controls" style="display: none">
+          <div class="col-12 col-sm-6 col-lg-3" id="report-branch-controls" style="display: none">
             <div class="report-scope-highlight h-100">
               <label class="form-label" for="report-branch-selector">Select Branch</label>
               <select id="report-branch-selector" class="form-select">
@@ -3953,40 +4307,42 @@
               </select>
             </div>
           </div>
-          <div class="col-6 col-md-3 d-flex align-items-end">
-            <button id="generate-report-btn" type="button" class="btn btn-primary w-100" onclick="generateReport()">
+          <div class="col-12 d-flex flex-wrap align-items-center gap-2 pt-1">
+            <button id="generate-report-btn" type="button" class="btn btn-primary report-action-btn" onclick="generateReport()">
               <i class="bi bi-file-earmark-text"></i> <span>Generate report</span>
             </button>
-          </div>
-          {% if session.role in ["manager", "boss", "accounting"] %}
-          <div class="col-6 col-md-3 d-flex align-items-end">
-            <button type="button" class="btn btn-outline-secondary w-100" onclick="exportReport()">
+            {% if session.role in ["manager", "boss", "accounting"] %}
+            <button type="button" class="btn btn-outline-secondary report-action-btn" onclick="exportReport()">
               <i class="bi bi-download"></i> <span>Download Excel</span>
             </button>
+            <span class="report-note small ms-lg-2">Excel workbook includes the full sales register, item sales breakdown, stock report, daily summary and payment summary.</span>
+            {% endif %}
           </div>
-          <p class="report-note mb-0">Excel workbook includes the full sales register, item sales breakdown, stock report, daily summary and payment summary.</p>
-          {% endif %}
         </div>
 
         <p id="report-context" class="report-context">Choose a report period and scope, then generate your statement.</p>
-        <div class="row">
-          <div class="col-12 col-lg-8 mb-3">
-            <div class="card">
+        <div class="row g-3 mb-3">
+          <div class="col-12 col-lg-8">
+            <div class="card h-100">
               <div class="card-header bg-white">
                 <h5 class="mb-0">Sales Chart</h5>
               </div>
               <div class="card-body">
-                <canvas id="salesChart" height="250" role="img" aria-label="Daily sales for the report period"></canvas>
+                <div class="report-chart-wrap report-chart-wrap--sales">
+                  <canvas id="salesChart" role="img" aria-label="Daily sales for the report period"></canvas>
+                </div>
               </div>
             </div>
           </div>
-          <div class="col-12 col-lg-4 mb-3">
-            <div class="card">
+          <div class="col-12 col-lg-4">
+            <div class="card h-100">
               <div class="card-header bg-white">
                 <h5 class="mb-0">Payment Methods</h5>
               </div>
               <div class="card-body">
-                <canvas id="paymentChart" height="250" role="img" aria-label="Payment allocation for the report period"></canvas>
+                <div class="report-chart-wrap report-chart-wrap--payment">
+                  <canvas id="paymentChart" role="img" aria-label="Payment allocation for the report period"></canvas>
+                </div>
               </div>
             </div>
           </div>
@@ -4012,19 +4368,17 @@
               <h5 class="mb-0">Stock Report</h5>
               <small class="text-muted">Current shop &amp; warehouse stock with units sold in the selected period</small>
             </div>
-            <div class="d-flex gap-2 flex-wrap">
+            <div class="report-stock-controls">
               <input
                 type="search"
                 id="stock-report-search"
                 class="form-control form-control-sm"
-                style="width: 220px"
                 placeholder="Search product, barcode, SKU..."
                 oninput="renderFilteredStockReport()"
               />
               <select
                 id="stock-report-status-filter"
                 class="form-select form-select-sm"
-                style="width: 150px"
                 onchange="renderFilteredStockReport()"
               >
                 <option value="all">All Status</option>
@@ -17202,7 +17556,12 @@
           });
         }
         ["start-date", "end-date"].forEach((id) => {
-          document.getElementById(id)?.addEventListener("input", invalidateSalesReport);
+          document.getElementById(id)?.addEventListener("input", () => {
+            document.querySelectorAll("#reports-section .report-preset-btn").forEach((btn) => {
+              btn.classList.remove("is-active");
+            });
+            invalidateSalesReport();
+          });
         });
         toggleReportScopeControls();
 
@@ -17300,10 +17659,11 @@
           link.addEventListener("click", handleNavLinkClick);
         });
 
-        // Initialize the sidebar links, swipe gestures, mobile bottom nav, scanner and language
+        // Initialize the sidebar links, swipe gestures, mobile bottom nav, mobile tables, scanner and language
         initSidebarNavLinks();
         initSidebarSwipeGestures();
         initMobileBottomNav();
+        initMobileTableEnhancer();
 
         // Initialize global barcode scanner listener
         initGlobalBarcodeScanner();
@@ -17345,7 +17705,7 @@
         if (role === "cashier") {
           return ["pos", "sales", "products", "shifts"];
         }
-        return ["dashboard", "pos", "sales", "products"];
+        return ["reports", "pos", "sales", "products"];
       }
 
       function getAuthorizedMobileTabs() {
@@ -17633,6 +17993,191 @@
         }
 
         renderMobileBottomNav();
+      }
+
+      // ==============================================================
+      // App-wide Mobile Card Table Enhancer (< 768px)
+      // Automatically pairs each table cell with its <thead> column label
+      // and classifies select/primary/action/input/total/empty cells so
+      // every table across the app renders as clean, zero-slide cards on
+      // phones while staying 100% native on tablets, laptops & monitors.
+      // ==============================================================
+      let mobileTableEnhancerObserver = null;
+      let mobileTableEnhanceScheduled = false;
+      const pendingMobileTables = new Set();
+
+      function extractTableHeaderLabels(table) {
+        const thead = table.tHead;
+        if (!thead || !thead.rows.length) return [];
+        const headerRow = thead.rows[thead.rows.length - 1];
+        const labels = [];
+        Array.from(headerRow.cells).forEach((cell) => {
+          const span = Math.max(1, Number(cell.colSpan) || 1);
+          const hasCheckbox = Boolean(cell.querySelector('input[type="checkbox"]'));
+          const text = (cell.textContent || "").replace(/\s+/g, " ").trim();
+          const label = text || (hasCheckbox ? "Select" : "");
+          for (let i = 0; i < span; i++) {
+            labels.push(label);
+          }
+        });
+        return labels;
+      }
+
+      function enhanceMobileTable(table, forceRelabel = false) {
+        if (!table || table.tagName !== "TABLE") return;
+        if (table.getAttribute("data-mobile-table") === "scroll") return;
+        const headers = extractTableHeaderLabels(table);
+        if (headers.length < 2) return;
+
+        const headerSig = headers.join("\u001f");
+        const headersChanged = table.dataset.mobileHeaderSig !== headerSig;
+        if (headersChanged) {
+          table.dataset.mobileHeaderSig = headerSig;
+        }
+
+        table.classList.add("mobile-card-table");
+        const responsiveWrap = table.closest(".table-responsive");
+        if (responsiveWrap) {
+          responsiveWrap.classList.add("mobile-card-table-wrap");
+        }
+
+        const shouldForce = forceRelabel || headersChanged;
+        const sections = [
+          ...Array.from(table.tBodies || []).map((body) => ({ section: body, isFoot: false })),
+          ...(table.tFoot ? [{ section: table.tFoot, isFoot: true }] : []),
+        ];
+
+        sections.forEach(({ section, isFoot }) => {
+          Array.from(section.rows).forEach((row) => {
+            if (!shouldForce && row.dataset.mobileEnhanced === "1") return;
+            const cells = Array.from(row.cells);
+            if (!cells.length) return;
+
+            // Single spanning row (loading spinner, empty message, section divider)
+            if (cells.length === 1 && (cells[0].colSpan > 1 || cells[0].querySelector(".spinner-border"))) {
+              const onlyCell = cells[0];
+              onlyCell.classList.add("mobile-card-span-cell");
+              onlyCell.setAttribute("data-mobile-label", "");
+              row.dataset.mobileEnhanced = "1";
+              return;
+            }
+
+            let colIdx = 0;
+            let primaryAssigned = false;
+
+            cells.forEach((cell) => {
+              const span = Math.max(1, Number(cell.colSpan) || 1);
+              const rawLabel = headers[colIdx] || "";
+              const cellText = (cell.textContent || "").replace(/\s+/g, " ").trim();
+              const hasInput = Boolean(cell.querySelector("input:not([type='checkbox']):not([type='radio']):not([type='hidden']), select, textarea"));
+              const hasOnlyCheckbox = Boolean(cell.querySelector("input[type='checkbox']")) && !cellText && !hasInput;
+              const hasButtons = Boolean(cell.querySelector("button, .btn, a.btn"));
+              const isActionHeader = /^(actions?|manage|operations?|လုပ်ဆောင်ချက်များ)$/i.test(rawLabel);
+              const isPhotoHeader = /^(photo|image|ဓာတ်ပုံ)$/i.test(rawLabel);
+
+              cell.classList.remove(
+                "mobile-card-span-cell",
+                "mobile-card-select-cell",
+                "mobile-card-actions-cell",
+                "mobile-card-input-cell",
+                "mobile-card-primary-cell",
+                "mobile-card-total-header",
+                "mobile-card-empty-cell"
+              );
+
+              if (isFoot) {
+                if (span > 1 && cellText) {
+                  cell.classList.add("mobile-card-total-header");
+                  cell.setAttribute("data-mobile-label", "");
+                } else if (!cellText && !hasButtons && !hasInput) {
+                  cell.classList.add("mobile-card-empty-cell");
+                  cell.setAttribute("data-mobile-label", "");
+                } else {
+                  cell.setAttribute("data-mobile-label", rawLabel);
+                }
+              } else if (hasOnlyCheckbox) {
+                cell.classList.add("mobile-card-select-cell");
+                cell.setAttribute("data-mobile-label", rawLabel || "Select");
+              } else if (isActionHeader || (!rawLabel && hasButtons && !cellText)) {
+                cell.classList.add("mobile-card-actions-cell");
+                cell.setAttribute("data-mobile-label", "");
+              } else if (hasInput) {
+                cell.classList.add("mobile-card-input-cell");
+                cell.setAttribute("data-mobile-label", rawLabel);
+              } else {
+                cell.setAttribute("data-mobile-label", rawLabel);
+                if (!primaryAssigned && !isPhotoHeader && !cell.hidden && cellText) {
+                  cell.classList.add("mobile-card-primary-cell");
+                  primaryAssigned = true;
+                }
+              }
+
+              colIdx += span;
+            });
+
+            row.dataset.mobileEnhanced = "1";
+          });
+        });
+      }
+
+      function enhanceAllMobileTables(root = document, forceRelabel = false) {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        root.querySelectorAll("table").forEach((table) => enhanceMobileTable(table, forceRelabel));
+      }
+
+      function scheduleMobileTableEnhancement(table) {
+        if (!table) return;
+        pendingMobileTables.add(table);
+        if (mobileTableEnhanceScheduled) return;
+        mobileTableEnhanceScheduled = true;
+        const flush = () => {
+          mobileTableEnhanceScheduled = false;
+          const batch = Array.from(pendingMobileTables);
+          pendingMobileTables.clear();
+          batch.forEach((tbl) => {
+            if (tbl.isConnected) enhanceMobileTable(tbl, false);
+          });
+        };
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(flush);
+        } else {
+          setTimeout(flush, 0);
+        }
+      }
+
+      function initMobileTableEnhancer() {
+        enhanceAllMobileTables(document, false);
+        if (mobileTableEnhancerObserver || typeof MutationObserver === "undefined") return;
+
+        mobileTableEnhancerObserver = new MutationObserver((mutations) => {
+          for (const mutation of mutations) {
+            if (mutation.type !== "childList") continue;
+            const target = mutation.target;
+            if (target && target.nodeType === 1) {
+              const closestTable = target.closest("table");
+              if (closestTable) {
+                scheduleMobileTableEnhancement(closestTable);
+                continue;
+              }
+            }
+            for (const added of mutation.addedNodes) {
+              if (!added || added.nodeType !== 1) continue;
+              if (added.tagName === "TABLE") {
+                scheduleMobileTableEnhancement(added);
+              } else if (typeof added.querySelectorAll === "function") {
+                const nestedTables = added.querySelectorAll("table");
+                if (nestedTables.length) {
+                  nestedTables.forEach((tbl) => scheduleMobileTableEnhancement(tbl));
+                }
+              }
+            }
+          }
+        });
+
+        mobileTableEnhancerObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+        });
       }
 
       // Global Barcode Scanner Listener
@@ -19019,6 +19564,9 @@
         if (typeof renderMobileBottomNav === "function") {
           renderMobileBottomNav();
         }
+        if (typeof enhanceAllMobileTables === "function") {
+          enhanceAllMobileTables(document, true);
+        }
         
         // Update Complete Sale button
         const completeSaleText = document.getElementById("complete-sale-text");
@@ -19275,6 +19823,10 @@
         localStorage.setItem(ACTIVE_SECTION_STORAGE_KEY, sectionId);
         if (typeof syncMobileBottomNav === "function") syncMobileBottomNav(sectionId);
         if (typeof closeMobileTabMenu === "function") closeMobileTabMenu();
+        if (typeof enhanceAllMobileTables === "function") {
+          const activeSecEl = document.getElementById(sectionId + "-section");
+          if (activeSecEl) enhanceAllMobileTables(activeSecEl, false);
+        }
 
         // The master-password unlock belongs to the Users tab only. Leaving it
         // locks immediately; entering it re-reads the server's inactivity timer
@@ -25609,6 +26161,41 @@
         container.innerHTML = renderStockReport(lastStockReportPayload);
       }
 
+      function applyReportDatePreset(preset) {
+        const startInput = document.getElementById("start-date");
+        const endInput = document.getElementById("end-date");
+        if (!startInput || !endInput) return;
+
+        const todayStr = typeof yangonToday === "function"
+          ? yangonToday()
+          : new Date().toISOString().split("T")[0];
+        const parts = todayStr.split("-").map(Number);
+        const endDate = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+        const startDate = new Date(endDate.getTime());
+
+        if (preset === "today") {
+          // Start and end are both today
+        } else if (preset === "30d") {
+          startDate.setUTCDate(startDate.getUTCDate() - 29);
+        } else if (preset === "month") {
+          startDate.setUTCDate(1);
+        } else {
+          // Default 7d
+          startDate.setUTCDate(startDate.getUTCDate() - 6);
+        }
+
+        const iso = (d) => d.toISOString().split("T")[0];
+        startInput.value = iso(startDate);
+        endInput.value = iso(endDate);
+
+        if (typeof document.querySelectorAll === "function") {
+          document.querySelectorAll("#reports-section .report-preset-btn").forEach((btn) => {
+            btn.classList.toggle("is-active", btn.dataset.reportPreset === preset);
+          });
+        }
+        generateReport();
+      }
+
       async function initSalesChart(data) {
         const version = ++salesChartVersion;
         const context = salesReportContext();
@@ -25621,16 +26208,42 @@
             daily[day] = (daily[day] || 0) + toCents(sale.total);
           });
           const labels = Object.keys(daily).sort();
+          const isNarrow = typeof window !== "undefined" && window.innerWidth < 576;
           if (salesChart) salesChart.destroy();
           salesChart = new Chart(document.getElementById("salesChart").getContext("2d"), {
             type: "bar",
             data: { labels, datasets: [{ label: "Daily sales", data: labels.map((day) => centsToNumber(daily[day])),
-              backgroundColor: "#0f62fe", borderColor: "#0f62fe", borderWidth: 1 }] },
-            options: { responsive: true, plugins: { legend: { display: false },
-              tooltip: { callbacks: { label: (item) => formatCurrency(item.parsed.y) } } },
-              scales: { y: { beginAtZero: true, title: { display: true, text: "Sales" },
-                ticks: { callback: (value) => formatCurrency(value) } },
-                x: { title: { display: true, text: "Date" } } } }
+              backgroundColor: "#0f62fe", borderColor: "#0f62fe", borderWidth: 1, borderRadius: 4, maxBarThickness: 44 }] },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: (item) => formatCurrency(item.parsed.y) } }
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  title: { display: !isNarrow, text: "Sales" },
+                  ticks: {
+                    maxTicksLimit: isNarrow ? 5 : 7,
+                    callback: (value) => {
+                      if (isNarrow && Math.abs(value) >= 1000000) return (value / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+                      if (isNarrow && Math.abs(value) >= 1000) return (value / 1000).toFixed(0) + "k";
+                      return formatCurrency(value);
+                    }
+                  }
+                },
+                x: {
+                  title: { display: !isNarrow, text: "Date" },
+                  ticks: {
+                    autoSkip: true,
+                    maxTicksLimit: isNarrow ? 5 : 10,
+                    maxRotation: isNarrow ? 45 : 0
+                  }
+                }
+              }
+            }
           });
         } catch (error) {
           if (version === salesChartVersion && context === salesReportContext()) {
@@ -25652,8 +26265,15 @@
             type: "doughnut",
             data: { labels, datasets: [{ data: labels.map((method) => centsToNumber(totals[method].cents)),
               backgroundColor: ["#0f62fe", "#525252", "#8d8d8d", "#a6c8ff"], borderWidth: 1 }] },
-            options: { responsive: true, plugins: { legend: { position: "bottom" },
-              tooltip: { callbacks: { label: (item) => `${item.label}: ${formatCurrency(item.parsed)}` } } } }
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: "60%",
+              plugins: {
+                legend: { position: "bottom", labels: { boxWidth: 12, padding: 12 } },
+                tooltip: { callbacks: { label: (item) => `${item.label}: ${formatCurrency(item.parsed)}` } }
+              }
+            }
           });
         } catch (error) {
           if (version === paymentChartVersion && context === salesReportContext()) {
@@ -25751,7 +26371,7 @@
             <td colspan="2"></td>
           </tr></tfoot></table></div>` : "";
         return `<div class="row g-3 mb-3">${kpis.map(([label, value]) =>
-          `<div class="col-6 col-xl-3"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>
+          `<div class="col-6 col-md-3"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>
           <p class="report-note">Change given is checkout change, not refunds or returns.</p>
           ${!data.length ? '<p class="report-state">No transactions found for this period and scope.</p>' : `
           <h5>Payment allocation</h5>
