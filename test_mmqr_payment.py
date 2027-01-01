@@ -36,7 +36,7 @@ class MMQRPaymentTests(unittest.TestCase):
             session['role'] = 'manager'
             session['branch_id'] = self.branch_id
 
-        self.setting_key = branch_setting_key(self.branch_id, 'mmqr_filename')
+        self.setting_key = 'mmqr_filename'
         self.previous = AppSetting.query.filter_by(key=self.setting_key).first()
         self.previous_value = self.previous.value if self.previous else None
 

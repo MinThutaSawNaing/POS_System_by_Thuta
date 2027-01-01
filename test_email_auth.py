@@ -425,9 +425,9 @@ def test_every_account_mutation_requires_csrf(world, operation):
     ('cashier', 'peer', 0, False),
     ('cashier', 'remote', 0, False),
     ('manager', 'cashier', 0, True),
-    ('manager', 'remote', 0, False),
+    ('manager', 'remote', 0, True),
     ('manager', 'remote', 1, True),
-    ('manager', 'cashier', 1, False),
+    ('manager', 'cashier', 1, True),
     ('cashier', 'cashier', 1, False),
 ])
 def test_account_management_respects_role_and_current_branch(world, actor, target, branch, allowed):
@@ -1350,7 +1350,7 @@ def test_users_own_email_access_does_not_depend_on_roster_and_requires_password_
 
     roster = c.get('/api/users')
     assert roster.status_code == 200
-    assert any(user['id'] == world.users['manager'] for user in roster.get_json()) is (branch_index == 0)
+    assert any(user['id'] == world.users['manager'] for user in roster.get_json()) is True
 
     response = c.get('/')
     assert response.status_code == 200

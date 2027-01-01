@@ -588,6 +588,50 @@ def set_branch_setting(key, value, branch_id):
     set_setting(branch_setting_key(branch_id, key), value)
 
 
+def get_automated_offline_fetch():
+    """Read the store-wide automated offline fetch setting across all branches.
+
+    If an older database only has legacy branch-scoped rows, preserve an
+    enabled state so upgrades never silently turn automated fetch off.
+    """
+    setting = AppSetting.query.filter_by(key='automated_offline_fetch').first()
+    if setting is not None:
+        return setting.value == 'on'
+    legacy_enabled = AppSetting.query.filter(
+        AppSetting.key.like('branch_%_automated_offline_fetch'),
+        AppSetting.value == 'on',
+    ).first()
+    return legacy_enabled is not None
+
+
+def get_mmqr_filename(branch_id=None):
+    """Read the store-wide MMQR payment image filename across all branches.
+
+    Falls back to legacy branch-scoped MMQR rows until saved globally.
+    """
+    setting = AppSetting.query.filter_by(key='mmqr_filename').first()
+    if setting is not None:
+        return setting.value or ''
+    if branch_id is not None:
+        legacy = AppSetting.query.filter_by(
+            key=branch_setting_key(branch_id, 'mmqr_filename')
+        ).first()
+        if legacy and legacy.value:
+            return legacy.value
+    default_branch_id = get_default_branch_id()
+    if default_branch_id is not None and default_branch_id != branch_id:
+        legacy = AppSetting.query.filter_by(
+            key=branch_setting_key(default_branch_id, 'mmqr_filename')
+        ).first()
+        if legacy and legacy.value:
+            return legacy.value
+    any_legacy = AppSetting.query.filter(
+        AppSetting.key.like('branch_%_mmqr_filename'),
+        AppSetting.value != '',
+    ).order_by(AppSetting.id.asc()).first()
+    return any_legacy.value if any_legacy else ''
+
+
 # ---------------------------------------------------------------------------
 # Account-creation barrier
 #
@@ -4877,14 +4921,14 @@ def api_settings():
             'branch_id': branch_id,
             'currency_code': get_currency_code(),
             'currency_suffix': get_currency_suffix(),
-            'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
+            'automated_offline_fetch': get_automated_offline_fetch(),
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': resolve_profile(label_document)['geometry'],
             'label_profiles': label_document,
             'label_profiles_revision': label_revision,
             'receipt_customization': get_receipt_customization_settings(branch),
             'po_template': get_po_template_settings(branch),
-            'mmqr_url': mmqr_url(get_branch_setting('mmqr_filename', '', branch_id)),
+            'mmqr_url': mmqr_url(get_mmqr_filename(branch_id)),
             'ai_api_key_configured': bool(ai_api_key and len(ai_api_key) > 10)
         })
 
@@ -4902,7 +4946,7 @@ def api_settings():
     if 'automated_offline_fetch' in data:
         if type(data['automated_offline_fetch']) is not bool:
             return jsonify({'success': False, 'message': 'Invalid automated offline fetch mode'}), 400
-        updated_settings[branch_setting_key(branch_id, 'automated_offline_fetch')] = (
+        updated_settings['automated_offline_fetch'] = (
             'on' if data['automated_offline_fetch'] else 'off'
         )
 
@@ -5001,6 +5045,10 @@ def api_settings():
                     setting.value = value
                 else:
                     db.session.add(AppSetting(key=key, value=value))
+            if 'automated_offline_fetch' in updated_settings:
+                AppSetting.query.filter(
+                    AppSetting.key.like('branch_%_automated_offline_fetch')
+                ).delete(synchronize_session=False)
             db.session.commit()
         except IntegrityError:
             db.session.rollback()
@@ -5030,7 +5078,7 @@ def api_settings():
             'branch_id': branch_id,
             'currency_code': effective_currency,
             'currency_suffix': get_currency_suffix(effective_currency),
-            'automated_offline_fetch': get_branch_setting('automated_offline_fetch', 'off', branch_id) == 'on',
+            'automated_offline_fetch': get_automated_offline_fetch(),
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': resolve_profile(label_document)['geometry'],
             'label_profiles': label_document,
@@ -6131,10 +6179,26 @@ def api_mmqr():
     expected_branch = request.values.get('branch_id')
     if not branch_id or (expected_branch and str(expected_branch) != str(branch_id)):
         return jsonify({'success': False, 'message': 'Active branch changed. Reload settings and try again'}), 409
+
+    def _collect_previous_mmqr_filenames():
+        names = set()
+        current = get_mmqr_filename(branch_id)
+        if current:
+            names.add(current)
+        for row in AppSetting.query.filter(AppSetting.key.like('branch_%_mmqr_filename')).all():
+            if row.value:
+                names.add(row.value)
+        return names
+
     if request.method == 'DELETE':
-        previous = get_branch_setting('mmqr_filename', '', branch_id)
-        set_branch_setting('mmqr_filename', '', branch_id)
-        delete_mmqr_file(previous)
+        previous_files = _collect_previous_mmqr_filenames()
+        set_setting('mmqr_filename', '', commit=False)
+        AppSetting.query.filter(
+            AppSetting.key.like('branch_%_mmqr_filename')
+        ).delete(synchronize_session=False)
+        db.session.commit()
+        for old_file in previous_files:
+            delete_mmqr_file(old_file)
         return jsonify({'success': True, 'branch_id': branch_id, 'message': 'MMQR removed', 'mmqr_url': None})
 
     image = request.files.get('mmqr')
@@ -6159,9 +6223,15 @@ def api_mmqr():
         os.remove(destination)
         return jsonify({'success': False, 'message': 'The uploaded MMQR image is invalid or incomplete'}), 400
 
-    previous = get_branch_setting('mmqr_filename', '', branch_id)
-    set_branch_setting('mmqr_filename', filename, branch_id)
-    delete_mmqr_file(previous)
+    previous_files = _collect_previous_mmqr_filenames()
+    set_setting('mmqr_filename', filename, commit=False)
+    AppSetting.query.filter(
+        AppSetting.key.like('branch_%_mmqr_filename')
+    ).delete(synchronize_session=False)
+    db.session.commit()
+    for old_file in previous_files:
+        if old_file != filename:
+            delete_mmqr_file(old_file)
     return jsonify({
         'success': True,
         'branch_id': branch_id,
@@ -11097,42 +11167,84 @@ def persisted_password_matches(user, password):
         return False
 
 
+def _serialize_user_row(u, branch_map=None):
+    branch = branch_map.get(u.branch_id) if branch_map is not None else (
+        db.session.get(Branch, u.branch_id) if u.branch_id else None
+    )
+    return {
+        'id': u.id,
+        'username': u.username,
+        'role': u.role,
+        'branch_id': u.branch_id,
+        'branch_name': branch.name if branch else None,
+        'branch_code': branch.code if branch else None,
+        'email': u.email,
+        'two_factor_enabled': bool(u.email)
+    }
+
+
+def _resolve_active_user_branch(raw_branch_id, fallback_branch_id=None):
+    if raw_branch_id in (None, ''):
+        target_branch_id = fallback_branch_id
+    else:
+        if isinstance(raw_branch_id, bool):
+            return None, 'Invalid branch selected'
+        try:
+            target_branch_id = int(raw_branch_id)
+        except (TypeError, ValueError):
+            return None, 'Invalid branch selected'
+        if target_branch_id < 1:
+            return None, 'Invalid branch selected'
+    branch = db.session.get(Branch, target_branch_id) if target_branch_id else None
+    if not branch or not branch.is_active:
+        return None, 'No active branch selected' if raw_branch_id in (None, '') else 'Selected branch is invalid or inactive'
+    return branch, None
+
+
 @app.route('/api/users', methods=['GET'])
 @manager_required
 def api_users():
     q = (request.args.get('q') or '').strip()
     page = request.args.get('page', type=int)
     per_page = request.args.get('per_page', type=int)
+    raw_branch_filter = (request.args.get('branch_id') or '').strip()
 
-    branch_id = get_current_branch_id()
-    if not branch_id:
-        return jsonify({'success': False, 'message': 'No active branch selected'}), 400
+    query = User.query.outerjoin(Branch, User.branch_id == Branch.id)
+    if raw_branch_filter and raw_branch_filter.lower() != 'all':
+        try:
+            branch_filter_id = int(raw_branch_filter)
+            if branch_filter_id < 1:
+                raise ValueError()
+        except ValueError:
+            return jsonify({'success': False, 'message': 'Invalid branch filter'}), 400
+        query = query.filter(User.branch_id == branch_filter_id)
 
-    query = User.query.filter(User.branch_id == branch_id)
     if q:
         like_q = f'%{q}%'
-        query = query.filter(
-            (User.username.ilike(like_q)) |
-            (User.role.ilike(like_q))
-        )
+        filters = [
+            User.username.ilike(like_q),
+            User.role.ilike(like_q),
+            Branch.name.ilike(like_q),
+            Branch.code.ilike(like_q),
+        ]
+        if q.isdigit():
+            filters.append(User.id == int(q))
+        query = query.filter(or_(*filters))
 
     query = query.order_by(User.id.asc())
 
-    def serialize_user_row(u):
-        return {
-            'id': u.id,
-            'username': u.username,
-            'role': u.role,
-            'branch_id': u.branch_id,
-            'email': u.email,
-            'two_factor_enabled': bool(u.email)
-        }
+    def _branch_map_for(rows):
+        branch_ids = {u.branch_id for u in rows if u.branch_id}
+        if not branch_ids:
+            return {}
+        return {b.id: b for b in Branch.query.filter(Branch.id.in_(branch_ids)).all()}
 
     if page and per_page:
         safe_per_page = max(1, min(per_page, 100))
         pagination = query.paginate(page=page, per_page=safe_per_page, error_out=False)
+        branch_map = _branch_map_for(pagination.items)
         return jsonify({
-            'items': [serialize_user_row(u) for u in pagination.items],
+            'items': [_serialize_user_row(u, branch_map) for u in pagination.items],
             'page': pagination.page,
             'per_page': safe_per_page,
             'total': pagination.total,
@@ -11140,7 +11252,8 @@ def api_users():
         })
 
     users = query.all()
-    return jsonify([serialize_user_row(u) for u in users])
+    branch_map = _branch_map_for(users)
+    return jsonify([_serialize_user_row(u, branch_map) for u in users])
 
 @app.route('/api/users', methods=['POST'])
 @manager_required
@@ -11159,10 +11272,10 @@ def api_create_user():
     if not data or not all(k in data for k in ['username', 'password', 'role']):
         return jsonify({'success': False, 'message': 'Missing required fields'}), 400
 
-    branch_id = get_current_branch_id()
-    branch = db.session.get(Branch, branch_id) if branch_id else None
-    if not branch or not branch.is_active:
-        return jsonify({'success': False, 'message': 'No active branch selected'}), 400
+    fallback_branch_id = get_current_branch_id() or get_default_branch_id()
+    branch, branch_error = _resolve_active_user_branch(data.get('branch_id'), fallback_branch_id)
+    if branch_error:
+        return jsonify({'success': False, 'message': branch_error}), 400
 
     if data['role'] not in VALID_USER_ROLES:
         return jsonify({'success': False, 'message': 'Invalid user role'}), 400
@@ -11182,7 +11295,7 @@ def api_create_user():
         username=data['username'],
         password=password_hash,
         role=data['role'],
-        branch_id=branch_id
+        branch_id=branch.id
     )
     db.session.add(user)
     if not persisted_password_matches(user, data['password']):
@@ -11191,25 +11304,22 @@ def api_create_user():
                         'message': 'The password could not be stored safely. Please try again.'}), 500
     db.session.commit()
     touch_account_barrier_session()
-    return jsonify({'success': True, 'message': 'User created'}), 201
+    return jsonify({
+        'success': True,
+        'message': 'User created',
+        'branch_id': branch.id,
+        'branch_name': branch.name,
+    }), 201
 
 @app.route('/api/users/<int:user_id>', methods=['GET', 'PUT', 'DELETE'])
 @manager_required
 def api_single_user(user_id):
     user = db.session.get(User, user_id)
-    branch_id = get_current_branch_id()
-    if not user or user.branch_id != branch_id:
+    if not user:
         return jsonify({'success': False, 'message': 'User not found'}), 404
         
     if request.method == 'GET':
-        return jsonify({
-            'id': user.id,
-            'username': user.username,
-            'role': user.role,
-            'branch_id': user.branch_id,
-            'email': user.email,
-            'two_factor_enabled': bool(user.email)
-        })
+        return jsonify(_serialize_user_row(user))
         
     elif request.method == 'PUT':
         data = request.get_json()
@@ -11234,6 +11344,15 @@ def api_single_user(user_id):
                 'message': 'Changing user roles is locked. Unlock the account-'
                            'creation barrier with the master credential first.',
             }), 403
+
+        target_branch_id = user.branch_id
+        branch_changed = False
+        if 'branch_id' in data and data['branch_id'] not in (None, ''):
+            target_branch, branch_error = _resolve_active_user_branch(data['branch_id'])
+            if branch_error:
+                return jsonify({'success': False, 'message': branch_error}), 400
+            target_branch_id = target_branch.id
+            branch_changed = target_branch_id != user.branch_id
             
         # Check if username already exists (excluding current user)
         if 'username' in data and data['username'] != user.username:
@@ -11253,9 +11372,10 @@ def api_single_user(user_id):
                 return jsonify({'success': False,
                                 'message': 'The password could not be stored safely. Please try again.'}), 500
 
-        security_changed = requested_role != user.role or password_changed
+        security_changed = requested_role != user.role or password_changed or branch_changed
         user.username = data.get('username', user.username)
         user.role = requested_role
+        user.branch_id = target_branch_id
         if password_changed:
             user.password = password_hash
 

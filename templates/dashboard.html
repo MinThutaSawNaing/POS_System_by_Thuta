@@ -5603,8 +5603,8 @@
           <div class="d-flex align-items-center gap-3 flex-wrap">
             <h2 class="mb-0">User Management</h2>
             <span class="branch-indicator" id="users-branch-indicator">
-              <i class="bi bi-building"></i>
-              <span class="branch-name">-</span>
+              <i class="bi bi-people"></i>
+              <span>All Branches</span>
             </span>
             <span id="users-master-lock-status" class="badge bg-secondary" role="status" aria-live="polite">
               <i class="bi bi-lock-fill me-1"></i>Master password locked
@@ -5629,7 +5629,7 @@
               type="text"
               id="users-search"
               class="form-control"
-              placeholder="Search by username, role or ID"
+              placeholder="Search by username, role, branch or ID"
             />
           </div>
         </div>
@@ -5643,6 +5643,7 @@
                     <th class="d-none d-sm-table-cell">ID</th>
                     <th>Username</th>
                     <th>Role</th>
+                    <th>Branch</th>
                     <th>Email / two-step login</th>
                     <th>Actions</th>
                   </tr>
@@ -5650,7 +5651,7 @@
                 <tbody id="users-table">
                   <!-- Users will be loaded here -->
                   <tr>
-                    <td colspan="5" class="text-center py-4">
+                    <td colspan="6" class="text-center py-4">
                       <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
                       </div>
@@ -5973,7 +5974,7 @@
               <span class="settings-icon-chip"><i class="bi bi-cloud-arrow-down"></i></span>
               <div class="settings-card-header-title">
                 <h5>Automated Offline Fetch Mode</h5>
-                <span class="settings-card-subtitle">Keep this branch's saved product catalog up to date</span>
+                <span class="settings-card-subtitle">Keep saved product catalogs up to date across all branches</span>
               </div>
             </div>
             <div class="card-body">
@@ -5982,7 +5983,7 @@
                 <option value="off">Off</option>
                 <option value="on">On</option>
               </select>
-              <div class="form-text mb-3">Applies to the active branch. First use the "Load All Products for Offline Mode" button in POS on each device. When enabled, previously loaded products refresh after a confirmed catalog change while online.</div>
+              <div class="form-text mb-3">Applies across all branches. First use the "Load All Products for Offline Mode" button in POS on each device. When enabled, previously loaded products refresh after a confirmed catalog change while online.</div>
               <button type="button" class="btn btn-primary" id="save-automated-offline-fetch-btn" onclick="saveAutomatedOfflineFetch()">
                 <i class="bi bi-save"></i> Save Offline Mode
               </button>
@@ -6423,7 +6424,7 @@
             <span class="settings-icon-chip"><i class="bi bi-qr-code"></i></span>
             <div class="settings-card-header-title">
               <h5>MMQR Mobile Payment</h5>
-              <span class="settings-card-subtitle">Shown at checkout when Mobile Payment is selected</span>
+              <span class="settings-card-subtitle">Shown at checkout across all branches when Mobile Payment is selected</span>
             </div>
           </div>
           <div class="card-body">
@@ -8296,9 +8297,6 @@
             ></button>
           </div>
           <div class="modal-body">
-            <div class="alert alert-info py-2">
-              This user will belong to <strong class="users-active-branch-name">the active branch</strong>.
-            </div>
             <form id="add-user-form">
               <div class="mb-3">
                 <label class="form-label"
@@ -8345,6 +8343,15 @@
                   <option value="manager">Manager</option>
                   <option value="boss">Boss</option>
                 </select>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="add-user-branch"
+                  >Assigned Branch <span class="text-danger">*</span></label
+                >
+                <select class="form-select" id="add-user-branch" required></select>
+                <div class="form-text">
+                  Default branch for sign-in. Cashiers and accounting accounts operate in their assigned branch.
+                </div>
               </div>
             </form>
           </div>
@@ -8498,6 +8505,15 @@
                 <div class="alert alert-warning small py-2 mt-2 mb-0" role="note">
                   <i class="bi bi-shield-lock-fill me-1"></i>
                   Role changes are restricted. You must unlock the protection barrier, or please contact <strong>WinterArcMyanmar</strong>.
+                </div>
+              </div>
+              <div class="mb-3">
+                <label class="form-label" for="edit-user-branch"
+                  >Assigned Branch <span class="text-danger">*</span></label
+                >
+                <select class="form-select" id="edit-user-branch" required></select>
+                <div class="form-text">
+                  Changing the assigned branch signs the user out of existing sessions.
                 </div>
               </div>
             </form>
@@ -11514,6 +11530,20 @@
             if (fresh) {
               automatedOfflineFetchBranchId = data.branch_id;
               automatedOfflineFetchEnabled = data.automated_offline_fetch;
+              if (data.pos_name) APP_SETTINGS.posName = data.pos_name;
+              if (data.currency_code) {
+                APP_SETTINGS.currencyCode = data.currency_code;
+                APP_SETTINGS.currencySuffix = data.currency_suffix || (typeof currencySuffixFromCode === "function" ? currencySuffixFromCode(data.currency_code) : APP_SETTINGS.currencySuffix);
+              }
+              if (Object.prototype.hasOwnProperty.call(data, "mmqr_url")) {
+                APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
+              }
+              if (data.label_geometry && typeof APP_SETTINGS.labelGeometry === "object") {
+                APP_SETTINGS.labelGeometry = {
+                  ...APP_SETTINGS.labelGeometry,
+                  ...data.label_geometry,
+                };
+              }
               if (data.receipt_paper_size) APP_SETTINGS.receiptPaperSize = data.receipt_paper_size;
               if (data.receipt_customization && typeof APP_SETTINGS.receiptCustomization === "object") {
                 APP_SETTINGS.receiptCustomization = {
@@ -11527,7 +11557,15 @@
                   cacheReceiptLogoDataUrl(APP_SETTINGS.receiptCustomization.logo_filename, APP_SETTINGS.receiptCustomization.logo_url);
                 }
               }
+              if (data.po_template && typeof setPoTemplateFromSettings === "function") {
+                setPoTemplateFromSettings(data.po_template);
+              }
               offlineCacheSet(settingsCacheKey(branchId), data);
+              if (typeof applySettingsUI === "function") applySettingsUI();
+              if (typeof hasCapability === "function" && hasCapability("admin")) {
+                if (typeof loadAISettings === "function") loadAISettings();
+                if (typeof loadPaymentSettings === "function") loadPaymentSettings();
+              }
             }
             const indicator = document.getElementById("pos-offline-mode");
             if (indicator) indicator.textContent = `Automated offline fetch: ${data.automated_offline_fetch ? "On" : "Off"}`;
@@ -15383,7 +15421,44 @@
         });
         if (currentBranch) selector.value = currentBranch.id;
         updateBranchSaveButton();
+        if (typeof populateUserBranchSelect === "function") {
+          populateUserBranchSelect("add-user-branch", document.getElementById("add-user-branch")?.value || currentBranch?.id);
+          populateUserBranchSelect("edit-user-branch", document.getElementById("edit-user-branch")?.value || currentBranch?.id);
+        }
         if (typeof renderPurchaseOrderBranchFilter === "function") renderPurchaseOrderBranchFilter();
+      }
+
+      function populateUserBranchSelect(selectId, selectedBranchId = null) {
+        const select = document.getElementById(selectId);
+        if (!select) return;
+        const activeBranches = Array.isArray(branchesList)
+          ? branchesList.filter((branch) => branch.is_active)
+          : [];
+        const options = activeBranches.length
+          ? activeBranches
+          : (currentBranch ? [currentBranch] : []);
+        const desired = selectedBranchId != null && selectedBranchId !== ""
+          ? String(selectedBranchId)
+          : String(currentBranch?.id || options[0]?.id || "");
+        select.innerHTML = "";
+        options.forEach((branch) => {
+          const option = document.createElement("option");
+          option.value = branch.id;
+          option.textContent = `${branch.name}${branch.code ? ` (${branch.code})` : ""}${branch.is_default ? " - Default" : ""}`;
+          select.appendChild(option);
+        });
+        if (desired && !options.some((branch) => String(branch.id) === desired)) {
+          const existing = Array.isArray(branchesList)
+            ? branchesList.find((branch) => String(branch.id) === desired)
+            : null;
+          const fallbackOption = document.createElement("option");
+          fallbackOption.value = desired;
+          fallbackOption.textContent = existing
+            ? `${existing.name}${existing.code ? ` (${existing.code})` : ""}${existing.is_active ? "" : " (Inactive)"}`
+            : `Branch #${desired}`;
+          select.appendChild(fallbackOption);
+        }
+        if (desired) select.value = desired;
       }
 
       function updateBranchSaveButton() {
@@ -15450,9 +15525,6 @@
         document.querySelectorAll(".settings-active-branch-name").forEach((label) => {
           label.textContent = branchLabel;
         });
-        document.querySelectorAll(".users-active-branch-name").forEach((label) => {
-          label.textContent = branchLabel;
-        });
 
         // Update sidebar branch name
         const sidebarBranchName = document.getElementById("current-branch-name");
@@ -15473,7 +15545,6 @@
           "debts-branch-indicator",
           "deliveries-branch-indicator",
           "memory-branch-indicator",
-          "users-branch-indicator",
           "returns-branch-indicator"
         ];
         
@@ -26707,14 +26778,14 @@
         await stockTask;
       }
 
-      // User management functions
-      // Update the loadUsers function to properly handle the response
+      // User management functions (persistent across all branches)
+      let usersRequestGeneration = 0;
       function loadUsers() {
-        const branchId = currentBranch?.id;
+        const generation = ++usersRequestGeneration;
         const usersTable = document.getElementById("users-table");
         usersTable.innerHTML = `
           <tr>
-            <td colspan="5" class="text-center py-4">
+            <td colspan="6" class="text-center py-4">
               <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">Loading...</span>
               </div>
@@ -26737,14 +26808,14 @@
             return response.json();
           })
           .then((payload) => {
-            if (currentBranch?.id !== branchId) return;
+            if (generation !== usersRequestGeneration) return;
             const data = parsePagedResponse(payload);
             usersTable.innerHTML = "";
 
             if (!data.items || data.items.length === 0) {
               usersTable.innerHTML = `
                 <tr>
-                  <td colspan="5" class="text-center py-4 text-muted">No users found.</td>
+                  <td colspan="6" class="text-center py-4 text-muted">No users found.</td>
                 </tr>
               `;
               renderPagination("users", "users-pagination", 1, loadUsers);
@@ -26752,6 +26823,9 @@
             }
 
             data.items.forEach((user) => {
+              const branchLabel = user.branch_name
+                ? `${escapeHtml(user.branch_name)}${user.branch_code ? ` <small class="text-muted">(${escapeHtml(user.branch_code)})</small>` : ""}`
+                : (user.branch_id ? `Branch #${Number(user.branch_id)}` : '<span class="text-muted">-</span>');
               const row = document.createElement("tr");
               row.innerHTML = `
                 <td class="d-none d-sm-table-cell">${Number(user.id)}</td>
@@ -26762,6 +26836,7 @@
                   : user.role === "accounting" ? "bg-info text-dark"
                   : "bg-secondary"
                 }">${escapeHtml(user.role)}</span></td>
+                <td>${branchLabel}</td>
                 <td><small>${escapeHtml(user.email || "Not linked")}</small><br><span class="badge bg-${user.two_factor_enabled ? "success" : "secondary"}">${user.two_factor_enabled ? "Two-step on" : "Password only"}</span></td>
                 <td>
                   <button type="button" class="btn btn-sm btn-outline-secondary me-1 mb-1" onclick="EmailSecurity.open(${Number(user.id)})">${user.email ? "Unlink email" : "Add email"}</button>
@@ -26787,11 +26862,11 @@
             );
           })
           .catch((error) => {
-            if (currentBranch?.id !== branchId) return;
+            if (generation !== usersRequestGeneration) return;
             console.error("Error loading users:", error);
             usersTable.innerHTML = `
               <tr>
-                <td colspan="5" class="text-center py-4 text-danger">Failed to load users. ${escapeHtml(error.message)}</td>
+                <td colspan="6" class="text-center py-4 text-danger">Failed to load users. ${escapeHtml(error.message)}</td>
               </tr>
             `;
             renderPagination("users", "users-pagination", 1, loadUsers);
@@ -28086,6 +28161,7 @@
 
       function showAddUserForm() {
         document.getElementById("add-user-form").reset();
+        populateUserBranchSelect("add-user-branch", currentBranch?.id);
         addUserModalInstance().show();
       }
 
@@ -28208,6 +28284,7 @@
           "add-confirm-password"
         ).value;
         const role = document.getElementById("add-role").value;
+        const rawBranchId = document.getElementById("add-user-branch")?.value;
 
         if (!username || !password) {
           showToast("Please fill in all required fields", "warning");
@@ -28224,6 +28301,9 @@
           password: password,
           role: role,
         };
+        if (rawBranchId) {
+          userData.branch_id = Number(rawBranchId);
+        }
 
         fetch("/api/users", {
           method: "POST",
@@ -28289,6 +28369,7 @@
             document.getElementById("edit-user-id").value = user.id;
             document.getElementById("edit-username").value = user.username;
             document.getElementById("edit-role").value = user.role;
+            populateUserBranchSelect("edit-user-branch", user.branch_id);
             // Never carry a previous account's draft password into this form.
             document.getElementById("edit-password").value = "";
             document.getElementById("edit-confirm-password").value = "";
@@ -28313,6 +28394,7 @@
           "edit-confirm-password"
         ).value;
         const role = document.getElementById("edit-role").value;
+        const rawBranchId = document.getElementById("edit-user-branch")?.value;
 
         if (!username) {
           showToast("Please fill in all required fields", "warning");
@@ -28328,6 +28410,9 @@
           username: username,
           role: role,
         };
+        if (rawBranchId) {
+          userData.branch_id = Number(rawBranchId);
+        }
 
         // Only include password if it was provided
         if (password) {

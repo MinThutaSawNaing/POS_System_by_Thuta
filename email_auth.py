@@ -462,8 +462,7 @@ def register_email_auth(app, db, pos):
             raise EmailAuthError('Unauthorized', 401)
         if actor['role'] not in ('cashier', 'manager', 'boss', 'accounting') or not active_branch(connection, branch_id):
             raise EmailAuthError('Access denied.', 403)
-        if not target or (target['id'] != actor['id'] and (
-                actor['role'] not in ('manager', 'boss') or target['branch_id'] != branch_id)):
+        if not target or (target['id'] != actor['id'] and actor['role'] not in ('manager', 'boss')):
             raise EmailAuthError('User not found.', 404)
         if actor['role'] in ('cashier', 'accounting') and actor['branch_id'] != branch_id:
             raise EmailAuthError('Access denied.', 403)
