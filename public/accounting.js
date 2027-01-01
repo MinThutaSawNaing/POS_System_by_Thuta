@@ -1716,6 +1716,100 @@
   el("complete-all-payments").addEventListener("click", completeAllPaymentBlockers);
   el("setup-form").addEventListener("input", updateEquity);
   el("refresh").addEventListener("click", loadAccounting);
+  const GUIDE_LANG_META = {
+    en: {label: "Download PDF (EN)", filename: "Accounting_User_Guide_English.pdf"},
+    my: {label: "Download PDF (မြန်မာ)", filename: "Accounting_User_Guide_Burmese.pdf"},
+    both: {label: "Download PDF (EN + မြန်မာ)", filename: "Accounting_User_Guide_English_Burmese.pdf"},
+  };
+  let guideLang = "en";
+  let guideLangManual = false;
+  function guidePdfRoute(lang) {
+    const safeLang = Object.prototype.hasOwnProperty.call(GUIDE_LANG_META, lang) ? lang : "both";
+    return `${API}/guide/pdf?lang=${encodeURIComponent(safeLang)}`;
+  }
+  function bindGuidePdfLink(link, lang) {
+    if (!link) return null;
+    const safeLang = Object.prototype.hasOwnProperty.call(GUIDE_LANG_META, lang) ? lang : "both";
+    const route = guidePdfRoute(safeLang);
+    const hasIdentityHelper = typeof buildIdentityNavigationURL === "function" || typeof dashboardIdentityUrl === "function";
+    const bound = hasIdentityHelper ? navigationURL(route) : route;
+    link.setAttribute("download", GUIDE_LANG_META[safeLang].filename);
+    if (bound) {
+      link.href = bound;
+      link.removeAttribute("aria-disabled");
+    } else {
+      link.href = route;
+      link.setAttribute("aria-disabled", "true");
+    }
+    return bound;
+  }
+  function syncGuidePdfLinks() {
+    const primary = el("guide-download-pdf");
+    const meta = GUIDE_LANG_META[guideLang] || GUIDE_LANG_META.both;
+    if (el("guide-download-label")) el("guide-download-label").textContent = meta.label;
+    bindGuidePdfLink(primary, guideLang);
+    const modal = el("help-modal");
+    if (modal) {
+      modal.querySelectorAll("[data-guide-pdf-lang]").forEach(link => {
+        bindGuidePdfLink(link, link.dataset.guidePdfLang);
+      });
+    }
+  }
+  function setGuideLanguage(lang, opts) {
+    const safeLang = Object.prototype.hasOwnProperty.call(GUIDE_LANG_META, lang) ? lang : "en";
+    guideLang = safeLang;
+    if (opts && opts.manual) guideLangManual = true;
+    const modal = el("help-modal");
+    if (!modal) return;
+    modal.querySelectorAll("[data-guide-lang]").forEach(btn => {
+      const active = btn.dataset.guideLang === safeLang;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    const enPane = el("guide-en");
+    const myPane = el("guide-my");
+    if (enPane) enPane.hidden = safeLang === "my";
+    if (myPane) myPane.hidden = safeLang === "en";
+    if (el("help-modal-body")) {
+      el("help-modal-body").classList.toggle("is-bilingual", safeLang === "both");
+    }
+    syncGuidePdfLinks();
+  }
+  if (el("help-modal")) {
+    const helpModal = el("help-modal");
+    helpModal.querySelectorAll("[data-guide-lang]").forEach(btn => {
+      btn.addEventListener("click", () => setGuideLanguage(btn.dataset.guideLang, {manual: true}));
+    });
+    const handleGuidePdfClick = (link, getLang) => {
+      if (!link) return;
+      link.addEventListener("click", event => {
+        const chosen = getLang();
+        const bound = bindGuidePdfLink(link, chosen);
+        if (!online()) {
+          event.preventDefault();
+          error("Connect to the internet before downloading the Accounting Guide PDF.");
+          return;
+        }
+        if (!bound) {
+          event.preventDefault();
+          error("Refresh the page before downloading the Accounting Guide PDF.");
+        }
+      });
+    };
+    handleGuidePdfClick(el("guide-download-pdf"), () => guideLang);
+    helpModal.querySelectorAll("[data-guide-pdf-lang]").forEach(link => {
+      handleGuidePdfClick(link, () => link.dataset.guidePdfLang);
+    });
+    helpModal.addEventListener("show.bs.modal", () => {
+      if (!guideLangManual) {
+        const appLang = document.body?.classList?.contains("lang-my") ? "my" : "en";
+        setGuideLanguage(appLang);
+      } else {
+        syncGuidePdfLinks();
+      }
+    });
+    setGuideLanguage(document.body?.classList?.contains("lang-my") ? "my" : "en");
+  }
   if (el("double-entry-modal")) {
     el("double-entry-modal").addEventListener("hidden.bs.modal", () => {
       abortDoubleEntryRequest();

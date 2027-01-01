@@ -10,6 +10,7 @@ from functools import wraps
 import hashlib
 import hmac
 import json
+from pathlib import Path
 import re
 
 from flask import Blueprint, current_app, has_app_context, has_request_context, jsonify, request, session
@@ -2758,6 +2759,28 @@ def _register_routes(service):
         totals['total_credit'] = meta['total_credit']
         totals['closing_balance'] = meta['closing_balance']
         return export_report(title, export_rows, columns, report_meta, totals)
+
+    GUIDE_PDF_FILES = {
+        'en': ('Parrot_Accounting_User_Guide_EN.pdf', 'Accounting_User_Guide_English.pdf'),
+        'my': ('Parrot_Accounting_User_Guide_MY.pdf', 'Accounting_User_Guide_Burmese.pdf'),
+        'both': ('Parrot_Accounting_User_Guide_EN_MY.pdf', 'Accounting_User_Guide_English_Burmese.pdf'),
+    }
+
+    @route('/guide/pdf', setup=True)
+    def export_guide_pdf():
+        query_fields(('lang',))
+        lang = (request.args.get('lang') or 'both').strip().lower()
+        if lang not in GUIDE_PDF_FILES:
+            raise AccountingError('Guide language must be en, my, or both')
+        source_name, download_name = GUIDE_PDF_FILES[lang]
+        guide_path = Path(__file__).resolve().parent / 'UserGuide' / source_name
+        if not guide_path.is_file():
+            guide_path = Path(current_app.root_path) / 'UserGuide' / source_name
+        if not guide_path.is_file():
+            raise AccountingError('Accounting guide PDF is not available', 404)
+        response = current_app.response_class(guide_path.read_bytes(), mimetype='application/pdf')
+        response.headers['Content-Disposition'] = f'attachment; filename="{download_name}"'
+        return response
 
     @route('/period-lock', ('POST',))
     def period_lock():

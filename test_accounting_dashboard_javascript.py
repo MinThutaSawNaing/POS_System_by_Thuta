@@ -426,25 +426,135 @@ def test_boss_only_accounting_reset_requires_password_exact_phrase_and_external_
 
 def test_accounting_beginner_guide_button_and_modal_cover_setup_and_all_tabs():
     template = ACCOUNTING_TEMPLATE.read_text(encoding='utf-8')
+    source = SOURCE.read_text(encoding='utf-8')
 
     assert 'id="accounting-help-btn"' in template
     assert 'data-bs-target="#accounting-help-modal"' in template
     assert 'bi-question-circle' in template
     assert template.index('id="accounting-help-btn"') < template.index('id="accounting-refresh"')
     assert 'id="accounting-help-modal"' in template
+    assert 'id="accounting-guide-en"' in template
+    assert 'id="accounting-guide-my"' in template
+    assert 'data-guide-lang="en"' in template
+    assert 'data-guide-lang="my"' in template
+    assert 'data-guide-lang="both"' in template
+    assert 'id="accounting-guide-download-pdf"' in template
+    assert '/api/accounting/guide/pdf?lang=en' in template
+    assert '/api/accounting/guide/pdf?lang=my' in template
+    assert '/api/accounting/guide/pdf?lang=both' in template
+
+    my_start = template.index('id="accounting-guide-my"')
+    my_section = template[my_start:template.index('</div>\n        </div>\n        <div class="modal-footer', my_start)]
+    en_start = template.index('id="accounting-guide-en"')
+    en_section = template[en_start:my_start]
+    # Burmese guide must contain Myanmar Unicode prose AND keep English accounting/UI terms.
+    assert 'မြန်မာ' in my_section
+    assert 'Activation မလုပ်မီ' in my_section
+    assert '4. Example Use Cases (Step-by-Step)' in en_section
+    assert 'Example Use Cases — Step-by-Step' in my_section
+    for example_num in range(1, 8):
+        assert f'Example {example_num}:' in en_section
+        assert f'Example {example_num}:' in my_section
     for topic in (
         'Opening Bank Amount',
         'Opening Supplier Amount',
         'Statements',
+        'Ledger',
         'Journals',
+        'Double Entry',
         'Expenses',
         'Assets',
         'Receivables',
         'Payables',
         'Inventory',
+        'FIFO',
         'Invoices',
     ):
         assert topic in template
+        assert topic in my_section
+
+    helpers = '\n'.join(_function(source, name) for name in (
+        'guidePdfRoute', 'bindGuidePdfLink', 'syncGuidePdfLinks', 'setGuideLanguage'))
+    script = f"""
+const API = '/api/accounting';
+const GUIDE_LANG_META = {{
+  en: {{label: 'Download PDF (EN)', filename: 'Accounting_User_Guide_English.pdf'}},
+  my: {{label: 'Download PDF (မြန်မာ)', filename: 'Accounting_User_Guide_Burmese.pdf'}},
+  both: {{label: 'Download PDF (EN + မြန်မာ)', filename: 'Accounting_User_Guide_English_Burmese.pdf'}},
+}};
+let guideLang = 'en', guideLangManual = false;
+function buildIdentityNavigationURL(route) {{ return route + '&pos_user_id=7&pos_role=manager'; }}
+function navigationURL(route) {{ return buildIdentityNavigationURL(route); }}
+function makeEl(dataset = {{}}) {{
+  const attrs = {{}}, classes = new Set();
+  return {{
+    dataset, hidden: false, textContent: '', href: '',
+    classList: {{ toggle(name, force) {{ force ? classes.add(name) : classes.delete(name); }}, has(name) {{ return classes.has(name); }} }},
+    setAttribute(k, v) {{ attrs[k] = v; }},
+    removeAttribute(k) {{ delete attrs[k]; }},
+    getAttribute(k) {{ return attrs[k]; }},
+  }};
+}}
+const langBtns = ['en', 'my', 'both'].map(l => makeEl({{guideLang: l}}));
+const pdfLinks = ['en', 'my', 'both'].map(l => makeEl({{guidePdfLang: l}}));
+const els = {{
+  'guide-en': makeEl(),
+  'guide-my': makeEl(),
+  'guide-download-pdf': makeEl(),
+  'guide-download-label': makeEl(),
+  'help-modal-body': makeEl(),
+  'help-modal': {{
+    querySelectorAll(sel) {{
+      if (sel === '[data-guide-lang]') return langBtns;
+      if (sel === '[data-guide-pdf-lang]') return pdfLinks;
+      return [];
+    }},
+  }},
+}};
+const el = name => els[name];
+{helpers}
+const snap = () => ({{
+  guideLang,
+  enHidden: els['guide-en'].hidden,
+  myHidden: els['guide-my'].hidden,
+  bilingual: els['help-modal-body'].classList.has('is-bilingual'),
+  label: els['guide-download-label'].textContent,
+  href: els['guide-download-pdf'].href,
+  download: els['guide-download-pdf'].getAttribute('download'),
+}});
+const states = {{}};
+setGuideLanguage('en'); states.en = snap();
+setGuideLanguage('my', {{manual: true}}); states.my = snap();
+setGuideLanguage('both', {{manual: true}}); states.both = snap();
+console.log(JSON.stringify({{states, guideLangManual, dropdownHrefs: pdfLinks.map(l => l.href)}}));
+"""
+    result = subprocess.run(['node', '-e', script], capture_output=True, text=True, encoding='utf-8')
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    assert out['guideLangManual'] is True
+    assert out['states']['en'] == {
+        'guideLang': 'en', 'enHidden': False, 'myHidden': True, 'bilingual': False,
+        'label': 'Download PDF (EN)',
+        'href': '/api/accounting/guide/pdf?lang=en&pos_user_id=7&pos_role=manager',
+        'download': 'Accounting_User_Guide_English.pdf',
+    }
+    assert out['states']['my'] == {
+        'guideLang': 'my', 'enHidden': True, 'myHidden': False, 'bilingual': False,
+        'label': 'Download PDF (မြန်မာ)',
+        'href': '/api/accounting/guide/pdf?lang=my&pos_user_id=7&pos_role=manager',
+        'download': 'Accounting_User_Guide_Burmese.pdf',
+    }
+    assert out['states']['both'] == {
+        'guideLang': 'both', 'enHidden': False, 'myHidden': False, 'bilingual': True,
+        'label': 'Download PDF (EN + မြန်မာ)',
+        'href': '/api/accounting/guide/pdf?lang=both&pos_user_id=7&pos_role=manager',
+        'download': 'Accounting_User_Guide_English_Burmese.pdf',
+    }
+    assert out['dropdownHrefs'] == [
+        '/api/accounting/guide/pdf?lang=en&pos_user_id=7&pos_role=manager',
+        '/api/accounting/guide/pdf?lang=my&pos_user_id=7&pos_role=manager',
+        '/api/accounting/guide/pdf?lang=both&pos_user_id=7&pos_role=manager',
+    ]
 
 
 def test_accounting_all_tables_cap_at_120_rows_and_use_cursor_pagination():

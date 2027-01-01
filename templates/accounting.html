@@ -752,6 +752,44 @@
       color: #ffffff;
       font-weight: 600;
     }
+    #accounting-help-modal .accounting-guide-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+      padding: 0.65rem 1.1rem;
+      background: var(--office-ribbon);
+      border-bottom: 1px solid var(--office-border);
+    }
+    #accounting-help-modal .accounting-guide-lang-group {
+      display: inline-flex;
+      padding: 0.18rem;
+      background: var(--office-canvas);
+      border: 1px solid var(--office-border);
+      border-radius: var(--office-radius);
+      gap: 0.18rem;
+    }
+    #accounting-help-modal .accounting-guide-lang-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--office-ink-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 0.28rem 0.68rem;
+      border-radius: 3px;
+      line-height: 1.3;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    #accounting-help-modal .accounting-guide-lang-btn:hover {
+      color: var(--office-ink);
+      background: rgba(15, 98, 254, 0.06);
+    }
+    #accounting-help-modal .accounting-guide-lang-btn.active {
+      background: var(--office-word);
+      color: #ffffff;
+      border-color: var(--office-word);
+    }
     #accounting-help-modal .modal-body {
       background: var(--office-surface);
       color: var(--office-ink);
@@ -768,6 +806,40 @@
       border-color: var(--office-border-subtle) !important;
       border-left: 3px solid var(--office-word) !important;
       background: var(--office-ribbon);
+    }
+    #accounting-help-modal .accounting-guide-my {
+      font-family: 'Padauk', 'Myanmar Text', 'Noto Sans Myanmar', sans-serif;
+      line-height: 1.8;
+    }
+    #accounting-help-modal .accounting-guide-my h4,
+    #accounting-help-modal .accounting-guide-my h5 {
+      font-family: 'Padauk', 'Myanmar Text', 'Noto Sans Myanmar', sans-serif;
+      line-height: 1.65;
+    }
+    #accounting-help-modal .accounting-guide-my li {
+      margin-bottom: 0.35rem;
+    }
+    #accounting-help-modal .accounting-guide-lang-banner {
+      display: none;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.4rem 0.75rem;
+      margin-bottom: 0.85rem;
+      background: var(--office-word-soft);
+      border: 1px solid rgba(15, 98, 254, 0.22);
+      border-radius: var(--office-radius);
+      color: var(--office-word);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    #accounting-help-modal .modal-body.is-bilingual .accounting-guide-lang-banner {
+      display: flex;
+    }
+    #accounting-help-modal .modal-body.is-bilingual #accounting-guide-my {
+      margin-top: 1.75rem;
+      padding-top: 1.5rem;
+      border-top: 2px dashed var(--office-border);
     }
     #accounting-help-modal .modal-footer {
       background: var(--office-canvas);
@@ -1152,115 +1224,392 @@
           <h3 class="modal-title h5" id="accounting-help-modal-title"><i class="bi bi-file-earmark-word me-2" aria-hidden="true"></i>Accounting Beginner Guide</h3>
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
-        <div class="modal-body">
-          <p class="text-muted">A simple guide to what every section, balance, and button in the Accounting tab does.</p>
-
-          <h4 class="h6 mt-3">1. Before Activation (First-Time Setup)</h4>
-          <p class="small mb-2">Your existing stock value and customer debts are automatically loaded from the POS. You only add starting cash, bank, and unpaid supplier bills.</p>
-          <ul class="small">
-            <li><strong>Opening Bank Amount:</strong> The real money already sitting in your business bank account today. Click <strong>Add opening balance</strong> &rarr; choose <strong>BANK</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
-            <li><strong>Opening Cash Amount:</strong> The real cash already inside your shop cash drawer / till today. Click <strong>Add opening balance</strong> &rarr; choose <strong>CASH</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
-            <li><strong>Opening Tax Payable / Capital:</strong> Any tax you already owe (<strong>TAX_PAYABLE</strong>) or owner money put in (<strong>CAPITAL</strong>) &rarr; type the amount in <strong>Credit</strong>.</li>
-            <li><strong>Simple Debit vs. Credit rule:</strong> Money you <em>have</em> (Cash, Bank) goes in <strong>Debit</strong>. Money you <em>owe</em> (Tax, Capital) goes in <strong>Credit</strong>. Never enter both Debit and Credit on the same row.</li>
-            <li><strong>Opening Supplier Amount (Central Warehouse):</strong> Money you already owe to suppliers for old unpaid bills before today. Click <strong>Add opening supplier balance</strong> &rarr; pick the supplier, enter the bill reference and amount owed &rarr; this creates a starting unpaid bill in <strong>Payables</strong> (it does <em>not</em> add new stock).</li>
-            <li><strong>Captured Payments Warning:</strong> If a customer paid online but the sale did not finish saving, click <strong>Complete sale</strong> (or <strong>Try all safe completions</strong>) &rarr; finishes saving the sale safely without charging the customer again.</li>
-            <li><strong>Activate with reviewed balances</strong> button &rarr; turns on Accounting starting today using your reviewed numbers as the starting point.</li>
-          </ul>
-
-          <h4 class="h6 mt-3">2. Top Controls &amp; Safety Boxes (After Activation)</h4>
-          <ul class="small">
-            <li><strong>Refresh live data</strong> button &rarr; reloads the newest live balances and records from the server.</li>
-            <li><strong>Accounting location</strong> dropdown &rarr; choose <strong>All locations</strong> to view combined reports (read-only). Pick <strong>one shop</strong> or <strong>Central Warehouse</strong> before clicking any button that records money or stock.</li>
-            <li><strong>Correct activation balance</strong> button (under Ledger governance &amp; safety tools) &rarr; use this if you forgot an opening Cash, Bank, Tax, or Capital amount at setup. Clicking it posts a safe dated correction entry without erasing history.</li>
-            <li><strong>Add missed supplier balance</strong> button (under Ledger governance &amp; safety tools, Central Warehouse only) &rarr; use this if you forgot an old unpaid supplier bill at setup. Clicking it adds that bill to Payables without adding duplicate stock.</li>
-            <li><strong>Erase all accounting data…</strong> button (Boss only, under Ledger governance &amp; safety tools) &rarr; permanently deletes all accounting books so you can start fresh. Your POS sales, products, physical stock, debts, purchases, users, and branches are <strong>not</strong> deleted.</li>
-          </ul>
-
-          <h4 class="h6 mt-3">3. All 9 Accounting Tabs — What Each Tab &amp; Button Does</h4>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Statements</h5>
-            <p class="mb-1">Shows your business financial reports: <strong>Profit and loss</strong> (income vs. expenses), <strong>Balance sheet</strong> (what you own vs. owe), and <strong>Trial balance</strong> (checks debits equal credits).</p>
-            <ul class="mb-0">
-              <li><strong>Apply filters</strong> &rarr; loads the report for your chosen location, report type, and date range.</li>
-              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; downloads the report for printing or sharing.</li>
-              <li><strong>Lock period…</strong> &rarr; freezes all accounting dates up to your chosen date so nobody can edit past numbers (<strong>cannot be undone</strong>).</li>
-            </ul>
+        <div class="accounting-guide-toolbar">
+          <div id="accounting-guide-lang-group" class="accounting-guide-lang-group" role="group" aria-label="Accounting guide language">
+            <button type="button" id="accounting-guide-lang-en" class="accounting-guide-lang-btn active" data-guide-lang="en" aria-pressed="true">English</button>
+            <button type="button" id="accounting-guide-lang-my" class="accounting-guide-lang-btn" data-guide-lang="my" aria-pressed="false">မြန်မာ (Burmese)</button>
+            <button type="button" id="accounting-guide-lang-both" class="accounting-guide-lang-btn" data-guide-lang="both" aria-pressed="false">Both (EN + မြန်မာ)</button>
           </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Ledger</h5>
-            <p class="mb-1">Shows the detailed Account Ledger or General Ledger with <strong>Date</strong>, <strong>Description</strong>, <strong>Amounts</strong> (Debit / Credit / Amount / Running Balance), <strong>Location</strong>, and <strong>Job</strong>.</p>
-            <ul class="mb-0">
-              <li>Filter by <strong>Account</strong>, <strong>Location</strong>, <strong>Date range</strong>, <strong>Job</strong>, or keyword search.</li>
-              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports the ledger report with all columns.</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Journals</h5>
-            <p class="mb-1">Shows the complete list of every accounting entry recorded in the ledger.</p>
-            <ul class="mb-0">
-              <li><strong>Double Entry</strong> (available on Journals, Expenses, Assets, Receivables, Payables, and Invoices) &rarr; opens the double-entry ledger breakdown for that voucher so you can see exactly which ledger received the <strong>Debit (DR)</strong> and which ledger received the <strong>Credit (CR)</strong>, with balanced totals.</li>
-              <li><strong>New manual journal</strong> &rarr; lets you manually record a custom adjustment (for example, moving cash to bank). Total debits and credits must match for each location.</li>
-              <li><strong>Reverse…</strong> (on a manual or expense row) &rarr; cancels a mistake by posting an equal opposite entry while keeping the original record for audit history.</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Expenses</h5>
-            <p class="mb-1">Tracks day-to-day business costs that you have already paid (rent, utilities, salaries, general expenses).</p>
-            <ul class="mb-0">
-              <li><strong>Record expense</strong> &rarr; records a paid expense and deducts the amount from Cash or Bank. (If you have not paid the supplier yet, record it in <strong>Payables</strong> instead.)</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Assets</h5>
-            <p class="mb-1">Tracks long-term business equipment you own (computers, shelves, printers, vehicles) and their current value.</p>
-            <ul class="mb-0">
-              <li><strong>Register asset</strong> &rarr; adds a newly bought asset (paid from Cash/Bank) or an existing asset you already owned at activation (funded by Opening Equity).</li>
-              <li><strong>Depreciate…</strong> (on an asset row) &rarr; records how much value the asset lost over time. You enter the amount yourself; nothing runs automatically.</li>
-              <li><strong>Dispose…</strong> (on an asset row) &rarr; marks an asset as sold, broken, or retired and records any cash received and gain/loss.</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Receivables</h5>
-            <p class="mb-1">Shows money customers still owe you from credit sales.</p>
-            <ul class="mb-0">
-              <li><strong>Receive payment</strong> (on a customer row) &rarr; records cash or bank money received from the customer, lowers their unpaid balance, and updates the POS Debts tab automatically.</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Payables</h5>
-            <p class="mb-1">Shows money your business owes to suppliers. Managed under <strong>Central Warehouse</strong> only.</p>
-            <ul class="mb-0">
-              <li><strong>Add non-stock bill</strong> &rarr; records an unpaid supplier bill for services or non-stock expenses (stock purchase invoices appear automatically from the Purchases tab).</li>
-              <li><strong>Pay supplier</strong> (on a supplier row) &rarr; records paying a supplier from Cash or Bank and reduces the unpaid balance.</li>
-              <li><strong>Return purchase stock</strong> / <strong>Return stock…</strong> &rarr; returns warehouse stock batches to a supplier and reduces your bill (or records a refund into Cash/Bank).</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-2 small">
-            <h5 class="h6 mb-1">Inventory</h5>
-            <p class="mb-1">Shows your remaining stock value using FIFO (First-In, First-Out cost).</p>
-            <ul class="mb-0">
-              <li><strong>Correct shop count</strong> (Shop location only) &rarr; if your real shelf count does not match the system, click this to fix the quantity and automatically post the inventory adjustment journal.</li>
-            </ul>
-          </div>
-
-          <div class="border rounded p-3 mb-0 small">
-            <h5 class="h6 mb-1">Invoices</h5>
-            <p class="mb-1">Stores frozen permanent copies of every Sales, Sales Return, Purchase, and Purchase Return document.</p>
-            <ul class="mb-0">
-              <li><strong>View snapshot</strong> (on an invoice row) &rarr; opens the exact saved invoice details as they were when created (even if product prices change later).</li>
-              <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports that saved invoice snapshot.</li>
+          <div class="btn-group btn-group-sm">
+            <a id="accounting-guide-download-pdf" class="btn btn-outline-danger" href="/api/accounting/guide/pdf?lang=en" data-guide-pdf-link="active" download="Accounting_User_Guide_English.pdf">
+              <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i><span id="accounting-guide-download-label">Download PDF (EN)</span>
+            </a>
+            <button type="button" id="accounting-guide-pdf-menu-btn" class="btn btn-outline-danger dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" aria-label="More PDF download languages">
+              <span class="visually-hidden">Toggle PDF language options</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><a class="dropdown-item" href="/api/accounting/guide/pdf?lang=en" data-guide-pdf-lang="en" download="Accounting_User_Guide_English.pdf"><i class="bi bi-file-earmark-pdf text-danger me-2" aria-hidden="true"></i>English PDF</a></li>
+              <li><a class="dropdown-item" href="/api/accounting/guide/pdf?lang=my" data-guide-pdf-lang="my" download="Accounting_User_Guide_Burmese.pdf"><i class="bi bi-file-earmark-pdf text-danger me-2" aria-hidden="true"></i>မြန်မာ (Burmese) PDF</a></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><a class="dropdown-item" href="/api/accounting/guide/pdf?lang=both" data-guide-pdf-lang="both" download="Accounting_User_Guide_English_Burmese.pdf"><i class="bi bi-file-earmark-pdf text-danger me-2" aria-hidden="true"></i>Both (English + မြန်မာ) PDF</a></li>
             </ul>
           </div>
         </div>
-        <div class="modal-footer">
+        <div id="accounting-help-modal-body" class="modal-body">
+          <div id="accounting-guide-en" class="accounting-guide-pane" data-guide-pane="en" lang="en">
+            <div class="accounting-guide-lang-banner"><i class="bi bi-translate" aria-hidden="true"></i><span>English Version</span></div>
+            <p class="text-muted">A simple guide to what every section, balance, and button in the Accounting tab does.</p>
+
+            <h4 class="h6 mt-3">1. Before Activation (First-Time Setup)</h4>
+            <p class="small mb-2">Your existing stock value and customer debts are automatically loaded from the POS. You only add starting cash, bank, and unpaid supplier bills.</p>
+            <ul class="small">
+              <li><strong>Opening Bank Amount:</strong> The real money already sitting in your business bank account today. Click <strong>Add opening balance</strong> &rarr; choose <strong>BANK</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
+              <li><strong>Opening Cash Amount:</strong> The real cash already inside your shop cash drawer / till today. Click <strong>Add opening balance</strong> &rarr; choose <strong>CASH</strong> &rarr; type the amount in <strong>Debit</strong>.</li>
+              <li><strong>Opening Tax Payable / Capital:</strong> Any tax you already owe (<strong>TAX_PAYABLE</strong>) or owner money put in (<strong>CAPITAL</strong>) &rarr; type the amount in <strong>Credit</strong>.</li>
+              <li><strong>Simple Debit vs. Credit rule:</strong> Money you <em>have</em> (Cash, Bank) goes in <strong>Debit</strong>. Money you <em>owe</em> (Tax, Capital) goes in <strong>Credit</strong>. Never enter both Debit and Credit on the same row.</li>
+              <li><strong>Opening Supplier Amount (Central Warehouse):</strong> Money you already owe to suppliers for old unpaid bills before today. Click <strong>Add opening supplier balance</strong> &rarr; pick the supplier, enter the bill reference and amount owed &rarr; this creates a starting unpaid bill in <strong>Payables</strong> (it does <em>not</em> add new stock).</li>
+              <li><strong>Captured Payments Warning:</strong> If a customer paid online but the sale did not finish saving, click <strong>Complete sale</strong> (or <strong>Try all safe completions</strong>) &rarr; finishes saving the sale safely without charging the customer again.</li>
+              <li><strong>Activate with reviewed balances</strong> button &rarr; turns on Accounting starting today using your reviewed numbers as the starting point.</li>
+            </ul>
+
+            <h4 class="h6 mt-3">2. Top Controls &amp; Safety Boxes (After Activation)</h4>
+            <ul class="small">
+              <li><strong>Refresh live data</strong> button &rarr; reloads the newest live balances and records from the server.</li>
+              <li><strong>Accounting location</strong> dropdown &rarr; choose <strong>All locations</strong> to view combined reports (read-only). Pick <strong>one shop</strong> or <strong>Central Warehouse</strong> before clicking any button that records money or stock.</li>
+              <li><strong>Correct activation balance</strong> button (under Ledger governance &amp; safety tools) &rarr; use this if you forgot an opening Cash, Bank, Tax, or Capital amount at setup. Clicking it posts a safe dated correction entry without erasing history.</li>
+              <li><strong>Add missed supplier balance</strong> button (under Ledger governance &amp; safety tools, Central Warehouse only) &rarr; use this if you forgot an old unpaid supplier bill at setup. Clicking it adds that bill to Payables without adding duplicate stock.</li>
+              <li><strong>Erase all accounting data…</strong> button (Boss only, under Ledger governance &amp; safety tools) &rarr; permanently deletes all accounting books so you can start fresh. Your POS sales, products, physical stock, debts, purchases, users, and branches are <strong>not</strong> deleted.</li>
+            </ul>
+
+            <h4 class="h6 mt-3">3. All 9 Accounting Tabs — What Each Tab &amp; Button Does</h4>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Statements</h5>
+              <p class="mb-1">Shows your business financial reports: <strong>Profit and loss</strong> (income vs. expenses), <strong>Balance sheet</strong> (what you own vs. owe), and <strong>Trial balance</strong> (checks debits equal credits).</p>
+              <ul class="mb-0">
+                <li><strong>Apply filters</strong> &rarr; loads the report for your chosen location, report type, and date range.</li>
+                <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; downloads the report for printing or sharing.</li>
+                <li><strong>Lock period…</strong> &rarr; freezes all accounting dates up to your chosen date so nobody can edit past numbers (<strong>cannot be undone</strong>).</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Ledger</h5>
+              <p class="mb-1">Shows the detailed Account Ledger or General Ledger with <strong>Date</strong>, <strong>Description</strong>, <strong>Amounts</strong> (Debit / Credit / Amount / Running Balance), <strong>Location</strong>, and <strong>Job</strong>.</p>
+              <ul class="mb-0">
+                <li>Filter by <strong>Account</strong>, <strong>Location</strong>, <strong>Date range</strong>, <strong>Job</strong>, or keyword search.</li>
+                <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports the ledger report with all columns.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Journals</h5>
+              <p class="mb-1">Shows the complete list of every accounting entry recorded in the ledger.</p>
+              <ul class="mb-0">
+                <li><strong>Double Entry</strong> (available on Journals, Expenses, Assets, Receivables, Payables, and Invoices) &rarr; opens the double-entry ledger breakdown for that voucher so you can see exactly which ledger received the <strong>Debit (DR)</strong> and which ledger received the <strong>Credit (CR)</strong>, with balanced totals.</li>
+                <li><strong>New manual journal</strong> &rarr; lets you manually record a custom adjustment (for example, moving cash to bank). Total debits and credits must match for each location.</li>
+                <li><strong>Reverse…</strong> (on a manual or expense row) &rarr; cancels a mistake by posting an equal opposite entry while keeping the original record for audit history.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Expenses</h5>
+              <p class="mb-1">Tracks day-to-day business costs that you have already paid (rent, utilities, salaries, general expenses).</p>
+              <ul class="mb-0">
+                <li><strong>Record expense</strong> &rarr; records a paid expense and deducts the amount from Cash or Bank. (If you have not paid the supplier yet, record it in <strong>Payables</strong> instead.)</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Assets</h5>
+              <p class="mb-1">Tracks long-term business equipment you own (computers, shelves, printers, vehicles) and their current value.</p>
+              <ul class="mb-0">
+                <li><strong>Register asset</strong> &rarr; adds a newly bought asset (paid from Cash/Bank) or an existing asset you already owned at activation (funded by Opening Equity).</li>
+                <li><strong>Depreciate…</strong> (on an asset row) &rarr; records how much value the asset lost over time. You enter the amount yourself; nothing runs automatically.</li>
+                <li><strong>Dispose…</strong> (on an asset row) &rarr; marks an asset as sold, broken, or retired and records any cash received and gain/loss.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Receivables</h5>
+              <p class="mb-1">Shows money customers still owe you from credit sales.</p>
+              <ul class="mb-0">
+                <li><strong>Receive payment</strong> (on a customer row) &rarr; records cash or bank money received from the customer, lowers their unpaid balance, and updates the POS Debts tab automatically.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Payables</h5>
+              <p class="mb-1">Shows money your business owes to suppliers. Managed under <strong>Central Warehouse</strong> only.</p>
+              <ul class="mb-0">
+                <li><strong>Add non-stock bill</strong> &rarr; records an unpaid supplier bill for services or non-stock expenses (stock purchase invoices appear automatically from the Purchases tab).</li>
+                <li><strong>Pay supplier</strong> (on a supplier row) &rarr; records paying a supplier from Cash or Bank and reduces the unpaid balance.</li>
+                <li><strong>Return purchase stock</strong> / <strong>Return stock…</strong> &rarr; returns warehouse stock batches to a supplier and reduces your bill (or records a refund into Cash/Bank).</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Inventory</h5>
+              <p class="mb-1">Shows your remaining stock value using FIFO (First-In, First-Out cost).</p>
+              <ul class="mb-0">
+                <li><strong>Correct shop count</strong> (Shop location only) &rarr; if your real shelf count does not match the system, click this to fix the quantity and automatically post the inventory adjustment journal.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-0 small">
+              <h5 class="h6 mb-1">Invoices</h5>
+              <p class="mb-1">Stores frozen permanent copies of every Sales, Sales Return, Purchase, and Purchase Return document.</p>
+              <ul class="mb-0">
+                <li><strong>View snapshot</strong> (on an invoice row) &rarr; opens the exact saved invoice details as they were when created (even if product prices change later).</li>
+                <li><strong>PDF / Print</strong> or <strong>Excel (XLSX)</strong> &rarr; exports that saved invoice snapshot.</li>
+              </ul>
+            </div>
+
+            <h4 class="h6 mt-4">4. Example Use Cases (Step-by-Step)</h4>
+            <p class="small mb-2">Follow these real-world examples to see which location, tab, and button to use for common daily tasks.</p>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 1: First-Time Setup with Cash, Bank &amp; an Old Supplier Bill</h5>
+              <p class="mb-1"><strong>Situation:</strong> Today you have <strong>500,000</strong> cash in your shop drawer, <strong>3,000,000</strong> in your business bank account, and an old unpaid supplier bill of <strong>800,000</strong> (<code>INV-OLD-01</code>).</p>
+              <ul class="mb-0">
+                <li>Under <strong>Actual opening balances</strong>, click <strong>Add opening balance</strong> &rarr; select <strong>CASH</strong> &rarr; enter <code>500,000</code> in <strong>Debit</strong>.</li>
+                <li>Click <strong>Add opening balance</strong> again &rarr; select <strong>BANK</strong> &rarr; enter <code>3,000,000</code> in <strong>Debit</strong>.</li>
+                <li>Under <strong>Opening supplier balances (Central Warehouse)</strong>, click <strong>Add opening supplier balance</strong> &rarr; pick the supplier, enter <code>INV-OLD-01</code> and <code>800,000</code>.</li>
+                <li>Tick both confirmation checkboxes and click <strong>Activate with reviewed balances</strong>. Existing stock, customer debts, and Opening Equity are brought in automatically.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 2: Paying Monthly Shop Rent from Bank</h5>
+              <p class="mb-1"><strong>Situation:</strong> You pay <strong>450,000</strong> for monthly shop rent via bank transfer.</p>
+              <ul class="mb-0">
+                <li>Select your <strong>Shop</strong> in <strong>Accounting location</strong> &rarr; open the <strong>Expenses</strong> tab &rarr; click <strong>Record expense</strong>.</li>
+                <li>Choose the Rent expense account, select <strong>BANK</strong> as the payment account, enter <code>450,000</code>, add a note (e.g., <em>Monthly shop rent</em>), and save.</li>
+                <li><strong>Double Entry result:</strong> <strong>DR</strong> Rent Expense <code>450,000</code> / <strong>CR</strong> <strong>BANK</strong> <code>450,000</code>.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 3: Depositing Shop Cash into Business Bank</h5>
+              <p class="mb-1"><strong>Situation:</strong> At the end of the day, you take <strong>1,000,000</strong> cash from the shop drawer and deposit it into your business bank account.</p>
+              <ul class="mb-0">
+                <li>Select your <strong>Shop</strong> in <strong>Accounting location</strong> &rarr; open the <strong>Journals</strong> tab &rarr; click <strong>New manual journal</strong>.</li>
+                <li>Line 1: select <strong>BANK</strong> &rarr; enter <code>1,000,000</code> in <strong>Debit</strong>. Line 2: select <strong>CASH</strong> &rarr; enter <code>1,000,000</code> in <strong>Credit</strong> &rarr; save.</li>
+                <li><strong>Double Entry result:</strong> <strong>DR</strong> <strong>BANK</strong> <code>1,000,000</code> / <strong>CR</strong> <strong>CASH</strong> <code>1,000,000</code> (Bank goes up, Cash goes down).</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 4: Collecting Credit Payment from a Customer</h5>
+              <p class="mb-1"><strong>Situation:</strong> A customer who owes money from a credit sale pays <strong>120,000</strong> in cash today.</p>
+              <ul class="mb-0">
+                <li>Select the <strong>Shop</strong> &rarr; open the <strong>Receivables</strong> tab &rarr; click <strong>Receive payment</strong> on that customer&rsquo;s row.</li>
+                <li>Choose <strong>CASH</strong>, enter <code>120,000</code>, and save. Their unpaid balance drops and the POS <strong>Debts</strong> tab updates automatically.</li>
+                <li><strong>Double Entry result:</strong> <strong>DR</strong> <strong>CASH</strong> <code>120,000</code> / <strong>CR</strong> <strong>AR</strong> (Accounts Receivable) <code>120,000</code>.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 5: Paying a Supplier Bill &amp; Returning Damaged Stock</h5>
+              <p class="mb-1"><strong>Situation:</strong> You pay <strong>600,000</strong> by bank transfer toward a supplier invoice, or send back 5 damaged items from the warehouse.</p>
+              <ul class="mb-0">
+                <li><strong>Pay a bill:</strong> Select <strong>Central Warehouse</strong> &rarr; open <strong>Payables</strong> &rarr; click <strong>Pay supplier</strong> on the supplier row &rarr; select <strong>BANK</strong>, enter <code>600,000</code>, and save (<strong>DR</strong> <strong>AP</strong> <code>600,000</code> / <strong>CR</strong> <strong>BANK</strong> <code>600,000</code>).</li>
+                <li><strong>Return stock:</strong> Under <strong>Central Warehouse</strong> &rarr; <strong>Payables</strong> &rarr; click <strong>Return purchase stock</strong> / <strong>Return stock…</strong> &rarr; enter quantity <code>5</code> to lower your supplier bill (or record a Cash/Bank refund) and adjust FIFO stock.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 6: Fixing a Shelf Count Mismatch or Buying Equipment</h5>
+              <p class="mb-1"><strong>Situation:</strong> The system shows 20 units in Shop, but your physical count is 18; or you buy a new POS printer for <strong>250,000</strong> cash.</p>
+              <ul class="mb-0">
+                <li><strong>Fix stock count:</strong> Select your <strong>Shop</strong> &rarr; open <strong>Inventory</strong> &rarr; click <strong>Correct shop count</strong> &rarr; enter <code>18</code>. The system fixes stock and posts the adjustment journal automatically.</li>
+                <li><strong>Register new printer:</strong> Select your <strong>Shop</strong> &rarr; open <strong>Assets</strong> &rarr; click <strong>Register asset</strong> &rarr; choose Cash payment and enter <code>250,000</code>. Later, use <strong>Depreciate…</strong> to record value loss over time.</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-0 small">
+              <h5 class="h6 mb-1">Example 7: Fixing a Mistake Without Deleting History</h5>
+              <p class="mb-1"><strong>Situation:</strong> You accidentally entered the same rent expense twice, or realized later you forgot an opening bank balance during setup.</p>
+              <ul class="mb-0">
+                <li><strong>Cancel a duplicate entry:</strong> Open <strong>Journals</strong> (or <strong>Expenses</strong>) &rarr; click <strong>Reverse…</strong> on the duplicate row. This posts an equal opposite entry while preserving the audit trail.</li>
+                <li><strong>Add a forgotten setup balance:</strong> Expand <strong>Ledger governance &amp; safety tools</strong> &rarr; click <strong>Correct activation balance</strong> (or <strong>Add missed supplier balance</strong> for Central Warehouse) to post a safe dated correction.</li>
+              </ul>
+            </div>
+          </div>
+
+          <div id="accounting-guide-my" class="accounting-guide-pane accounting-guide-my" data-guide-pane="my" lang="my" hidden>
+            <div class="accounting-guide-lang-banner"><i class="bi bi-translate" aria-hidden="true"></i><span>မြန်မာဘာသာ (Burmese Version — Accounting Terms in English)</span></div>
+            <p class="text-muted">Accounting tab ထဲရှိ ကဏ္ဍ (section) တစ်ခုချင်းစီ၊ balance များနှင့် ခလုတ် (button) များ၏ လုပ်ဆောင်ချက်များကို လွယ်ကူစွာ နားလည်စေရန် ရေးသားထားသော လမ်းညွှန်ဖြစ်ပါသည်။</p>
+
+            <h4 class="h6 mt-3">၁။ Activation မလုပ်မီ (First-Time Setup)</h4>
+            <p class="small mb-2">လက်ရှိ stock တန်ဖိုးနှင့် customer ကြွေးကျန် (customer debts) များကို POS ထဲမှ အလိုအလျောက် ထည့်သွင်းပေးထားပြီး ဖြစ်ပါသည်။ စတင်ချိန်ရှိ cash၊ bank နှင့် မပေးရသေးသော supplier bill များကိုသာ ဖြည့်သွင်းပေးရန် လိုအပ်ပါသည်။</p>
+            <ul class="small">
+              <li><strong>Opening Bank Amount:</strong> ယနေ့အချိန်တွင် လုပ်ငန်း၏ bank account ထဲ၌ အမှန်တကယ်ရှိနေသော ငွေပမာဏဖြစ်ပါသည်။ <strong>Add opening balance</strong> ကိုနှိပ်ပါ &rarr; <strong>BANK</strong> ကိုရွေးပါ &rarr; ငွေပမာဏကို <strong>Debit</strong> အကွက်တွင် ရိုက်ထည့်ပါ။</li>
+              <li><strong>Opening Cash Amount:</strong> ယနေ့အချိန်တွင် ဆိုင်၏ cash drawer / till ထဲ၌ အမှန်တကယ်ရှိနေသော ငွေသားပမာဏဖြစ်ပါသည်။ <strong>Add opening balance</strong> ကိုနှိပ်ပါ &rarr; <strong>CASH</strong> ကိုရွေးပါ &rarr; ငွေပမာဏကို <strong>Debit</strong> အကွက်တွင် ရိုက်ထည့်ပါ။</li>
+              <li><strong>Opening Tax Payable / Capital:</strong> ယခင်ကတည်းက ပေးဆောင်ရန်ကျန်နေသော အခွန် (<strong>TAX_PAYABLE</strong>) သို့မဟုတ် လုပ်ငန်းရှင်မှ ထည့်ဝင်ထားသော မတည်ငွေ (<strong>CAPITAL</strong>) ရှိပါက &rarr; ငွေပမာဏကို <strong>Credit</strong> အကွက်တွင် ရိုက်ထည့်ပါ။</li>
+              <li><strong>Simple Debit vs. Credit rule:</strong> မိမိလက်ဝယ်<em>ရှိသော</em> ငွေ (Cash, Bank) ကို <strong>Debit</strong> တွင် ထည့်ပါ။ ပေးရန်<em>တာဝန်ရှိသော</em> ငွေ (Tax, Capital) ကို <strong>Credit</strong> တွင် ထည့်ပါ။ တစ်ကြောင်း (row) တည်းတွင် Debit နှင့် Credit နှစ်ခုလုံးကို တစ်ပြိုင်နက် မထည့်ပါနှင့်။</li>
+              <li><strong>Opening Supplier Amount (Central Warehouse):</strong> ယနေ့မတိုင်မီက ဝယ်ယူထားပြီး ငွေမရှင်းရသေးသော supplier bill အဟောင်းများအတွက် ပေးရန်ကျန်ငွေဖြစ်ပါသည်။ <strong>Add opening supplier balance</strong> ကိုနှိပ်ပါ &rarr; supplier ကိုရွေးပြီး bill reference နှင့် ပေးရန်ကျန်ငွေကို ရိုက်ထည့်ပါ &rarr; ၎င်းသည် <strong>Payables</strong> ထဲတွင် စတင်မပေးရသေးသော bill တစ်ခုအဖြစ် ဖန်တီးပေးပါမည် (stock အသစ် <em>ထပ်မပေါင်း</em>ပါ)။</li>
+              <li><strong>Captured Payments Warning:</strong> customer သည် online မှ ငွေပေးချေပြီးသော်လည်း sale ကို သိမ်းဆည်းမှု မပြီးပြတ်ခဲ့ပါက <strong>Complete sale</strong> (သို့မဟုတ် <strong>Try all safe completions</strong>) ကိုနှိပ်ပါ &rarr; customer ကို ငွေထပ်မံကောက်ခံခြင်းမရှိဘဲ sale ကို စိတ်ချစွာ အပြီးသတ် သိမ်းဆည်းပေးပါမည်။</li>
+              <li><strong>Activate with reviewed balances</strong> ခလုတ် &rarr; စစ်ဆေးအတည်ပြုပြီးသော ကိန်းဂဏန်းများကို စတင်မှတ်အဖြစ် သတ်မှတ်၍ ယနေ့မှစကာ Accounting စနစ်ကို ဖွင့်လှစ်အသုံးပြုပါမည်။</li>
+            </ul>
+
+            <h4 class="h6 mt-3">၂။ အပေါ်ပိုင်း ထိန်းချုပ်ခလုတ်များနှင့် Safety Tools (After Activation)</h4>
+            <ul class="small">
+              <li><strong>Refresh live data</strong> ခလုတ် &rarr; server မှ နောက်ဆုံးရ live balance များနှင့် စာရင်းမှတ်တမ်းများကို အသစ်ပြန်လည် ခေါ်ယူပြသပေးပါသည်။</li>
+              <li><strong>Accounting location</strong> dropdown &rarr; ဆိုင်ခွဲအားလုံး ပေါင်းစည်းထားသော report များကို ကြည့်ရှုရန် (read-only) <strong>All locations</strong> ကို ရွေးပါ။ ငွေစာရင်း သို့မဟုတ် stock မှတ်တမ်းတင်မည့် ခလုတ်တစ်ခုခုကို မနှိပ်မီ သက်ဆိုင်ရာ <strong>Shop တစ်ခု</strong> သို့မဟုတ် <strong>Central Warehouse</strong> ကို အရင်ရွေးချယ်ပါ။</li>
+              <li><strong>Correct activation balance</strong> ခလုတ် (<strong>Ledger governance &amp; safety tools</strong> အောက်တွင်ရှိသည်) &rarr; စတင် setup လုပ်စဉ်က opening Cash, Bank, Tax သို့မဟုတ် Capital ပမာဏတစ်ခုခု ကျန်ခဲ့ပါက ဤခလုတ်ကို အသုံးပြုပါ။ ယခင်မှတ်တမ်းများကို မဖျက်ဘဲ ရက်စွဲတပ်ထားသော ပြင်ဆင်ချက် entry (dated correction entry) အဖြစ် ဘေးကင်းစွာ စာရင်းသွင်းပေးပါမည်။</li>
+              <li><strong>Add missed supplier balance</strong> ခလုတ် (<strong>Ledger governance &amp; safety tools</strong> အောက်တွင်ရှိသည် — Central Warehouse အတွက်သာ) &rarr; setup လုပ်စဉ်က မပေးရသေးသော supplier bill အဟောင်းတစ်ခု ကျန်ခဲ့ပါက ဤခလုတ်ကို အသုံးပြုပါ။ stock ထပ်မပေါင်းဘဲ ထို bill ကို <strong>Payables</strong> ထဲသို့ ထည့်သွင်းပေးပါမည်။</li>
+              <li><strong>Erase all accounting data…</strong> ခလုတ် (Boss role အတွက်သာ — <strong>Ledger governance &amp; safety tools</strong> အောက်တွင်ရှိသည်) &rarr; accounting စာရင်းများအားလုံးကို အပြီးတိုင် ဖျက်ပစ်ပြီး အသစ်ပြန်စနိုင်ပါသည်။ သင်၏ POS sales, products, physical stock, debts, purchases, users နှင့် branches များကို <strong>လုံးဝမဖျက်</strong>ပါ။</li>
+            </ul>
+
+            <h4 class="h6 mt-3">၃။ Accounting Tab (၉) ခုလုံး — Tab နှင့် ခလုတ်တစ်ခုချင်းစီ၏ လုပ်ဆောင်ချက်များ</h4>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Statements</h5>
+              <p class="mb-1">လုပ်ငန်း၏ ဘဏ္ဍာရေးအစီရင်ခံစာ (financial reports) များကို ပြသပေးပါသည် — <strong>Profit and loss</strong> (ဝင်ငွေနှင့် အသုံးစရိတ် နှိုင်းယှဉ်ချက်)၊ <strong>Balance sheet</strong> (ပိုင်ဆိုင်မှုနှင့် ပေးရန်တာဝန်များ) နှင့် <strong>Trial balance</strong> (Debit နှင့် Credit တူညီမှု ရှိ/မရှိ စစ်ဆေးချက်)။</p>
+              <ul class="mb-0">
+                <li><strong>Apply filters</strong> &rarr; ရွေးချယ်ထားသော location, report type နှင့် date range အတွက် report ကို ခေါ်ယူပြသပါသည်။</li>
+                <li><strong>PDF / Print</strong> သို့မဟုတ် <strong>Excel (XLSX)</strong> &rarr; report ကို print ထုတ်ရန် သို့မဟုတ် မျှဝေရန် download ပြုလုပ်ပါသည်။</li>
+                <li><strong>Lock period…</strong> &rarr; ရွေးချယ်ထားသော ရက်စွဲအထိ accounting စာရင်းများအားလုံးကို ပိတ်သိမ်း (freeze) လိုက်မည်ဖြစ်ပြီး မည်သူမျှ နောက်ကြောင်းပြန် ပြင်ဆင်၍မရတော့ပါ (<strong>ပြန်ဖျက်/ပြန်ဖွင့်၍ မရပါ</strong>)။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Ledger</h5>
+              <p class="mb-1">အသေးစိတ် <strong>Account Ledger</strong> သို့မဟုတ် <strong>General Ledger</strong> ကို <strong>Date</strong>, <strong>Description</strong>, <strong>Amounts</strong> (Debit / Credit / Amount / Running Balance), <strong>Location</strong> နှင့် <strong>Job</strong> တို့ဖြင့် ပြသပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Account</strong>, <strong>Location</strong>, <strong>Date range</strong>, <strong>Job</strong> သို့မဟုတ် keyword search ဖြင့် စစ်ထုတ်ရှာဖွေနိုင်ပါသည်။</li>
+                <li><strong>PDF / Print</strong> သို့မဟုတ် <strong>Excel (XLSX)</strong> &rarr; column အားလုံးပါဝင်သော ledger report ကို export ထုတ်ပေးပါသည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Journals</h5>
+              <p class="mb-1">Ledger ထဲတွင် မှတ်တမ်းတင်ထားသော accounting entry အားလုံး၏ စာရင်းအပြည့်အစုံကို ပြသပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Double Entry</strong> (Journals, Expenses, Assets, Receivables, Payables နှင့် Invoices tab များတွင် ပါဝင်သည်) &rarr; ထို voucher အတွက် double-entry ledger ခွဲခြမ်းစိတ်ဖြာမှုကို ဖွင့်ပြပေးပြီး မည်သည့် ledger က <strong>Debit (DR)</strong> ရရှိကာ မည်သည့် ledger က <strong>Credit (CR)</strong> ရရှိကြောင်း ညီမျှသော စုစုပေါင်း (balanced totals) နှင့်တကွ တိကျစွာ စစ်ဆေးနိုင်ပါသည်။</li>
+                <li><strong>New manual journal</strong> &rarr; ကိုယ်တိုင်စာရင်းညှိနှိုင်းမှု (custom adjustment) များကို မှတ်တမ်းတင်နိုင်ပါသည် (ဥပမာ — cash မှ bank သို့ ငွေလွှဲပြောင်းခြင်း)။ Location တစ်ခုချင်းစီအတွက် စုစုပေါင်း Debit နှင့် Credit ပမာဏ တူညီရပါမည်။</li>
+                <li><strong>Reverse…</strong> (manual သို့မဟုတ် expense row ပေါ်တွင်ရှိသည်) &rarr; အမှားတစ်ခုကို ပယ်ဖျက်လိုပါက audit မှတ်တမ်းအတွက် မူလစာရင်းကို မဖျက်ဘဲ တူညီသော ဆန့်ကျင်ဘက် entry (opposite entry) တစ်ခု ထပ်မံထည့်သွင်း၍ ချေဖျက်ပေးပါသည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Expenses</h5>
+              <p class="mb-1">ငွေပေးချေပြီးသား နေ့စဉ်လုပ်ငန်းအသုံးစရိတ်များ (ဆိုင်ခန်းငှားခ၊ မီတာခ၊ လစာ၊ အထွေထွေကုန်ကျစရိတ် စသည်) ကို မှတ်တမ်းတင် ခြေရာခံပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Record expense</strong> &rarr; ငွေပေးချေပြီးသော expense ကို မှတ်တမ်းတင်ပြီး Cash သို့မဟုတ် Bank မှ နုတ်ယူပေးပါသည်။ (Supplier ကို ငွေမရှင်းရသေးပါက ဤနေရာတွင် မထည့်ဘဲ <strong>Payables</strong> ထဲတွင် မှတ်တမ်းတင်ပါ။)</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Assets</h5>
+              <p class="mb-1">လုပ်ငန်းပိုင် ရေရှည်အသုံးပြု ပစ္စည်းကိရိယာများ (ကွန်ပျူတာ၊ စင်များ၊ printer များ၊ ယာဉ်များ) နှင့် ၎င်းတို့၏ လက်ရှိတန်ဖိုး (carrying value) ကို ခြေရာခံပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Register asset</strong> &rarr; အသစ်ဝယ်ယူသော asset (Cash/Bank မှ ငွေချေ) သို့မဟုတ် activation မတိုင်မီကတည်းက ပိုင်ဆိုင်ထားပြီးသော asset (Opening Equity ဖြင့် ထည့်သွင်း) ကို မှတ်ပုံတင်ပေးပါသည်။</li>
+                <li><strong>Depreciate…</strong> (asset row ပေါ်တွင်ရှိသည်) &rarr; အချိန်ကြာလာသည်နှင့်အမျှ asset ၏ တန်ဖိုးလျော့ကျမှု (depreciation) ကို မှတ်တမ်းတင်ပါသည်။ ပမာဏကို ကိုယ်တိုင်ရိုက်ထည့်ရမည်ဖြစ်ပြီး စနစ်က အလိုအလျောက် နုတ်ယူခြင်း မပြုလုပ်ပါ။</li>
+                <li><strong>Dispose…</strong> (asset row ပေါ်တွင်ရှိသည်) &rarr; asset တစ်ခုကို ရောင်းချလိုက်ခြင်း၊ ပျက်စီးသွားခြင်း သို့မဟုတ် အသုံးမပြုတော့ဘဲ စာရင်းပယ်ဖျက်ခြင်းအဖြစ် မှတ်တမ်းတင်ပြီး ရရှိသောငွေသားနှင့် အမြတ်/အရှုံး (gain/loss) ကို တွက်ချက်စာရင်းသွင်းပေးပါသည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Receivables</h5>
+              <p class="mb-1">အကြွေးရောင်းချမှု (credit sales) များမှ customer များ ပေးရန်ကျန်နေသေးသော ငွေစာရင်းများကို ပြသပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Receive payment</strong> (customer row ပေါ်တွင်ရှိသည်) &rarr; customer ထံမှ Cash သို့မဟုတ် Bank ဖြင့် လက်ခံရရှိသော ငွေကို မှတ်တမ်းတင်ပြီး ၎င်းတို့၏ ပေးရန်ကျန်ငွေကို လျှော့ချပေးကာ POS ရှိ <strong>Debts</strong> tab ကိုလည်း အလိုအလျောက် update လုပ်ပေးပါသည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Payables</h5>
+              <p class="mb-1">လုပ်ငန်းမှ supplier များသို့ ပေးရန်ကျန်နေသော ငွေစာရင်းများကို ပြသပေးပါသည်။ <strong>Central Warehouse</strong> အောက်တွင်သာ စီမံခန့်ခွဲနိုင်ပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Add non-stock bill</strong> &rarr; ဝန်ဆောင်မှု (services) သို့မဟုတ် stock မဟုတ်သော ကုန်ကျစရိတ်များအတွက် ငွေမရှင်းရသေးသော supplier bill ကို မှတ်တမ်းတင်ပါသည်။ (Stock ဝယ်ယူမှု invoice များသည် <strong>Purchases</strong> tab မှ အလိုအလျောက် ဝင်ရောက်လာပါမည်။)</li>
+                <li><strong>Pay supplier</strong> (supplier row ပေါ်တွင်ရှိသည်) &rarr; Cash သို့မဟုတ် Bank မှ supplier သို့ ငွေပေးချေမှုကို မှတ်တမ်းတင်ပြီး ပေးရန်ကျန်ငွေကို လျှော့ချပေးပါသည်။</li>
+                <li><strong>Return purchase stock</strong> / <strong>Return stock…</strong> &rarr; warehouse ရှိ stock batch များကို supplier ထံ ပြန်အပ်ပြီး ပေးရန်ကျန် bill မှ လျှော့ချပေးပါသည် (သို့မဟုတ် Cash/Bank ထဲသို့ refund ငွေပြန်ဝင်မှုအဖြစ် မှတ်တမ်းတင်ပေးပါသည်)။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Inventory</h5>
+              <p class="mb-1"><strong>FIFO (First-In, First-Out)</strong> ကုန်ကျစရိတ်စနစ်ဖြင့် တွက်ချက်ထားသော လက်ကျန် stock တန်ဖိုးကို ပြသပေးပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>Correct shop count</strong> (Shop location အတွက်သာ) &rarr; ဆိုင်စင်ပေါ်ရှိ အမှန်တကယ် stock အရေအတွက်နှင့် စနစ်ထဲရှိ အရေအတွက် မကိုက်ညီပါက ဤခလုတ်ကိုနှိပ်၍ အရေအတွက်ကို ပြင်ဆင်နိုင်ပြီး inventory adjustment journal ကို အလိုအလျောက် စာရင်းသွင်းပေးပါမည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-0 small">
+              <h5 class="h6 mb-1">Invoices</h5>
+              <p class="mb-1"><strong>Sales</strong>, <strong>Sales Return</strong>, <strong>Purchase</strong> နှင့် <strong>Purchase Return</strong> စာရွက်စာတမ်းတိုင်း၏ ပြောင်းလဲ၍မရသော အမြဲတမ်းမိတ္တူ (frozen permanent copies) များကို သိမ်းဆည်းထားပါသည်။</p>
+              <ul class="mb-0">
+                <li><strong>View snapshot</strong> (invoice row ပေါ်တွင်ရှိသည်) &rarr; စတင်ဖန်တီးခဲ့စဉ်က အတိအကျ သိမ်းဆည်းထားသော invoice အသေးစိတ်ကို ဖွင့်ကြည့်နိုင်ပါသည် (နောက်ပိုင်းတွင် ကုန်ပစ္စည်းဈေးနှုန်းများ ပြောင်းလဲသွားသည့်တိုင် မူလအတိုင်း ရှိနေပါမည်)။</li>
+                <li><strong>PDF / Print</strong> သို့မဟုတ် <strong>Excel (XLSX)</strong> &rarr; သိမ်းဆည်းထားသော ထို invoice snapshot ကို export ထုတ်ပေးပါသည်။</li>
+              </ul>
+            </div>
+
+            <h4 class="h6 mt-4">၄။ လက်တွေ့အသုံးပြုပုံ ဥပမာများ (Example Use Cases — Step-by-Step)</h4>
+            <p class="small mb-2">နေ့စဉ်လုပ်ငန်းသုံး အဖြစ်အပျက်များအတွက် မည်သည့် location၊ tab နှင့် button ကို အသုံးပြုရမည်ကို အောက်ပါဥပမာများဖြင့် လေ့လာနိုင်ပါသည်။</p>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 1: Cash, Bank နှင့် Supplier Bill အဟောင်းဖြင့် First-Time Setup လုပ်ခြင်း</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> ယနေ့တွင် ဆိုင် cash drawer ထဲ၌ ငွေသား <strong>500,000</strong>၊ လုပ်ငန်း bank account ထဲ၌ <strong>3,000,000</strong> နှင့် ငွေမရှင်းရသေးသော supplier bill အဟောင်း <strong>800,000</strong> (<code>INV-OLD-01</code>) ရှိနေသည်ဆိုပါစို့။</p>
+              <ul class="mb-0">
+                <li><strong>Actual opening balances</strong> အောက်တွင် <strong>Add opening balance</strong> ကိုနှိပ်ပါ &rarr; <strong>CASH</strong> ကိုရွေးပါ &rarr; <strong>Debit</strong> တွင် <code>500,000</code> ရိုက်ထည့်ပါ။</li>
+                <li><strong>Add opening balance</strong> ကို ထပ်နှိပ်ပါ &rarr; <strong>BANK</strong> ကိုရွေးပါ &rarr; <strong>Debit</strong> တွင် <code>3,000,000</code> ရိုက်ထည့်ပါ။</li>
+                <li><strong>Opening supplier balances (Central Warehouse)</strong> အောက်တွင် <strong>Add opening supplier balance</strong> ကိုနှိပ်ပါ &rarr; supplier ကိုရွေးပြီး <code>INV-OLD-01</code> နှင့် <code>800,000</code> ရိုက်ထည့်ပါ။</li>
+                <li>အတည်ပြု checkbox နှစ်ခုလုံးကို အမှန်ခြစ်ပြီး <strong>Activate with reviewed balances</strong> ကိုနှိပ်ပါ။ လက်ရှိ stock၊ customer ကြွေးကျန်နှင့် Opening Equity များကို စနစ်က အလိုအလျောက် တွက်ချက်ထည့်သွင်းပေးပါမည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 2: Bank မှ လစဉ်ဆိုင်ခန်းငှားခ ပေးချေခြင်း (Expenses)</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> လစဉ်ဆိုင်ခန်းငှားခ <strong>450,000</strong> ကို bank transfer ဖြင့် ပေးချေလိုက်သည်ဆိုပါစို့။</p>
+              <ul class="mb-0">
+                <li><strong>Accounting location</strong> တွင် မိမိ၏ <strong>Shop</strong> ကိုရွေးပါ &rarr; <strong>Expenses</strong> tab ကိုဖွင့်ပါ &rarr; <strong>Record expense</strong> ကိုနှိပ်ပါ။</li>
+                <li>Rent expense account ကိုရွေးပါ၊ ငွေပေးချေသည့် account တွင် <strong>BANK</strong> ကိုရွေးပါ၊ <code>450,000</code> နှင့် မှတ်ချက် (ဥပမာ — <em>Monthly shop rent</em>) ရိုက်ထည့်ပြီး save လုပ်ပါ။</li>
+                <li><strong>Double Entry ရလဒ်:</strong> <strong>DR</strong> Rent Expense <code>450,000</code> / <strong>CR</strong> <strong>BANK</strong> <code>450,000</code>။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 3: ဆိုင်မှ ငွေသားကို Business Bank ထဲသို့ သွင်းခြင်း (Manual Journal)</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> ညနေဆိုင်ပိတ်ချိန်တွင် cash drawer ထဲမှ ငွေသား <strong>1,000,000</strong> ကို လုပ်ငန်း bank account ထဲသို့ ငွေသွင်း (deposit) လိုက်သည်ဆိုပါစို့။</p>
+              <ul class="mb-0">
+                <li><strong>Accounting location</strong> တွင် မိမိ၏ <strong>Shop</strong> ကိုရွေးပါ &rarr; <strong>Journals</strong> tab ကိုဖွင့်ပါ &rarr; <strong>New manual journal</strong> ကိုနှိပ်ပါ။</li>
+                <li>Line 1: <strong>BANK</strong> ကိုရွေးပြီး <strong>Debit</strong> တွင် <code>1,000,000</code> ထည့်ပါ။ Line 2: <strong>CASH</strong> ကိုရွေးပြီး <strong>Credit</strong> တွင် <code>1,000,000</code> ထည့်၍ save လုပ်ပါ။</li>
+                <li><strong>Double Entry ရလဒ်:</strong> <strong>DR</strong> <strong>BANK</strong> <code>1,000,000</code> / <strong>CR</strong> <strong>CASH</strong> <code>1,000,000</code> (Bank ငွေတိုးပြီး Cash ငွေလျော့သွားပါမည်)။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 4: အကြွေးဝယ်ထားသော Customer ထံမှ ငွေပြန်ကောက်ခံခြင်း (Receivables)</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> Credit sale ဖြင့် ဝယ်ယူထားသော customer သည် ယနေ့ ငွေသား <strong>120,000</strong> လာရောက်ပေးချေသည်ဆိုပါစို့။</p>
+              <ul class="mb-0">
+                <li>သက်ဆိုင်ရာ <strong>Shop</strong> ကိုရွေးပါ &rarr; <strong>Receivables</strong> tab ကိုဖွင့်ပါ &rarr; ထို customer row ပေါ်ရှိ <strong>Receive payment</strong> ကိုနှိပ်ပါ။</li>
+                <li><strong>CASH</strong> ကိုရွေးပြီး <code>120,000</code> ရိုက်ထည့်ကာ save လုပ်ပါ။ ကြွေးကျန်လျော့ကျသွားပြီး POS ရှိ <strong>Debts</strong> tab လည်း အလိုအလျောက် update ဖြစ်သွားပါမည်။</li>
+                <li><strong>Double Entry ရလဒ်:</strong> <strong>DR</strong> <strong>CASH</strong> <code>120,000</code> / <strong>CR</strong> <strong>AR</strong> (Accounts Receivable) <code>120,000</code>။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 5: Supplier Bill ငွေရှင်းခြင်းနှင့် ပျက်စီး Stock ပြန်အပ်ခြင်း (Payables)</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> Supplier invoice အတွက် Bank မှ <strong>600,000</strong> ငွေလွှဲပေးချေလိုလျှင် သို့မဟုတ် warehouse မှ ပျက်စီးပစ္စည်း 5 ခုကို supplier ထံ ပြန်အပ်လိုလျှင် —</p>
+              <ul class="mb-0">
+                <li><strong>Supplier ငွေရှင်းရန်:</strong> <strong>Central Warehouse</strong> ကိုရွေးပါ &rarr; <strong>Payables</strong> ကိုဖွင့်ပါ &rarr; supplier row ရှိ <strong>Pay supplier</strong> ကိုနှိပ်ပါ &rarr; <strong>BANK</strong> ကိုရွေးပြီး <code>600,000</code> save လုပ်ပါ (<strong>DR</strong> <strong>AP</strong> <code>600,000</code> / <strong>CR</strong> <strong>BANK</strong> <code>600,000</code>)။</li>
+                <li><strong>Stock ပြန်အပ်ရန်:</strong> <strong>Central Warehouse</strong> &rarr; <strong>Payables</strong> အောက်တွင် <strong>Return purchase stock</strong> / <strong>Return stock…</strong> ကိုနှိပ်ပြီး အရေအတွက် <code>5</code> ထည့်ပါက ပေးရန်ကျန် bill လျော့ကျသွားမည် (သို့မဟုတ် Cash/Bank refund ဝင်မည်) ဖြစ်ပြီး FIFO stock လည်း ညှိပေးပါမည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-2 small">
+              <h5 class="h6 mb-1">Example 6: ဆိုင်စင်ပေါ် Stock အရေအတွက် ညှိခြင်းနှင့် ပစ္စည်းကိရိယာအသစ် ဝယ်ယူခြင်း</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> စနစ်ထဲတွင် stock 20 ခုပြသော်လည်း အမှန်တကယ် စင်ပေါ်တွင် 18 ခုသာ ရှိနေလျှင် သို့မဟုတ် POS printer အသစ်တစ်လုံးကို ငွေသား <strong>250,000</strong> ဖြင့် ဝယ်ယူလိုက်လျှင် —</p>
+              <ul class="mb-0">
+                <li><strong>Stock အရေအတွက် ညှိရန်:</strong> မိမိ၏ <strong>Shop</strong> ကိုရွေးပါ &rarr; <strong>Inventory</strong> tab ကိုဖွင့်ပါ &rarr; <strong>Correct shop count</strong> ကိုနှိပ်ပြီး <code>18</code> ရိုက်ထည့်ပါ။ စနစ်က stock နှင့် adjustment journal ကို အလိုအလျောက် ပြင်ဆင်စာရင်းသွင်းပေးပါမည်။</li>
+                <li><strong>Printer အသစ် မှတ်ပုံတင်ရန်:</strong> မိမိ၏ <strong>Shop</strong> ကိုရွေးပါ &rarr; <strong>Assets</strong> tab ကိုဖွင့်ပါ &rarr; <strong>Register asset</strong> ကိုနှိပ်ပြီး Cash payment ဖြင့် <code>250,000</code> ထည့်သွင်းပါ။ နောက်ပိုင်းတွင် တန်ဖိုးလျော့ကျမှုအတွက် <strong>Depreciate…</strong> ကို အသုံးပြုနိုင်ပါသည်။</li>
+              </ul>
+            </div>
+
+            <div class="border rounded p-3 mb-0 small">
+              <h5 class="h6 mb-1">Example 7: စာရင်းမှတ်တမ်းမဖျက်ဘဲ အမှားပြင်ဆင်ခြင်း (Reverse &amp; Corrections)</h5>
+              <p class="mb-1"><strong>အခြေအနေ:</strong> ဆိုင်ခန်းငှားခ expense ကို မှားယွင်း၍ နှစ်ခါထည့်မိလျှင် သို့မဟုတ် setup လုပ်စဉ်က opening bank account တစ်ခု ကျန်ခဲ့ကြောင်း နောက်မှသိလျှင် —</p>
+              <ul class="mb-0">
+                <li><strong>မှားထည့်မိသော entry ကို ပယ်ဖျက်ရန်:</strong> <strong>Journals</strong> (သို့မဟုတ် <strong>Expenses</strong>) ကိုဖွင့်ပြီး မှားနေသော row ပေါ်ရှိ <strong>Reverse…</strong> ကိုနှိပ်ပါ။ Audit မှတ်တမ်း မပျက်စီးဘဲ ဆန့်ကျင်ဘက် entry တစ်ခုဖြင့် ချေဖျက်ပေးပါမည်။</li>
+                <li><strong>ကျန်ခဲ့သော setup balance ထည့်ရန်:</strong> <strong>Ledger governance &amp; safety tools</strong> ကိုဖွင့်ပြီး <strong>Correct activation balance</strong> (သို့မဟုတ် Central Warehouse အတွက် <strong>Add missed supplier balance</strong>) ကိုနှိပ်၍ ရက်စွဲတပ် ပြင်ဆင်ချက် entry သွင်းပါ။</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer justify-content-between">
+          <span class="small text-muted">English accounting terms are kept in the Burmese guide.</span>
           <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Got it</button>
         </div>
       </div>

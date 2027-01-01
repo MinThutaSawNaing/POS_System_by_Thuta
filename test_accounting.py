@@ -439,6 +439,41 @@ class AccountingTests(unittest.TestCase):
             current['role'] = 'cashier'
         self.assertEqual(self.client.get('/api/accounting/status').status_code, 401)
 
+    def test_accounting_guide_pdf_download_before_and_after_activation(self):
+        # Works before accounting activation (setup=True) on a fresh unconfigured app.
+        fresh_app, _fresh_db, _fresh_service, _fresh_models, fresh_f = build_app()
+        fresh_client = fresh_app.test_client()
+        with fresh_client.session_transaction() as current:
+            current['user_id'] = fresh_f['user'].id
+            current['role'] = 'manager'
+            current['username'] = fresh_f['user'].username
+            current['branch_id'] = fresh_f['branch'].id
+        for lang, expected_name in (
+            ('en', 'Accounting_User_Guide_English.pdf'),
+            ('my', 'Accounting_User_Guide_Burmese.pdf'),
+            ('both', 'Accounting_User_Guide_English_Burmese.pdf'),
+            (None, 'Accounting_User_Guide_English_Burmese.pdf'),
+        ):
+            qs = {'pos_user_id': str(fresh_f['user'].id), 'pos_role': 'manager'}
+            if lang is not None:
+                qs['lang'] = lang
+            res = fresh_client.get('/api/accounting/guide/pdf', query_string=qs)
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.mimetype, 'application/pdf')
+            self.assertTrue(res.data.startswith(b'%PDF'))
+            self.assertIn('attachment;', res.headers['Content-Disposition'])
+            self.assertIn(expected_name, res.headers['Content-Disposition'])
+            self.assertEqual(res.headers['Cache-Control'], 'no-store')
+
+        # Also works after activation on self.client and rejects invalid languages/anonymous access.
+        ok = self.client.get('/api/accounting/guide/pdf', query_string={'lang': 'my'})
+        self.assertEqual(ok.status_code, 200)
+        self.assertTrue(ok.data.startswith(b'%PDF'))
+        bad = self.client.get('/api/accounting/guide/pdf', query_string={'lang': 'fr'})
+        self.assertEqual(bad.status_code, 400)
+        anon = self.app.test_client()
+        self.assertEqual(anon.get('/api/accounting/guide/pdf?lang=en').status_code, 401)
+
     def _sale(self, *, product=None, quantity=3, total=33, tax=3):
         product = product or self.f['product']
         sale = self.models['Sale'](transaction_id='S-' + uuid.uuid4().hex, branch_id=self.f['branch'].id,
