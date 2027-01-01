@@ -1566,6 +1566,36 @@
           max-width: none;
         }
 
+        .mobile-bottom-nav,
+        .mobile-tab-menu-sheet {
+          --mobile-nav-accent: var(--accent);
+          --mobile-nav-accent-hover: var(--accent-hover);
+          --mobile-nav-accent-pressed: var(--accent-pressed);
+          --mobile-nav-accent-icon: #78a9ff;
+          --mobile-nav-accent-soft: rgba(15, 98, 254, 0.22);
+          --mobile-nav-accent-shadow: rgba(15, 98, 254, 0.42);
+        }
+
+        .mobile-bottom-nav[data-mobile-nav-role="cashier"],
+        .mobile-tab-menu-sheet[data-mobile-nav-role="cashier"] {
+          --mobile-nav-accent: #0d9488;
+          --mobile-nav-accent-hover: #0f766e;
+          --mobile-nav-accent-pressed: #115e59;
+          --mobile-nav-accent-icon: #5eead4;
+          --mobile-nav-accent-soft: rgba(13, 148, 136, 0.24);
+          --mobile-nav-accent-shadow: rgba(13, 148, 136, 0.42);
+        }
+
+        .mobile-bottom-nav[data-mobile-nav-role="accounting"],
+        .mobile-tab-menu-sheet[data-mobile-nav-role="accounting"] {
+          --mobile-nav-accent: #107c41;
+          --mobile-nav-accent-hover: #0c5f32;
+          --mobile-nav-accent-pressed: #084825;
+          --mobile-nav-accent-icon: #6ee7b7;
+          --mobile-nav-accent-soft: rgba(16, 124, 65, 0.24);
+          --mobile-nav-accent-shadow: rgba(16, 124, 65, 0.42);
+        }
+
         .mobile-bottom-nav {
           display: grid;
           grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 74px minmax(0, 1fr) minmax(0, 1fr);
@@ -1641,11 +1671,11 @@
         }
 
         .mobile-nav-item.active::before {
-          background-color: var(--accent);
+          background-color: var(--mobile-nav-accent);
         }
 
         .mobile-nav-item.active i {
-          color: #78a9ff;
+          color: var(--mobile-nav-accent-icon);
         }
 
         .mobile-nav-item:focus-visible,
@@ -1653,7 +1683,7 @@
         .mobile-tab-tile:focus-visible,
         .mobile-tab-menu-close:focus-visible,
         .mobile-tab-footer-btn:focus-visible {
-          outline: 2px solid #78a9ff;
+          outline: 2px solid var(--mobile-nav-accent-icon);
           outline-offset: 2px;
         }
 
@@ -1677,28 +1707,28 @@
           margin-top: -22px;
           border-radius: 50%;
           border: 4px solid var(--sidebar-bg);
-          background-color: var(--accent);
+          background-color: var(--mobile-nav-accent);
           color: #ffffff;
           font-size: 1.35rem;
           line-height: 1;
           cursor: pointer;
           touch-action: manipulation;
-          box-shadow: 0 6px 16px rgba(15, 98, 254, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.14);
+          box-shadow: 0 6px 16px var(--mobile-nav-accent-shadow), 0 0 0 1px rgba(255, 255, 255, 0.14);
           transition: transform 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease;
         }
 
         .mobile-nav-center-btn:hover {
-          background-color: var(--accent-hover);
+          background-color: var(--mobile-nav-accent-hover);
         }
 
         .mobile-nav-center-btn:active {
           transform: scale(0.95);
-          background-color: var(--accent-pressed);
+          background-color: var(--mobile-nav-accent-pressed);
         }
 
         .mobile-nav-center-btn.is-open {
           background-color: var(--gray-90);
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 2px var(--accent);
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 0 0 2px var(--mobile-nav-accent);
         }
 
         .mobile-nav-center-btn.has-active-tab:not(.is-open)::after {
@@ -1709,8 +1739,21 @@
           width: 10px;
           height: 10px;
           border-radius: 50%;
-          background-color: #42be65;
-          border: 2px solid var(--accent);
+          background-color: #ffffff;
+          border: 2px solid var(--mobile-nav-accent);
+        }
+
+        .mobile-role-badge {
+          display: inline-flex;
+          align-items: center;
+          padding: 1px 7px;
+          border-radius: 999px;
+          font-size: 0.66rem;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          text-transform: uppercase;
+          color: #ffffff;
+          background-color: var(--mobile-nav-accent);
         }
 
         .mobile-nav-center-label {
@@ -1959,14 +2002,14 @@
         }
 
         .mobile-tab-tile.active {
-          background-color: rgba(15, 98, 254, 0.22);
-          border-color: var(--accent);
+          background-color: var(--mobile-nav-accent-soft);
+          border-color: var(--mobile-nav-accent);
           color: #ffffff;
           font-weight: 600;
         }
 
         .mobile-tab-tile.active i {
-          color: #78a9ff;
+          color: var(--mobile-nav-accent-icon);
         }
 
         .mobile-tab-menu-footer {
@@ -10755,7 +10798,7 @@
       </div>
     </div>
 
-    <!-- Mobile Bottom Navigation Bar & Center Circle "All Tabs" Sheet (< 992px) -->
+    <!-- Role-Separated Mobile Bottom Navigation Bar & Center Circle Menu (< 992px) -->
     <div
       class="mobile-tab-menu-backdrop"
       id="mobile-tab-menu-backdrop"
@@ -10765,9 +10808,10 @@
     <div
       class="mobile-tab-menu-sheet"
       id="mobile-tab-menu-sheet"
+      data-mobile-nav-role="{{ session.role }}"
       role="dialog"
       aria-modal="true"
-      aria-label="All navigation tabs"
+      aria-label="{% if session.role == 'accounting' %}Accounting books and navigation{% elif session.role == 'cashier' %}Cashier workspace tabs{% else %}All navigation tabs{% endif %}"
       aria-hidden="true"
     >
       <div class="mobile-tab-menu-handle" aria-hidden="true"></div>
@@ -10777,6 +10821,7 @@
           <div class="mobile-tab-menu-identity">
             <div class="mobile-tab-menu-title" id="mobile-menu-pos-name">{{ pos_name }}</div>
             <div class="mobile-tab-menu-meta">
+              <span class="mobile-role-badge" id="mobile-menu-role-badge">{% if session.role == 'accounting' %}Accounting{% elif session.role == 'cashier' %}Cashier{% elif session.role == 'boss' %}Boss{% else %}Manager{% endif %}</span>
               <span id="mobile-menu-username">{{ session.username }}</span>
               <span class="mobile-status-pill status-online" id="mobile-connection-status-pill">
                 <span class="status-dot" aria-hidden="true"></span>
@@ -10789,18 +10834,18 @@
           type="button"
           class="mobile-tab-menu-close"
           id="mobile-tab-menu-close"
-          aria-label="Close all tabs menu"
+          aria-label="Close navigation menu"
         >
           <i class="bi bi-x-lg" aria-hidden="true"></i>
         </button>
       </div>
       <div class="mobile-tab-menu-body" id="mobile-tab-menu-body">
         <div id="mobile-tab-menu-more-wrap">
-          <div class="mobile-tab-group-label" id="mobile-tab-more-label">More Tabs</div>
+          <div class="mobile-tab-group-label" id="mobile-tab-more-label">{% if session.role == 'accounting' %}Accounting Books{% elif session.role == 'cashier' %}Cashier Tabs{% else %}More Tabs{% endif %}</div>
           <div class="mobile-tab-grid" id="mobile-tab-menu-more-grid"></div>
         </div>
         <div id="mobile-tab-menu-pinned-wrap">
-          <div class="mobile-tab-group-label" id="mobile-tab-pinned-label">Quick Bar</div>
+          <div class="mobile-tab-group-label" id="mobile-tab-pinned-label">{% if session.role == 'accounting' %}Accounting Bar{% elif session.role == 'cashier' %}Cashier Bar{% else %}Quick Bar{% endif %}</div>
           <div class="mobile-tab-grid mobile-tab-grid-pinned" id="mobile-tab-menu-pinned-grid"></div>
         </div>
       </div>
@@ -10826,13 +10871,98 @@
       </div>
     </div>
 
+    {% if session.role == 'accounting' %}
+    <!-- Accounting Role Mobile Bottom Navigation Bar -->
     <nav
       class="mobile-bottom-nav"
       id="mobile-bottom-nav"
-      aria-label="Mobile navigation"
+      data-mobile-nav-role="accounting"
+      aria-label="Accounting mobile navigation"
     >
-      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-0" data-mobile-slot="0"></button>
-      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-1" data-mobile-slot="1"></button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-0" data-mobile-slot="0" data-mobile-section="accounting" aria-label="Accounting">
+        <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Accounting</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-1" data-mobile-slot="1" data-mobile-section="reports" aria-label="Reports">
+        <i class="bi bi-graph-up" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Reports</span>
+      </button>
+      <div class="mobile-nav-center-slot" id="mobile-nav-center-slot">
+        <button
+          type="button"
+          class="mobile-nav-center-btn"
+          id="mobile-nav-center-btn"
+          aria-label="Accounting books"
+          aria-expanded="false"
+          aria-controls="mobile-tab-menu-sheet"
+        >
+          <i class="bi bi-journals" id="mobile-nav-center-icon" aria-hidden="true"></i>
+        </button>
+        <span class="mobile-nav-center-label" id="mobile-nav-center-label">Books</span>
+      </div>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-2" data-mobile-slot="2" data-mobile-section="sales" aria-label="Sales">
+        <i class="bi bi-receipt" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Sales</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-3" data-mobile-slot="3" data-mobile-section="returns" aria-label="Returns">
+        <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Returns</span>
+      </button>
+    </nav>
+    {% elif session.role == 'cashier' %}
+    <!-- Cashier Role Mobile Bottom Navigation Bar -->
+    <nav
+      class="mobile-bottom-nav"
+      id="mobile-bottom-nav"
+      data-mobile-nav-role="cashier"
+      aria-label="Cashier mobile navigation"
+    >
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-0" data-mobile-slot="0" data-mobile-section="pos" aria-label="POS">
+        <i class="bi bi-cash-coin" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">POS</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-1" data-mobile-slot="1" data-mobile-section="sales" aria-label="Sales">
+        <i class="bi bi-receipt" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Sales</span>
+      </button>
+      <div class="mobile-nav-center-slot" id="mobile-nav-center-slot">
+        <button
+          type="button"
+          class="mobile-nav-center-btn"
+          id="mobile-nav-center-btn"
+          aria-label="More cashier tabs"
+          aria-expanded="false"
+          aria-controls="mobile-tab-menu-sheet"
+        >
+          <i class="bi bi-grid-fill" id="mobile-nav-center-icon" aria-hidden="true"></i>
+        </button>
+        <span class="mobile-nav-center-label" id="mobile-nav-center-label">More</span>
+      </div>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-2" data-mobile-slot="2" data-mobile-section="products" aria-label="Products">
+        <i class="bi bi-box-seam" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Products</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-3" data-mobile-slot="3" data-mobile-section="shifts" aria-label="Shifts">
+        <i class="bi bi-clock-history" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Shifts</span>
+      </button>
+    </nav>
+    {% else %}
+    <!-- Manager / Boss Role Mobile Bottom Navigation Bar -->
+    <nav
+      class="mobile-bottom-nav"
+      id="mobile-bottom-nav"
+      data-mobile-nav-role="{{ session.role }}"
+      aria-label="Management mobile navigation"
+    >
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-0" data-mobile-slot="0" data-mobile-section="reports" aria-label="Reports">
+        <i class="bi bi-graph-up" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Reports</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-1" data-mobile-slot="1" data-mobile-section="pos" aria-label="POS">
+        <i class="bi bi-cash-coin" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">POS</span>
+      </button>
       <div class="mobile-nav-center-slot" id="mobile-nav-center-slot">
         <button
           type="button"
@@ -10846,9 +10976,16 @@
         </button>
         <span class="mobile-nav-center-label" id="mobile-nav-center-label">All</span>
       </div>
-      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-2" data-mobile-slot="2"></button>
-      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-3" data-mobile-slot="3"></button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-2" data-mobile-slot="2" data-mobile-section="sales" aria-label="Sales">
+        <i class="bi bi-receipt" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Sales</span>
+      </button>
+      <button type="button" class="mobile-nav-item" id="mobile-nav-slot-3" data-mobile-slot="3" data-mobile-section="products" aria-label="Products">
+        <i class="bi bi-box-seam" aria-hidden="true"></i>
+        <span class="mobile-nav-item-label">Products</span>
+      </button>
     </nav>
+    {% endif %}
 
     <script src="/public/vendor/bootstrap/bootstrap.bundle.min.js"></script>
     <script src="/public/offline-checkout.js"></script>
@@ -17692,20 +17829,86 @@
         if (legacyHint) legacyHint.remove();
       }
 
-      // Mobile Bottom Navigation Bar + Center Circle "All Tabs" Menu (< 992px)
+      // Role-Separated Mobile Bottom Navigation Bar + Center Circle Menu (< 992px)
       let mobilePinnedSections = [];
       let mobileTabMenuOpen = false;
       let mobileBottomNavInitialized = false;
 
-      function getMobilePrimarySectionOrder() {
+      function getMobileNavRoleConfig() {
         const role = String(typeof CURRENT_USER_ROLE !== "undefined" ? CURRENT_USER_ROLE : "").toLowerCase();
         if (role === "accounting") {
-          return ["accounting", "reports", "sales", "returns"];
+          return {
+            roleKey: "accounting",
+            badgeLabel: "Accounting",
+            primarySections: ["accounting", "reports", "sales", "returns"],
+            centerIcon: "bi bi-journals",
+            centerLabelKey: "mobileBooks",
+            centerAriaOpen: "Close accounting books menu",
+            centerAriaClosed: "Accounting books",
+            moreHeadingKey: "mobileAccountingBooks",
+            pinnedHeadingKey: "mobileAccountingBar",
+            useAccountingBooksInMenu: true,
+          };
         }
         if (role === "cashier") {
-          return ["pos", "sales", "products", "shifts"];
+          return {
+            roleKey: "cashier",
+            badgeLabel: "Cashier",
+            primarySections: ["pos", "sales", "products", "shifts"],
+            centerIcon: "bi bi-grid-fill",
+            centerLabelKey: "mobileMore",
+            centerAriaOpen: "Close cashier tabs menu",
+            centerAriaClosed: "More cashier tabs",
+            moreHeadingKey: "mobileCashierTabs",
+            pinnedHeadingKey: "mobileCashierBar",
+            useAccountingBooksInMenu: false,
+          };
         }
-        return ["reports", "pos", "sales", "products"];
+        return {
+          roleKey: role === "boss" ? "boss" : "manager",
+          badgeLabel: role === "boss" ? "Boss" : "Manager",
+          primarySections: ["reports", "pos", "sales", "products"],
+          centerIcon: "bi bi-grid-fill",
+          centerLabelKey: "mobileAll",
+          centerAriaOpen: "Close all tabs menu",
+          centerAriaClosed: "All tabs",
+          moreHeadingKey: "mobileMoreTabs",
+          pinnedHeadingKey: "mobileQuickBar",
+          useAccountingBooksInMenu: false,
+        };
+      }
+
+      function getMobilePrimarySectionOrder() {
+        return getMobileNavRoleConfig().primarySections;
+      }
+
+      function getAuthorizedAccountingBooks() {
+        const books = [];
+        document.querySelectorAll("#accounting-tabs [data-accounting-tab]").forEach((btn) => {
+          const key = btn.getAttribute("data-accounting-tab");
+          if (!key) return;
+          const iconEl = btn.querySelector("i");
+          const iconClass = iconEl ? iconEl.className : "bi bi-journal-text";
+          const label = (btn.textContent || "").replace(/\s+/g, " ").trim() || key;
+          const active = btn.classList.contains("active") || btn.getAttribute("aria-selected") === "true";
+          books.push({ key, label, iconClass, active });
+        });
+        return books;
+      }
+
+      function createMobileAccountingBookTile(book) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "mobile-tab-tile" + (book.active ? " active" : "");
+        btn.dataset.mobileAccountingTab = book.key;
+        if (book.active) btn.setAttribute("aria-current", "page");
+        const icon = document.createElement("i");
+        icon.className = book.iconClass;
+        icon.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = book.label;
+        btn.append(icon, label);
+        return btn;
       }
 
       function getAuthorizedMobileTabs() {
@@ -17760,18 +17963,26 @@
 
       function renderMobileBottomNav() {
         const nav = document.getElementById("mobile-bottom-nav");
+        const sheet = document.getElementById("mobile-tab-menu-sheet");
         const moreGrid = document.getElementById("mobile-tab-menu-more-grid");
         const moreWrap = document.getElementById("mobile-tab-menu-more-wrap");
         const pinnedGrid = document.getElementById("mobile-tab-menu-pinned-grid");
         const pinnedWrap = document.getElementById("mobile-tab-menu-pinned-wrap");
         if (!nav || !moreGrid || !pinnedGrid) return;
 
+        const roleConfig = getMobileNavRoleConfig();
+        nav.setAttribute("data-mobile-nav-role", roleConfig.roleKey);
+        if (sheet) sheet.setAttribute("data-mobile-nav-role", roleConfig.roleKey);
+
+        const roleBadge = document.getElementById("mobile-menu-role-badge");
+        if (roleBadge) roleBadge.textContent = roleConfig.badgeLabel;
+
         const allTabs = getAuthorizedMobileTabs();
         const bySection = new Map(allTabs.map((tab) => [tab.section, tab]));
         const pinnedTabs = [];
         const pinnedSet = new Set();
 
-        getMobilePrimarySectionOrder().forEach((sec) => {
+        roleConfig.primarySections.forEach((sec) => {
           if (pinnedTabs.length < 4 && bySection.has(sec) && !pinnedSet.has(sec)) {
             pinnedTabs.push(bySection.get(sec));
             pinnedSet.add(sec);
@@ -17808,21 +18019,31 @@
           slotBtn.replaceChildren(icon, span);
         }
 
-        const moreTabs = allTabs.filter((tab) => !pinnedSet.has(tab.section));
-        moreGrid.replaceChildren(...moreTabs.map(createMobileTabTile));
-        if (moreWrap) moreWrap.hidden = moreTabs.length === 0;
+        if (roleConfig.useAccountingBooksInMenu) {
+          const books = getAuthorizedAccountingBooks();
+          moreGrid.replaceChildren(...books.map(createMobileAccountingBookTile));
+          if (moreWrap) moreWrap.hidden = books.length === 0;
+        } else {
+          const moreTabs = allTabs.filter((tab) => !pinnedSet.has(tab.section));
+          moreGrid.replaceChildren(...moreTabs.map(createMobileTabTile));
+          if (moreWrap) moreWrap.hidden = moreTabs.length === 0;
+        }
 
         pinnedGrid.replaceChildren(...pinnedTabs.map(createMobileTabTile));
         if (pinnedWrap) pinnedWrap.hidden = pinnedTabs.length === 0;
 
+        const centerIcon = document.getElementById("mobile-nav-center-icon");
+        const centerBtn = document.getElementById("mobile-nav-center-btn");
         const centerLabel = document.getElementById("mobile-nav-center-label");
         const moreLabel = document.getElementById("mobile-tab-more-label");
         const pinnedLabel = document.getElementById("mobile-tab-pinned-label");
         const logoutLabel = document.getElementById("mobile-menu-logout-label");
         const tr = typeof t === "function" ? t : (k) => k;
-        if (centerLabel) centerLabel.textContent = tr("mobileAll");
-        if (moreLabel) moreLabel.textContent = tr("mobileMoreTabs");
-        if (pinnedLabel) pinnedLabel.textContent = tr("mobileQuickBar");
+        if (centerIcon && !mobileTabMenuOpen) centerIcon.className = roleConfig.centerIcon;
+        if (centerBtn && !mobileTabMenuOpen) centerBtn.setAttribute("aria-label", roleConfig.centerAriaClosed);
+        if (centerLabel) centerLabel.textContent = tr(roleConfig.centerLabelKey);
+        if (moreLabel) moreLabel.textContent = tr(roleConfig.moreHeadingKey);
+        if (pinnedLabel) pinnedLabel.textContent = tr(roleConfig.pinnedHeadingKey);
         if (logoutLabel) logoutLabel.textContent = tr("logout");
 
         const activeSec = typeof currentSection === "string" ? currentSection : "";
@@ -17832,6 +18053,7 @@
       function syncMobileBottomNav(sectionId) {
         const activeId = sectionId || (typeof currentSection === "string" ? currentSection : "");
         const isPinnedActive = mobilePinnedSections.includes(activeId);
+        const roleConfig = getMobileNavRoleConfig();
 
         document.querySelectorAll("#mobile-bottom-nav .mobile-nav-item").forEach((btn) => {
           const isActive = Boolean(activeId) && btn.dataset.mobileSection === activeId;
@@ -17840,12 +18062,23 @@
           else btn.removeAttribute("aria-current");
         });
 
-        document.querySelectorAll("#mobile-tab-menu-sheet .mobile-tab-tile").forEach((tile) => {
+        document.querySelectorAll("#mobile-tab-menu-sheet .mobile-tab-tile[data-mobile-section]").forEach((tile) => {
           const isActive = Boolean(activeId) && tile.dataset.mobileSection === activeId;
           tile.classList.toggle("active", isActive);
           if (isActive) tile.setAttribute("aria-current", "page");
           else tile.removeAttribute("aria-current");
         });
+
+        if (roleConfig.useAccountingBooksInMenu) {
+          const activeBookBtn = document.querySelector("#accounting-tabs [data-accounting-tab].active");
+          const activeBookKey = activeBookBtn ? activeBookBtn.getAttribute("data-accounting-tab") : "";
+          document.querySelectorAll("#mobile-tab-menu-sheet .mobile-tab-tile[data-mobile-accounting-tab]").forEach((tile) => {
+            const isActive = activeId === "accounting" && Boolean(activeBookKey) && tile.dataset.mobileAccountingTab === activeBookKey;
+            tile.classList.toggle("active", isActive);
+            if (isActive) tile.setAttribute("aria-current", "page");
+            else tile.removeAttribute("aria-current");
+          });
+        }
 
         const centerBtn = document.getElementById("mobile-nav-center-btn");
         const centerSlot = document.getElementById("mobile-nav-center-slot");
@@ -17857,6 +18090,7 @@
       function setMobileTabMenuOpen(open) {
         const nextOpen = Boolean(open);
         mobileTabMenuOpen = nextOpen;
+        const roleConfig = getMobileNavRoleConfig();
         const sheet = document.getElementById("mobile-tab-menu-sheet");
         const backdrop = document.getElementById("mobile-tab-menu-backdrop");
         const centerBtn = document.getElementById("mobile-nav-center-btn");
@@ -17874,13 +18108,13 @@
         if (centerBtn) {
           centerBtn.classList.toggle("is-open", nextOpen);
           centerBtn.setAttribute("aria-expanded", String(nextOpen));
-          centerBtn.setAttribute("aria-label", nextOpen ? "Close all tabs menu" : "All tabs");
+          centerBtn.setAttribute("aria-label", nextOpen ? roleConfig.centerAriaOpen : roleConfig.centerAriaClosed);
         }
         if (centerSlot) {
           centerSlot.classList.toggle("is-open", nextOpen);
         }
         if (centerIcon) {
-          centerIcon.className = nextOpen ? "bi bi-x-lg" : "bi bi-grid-fill";
+          centerIcon.className = nextOpen ? "bi bi-x-lg" : roleConfig.centerIcon;
         }
       }
 
@@ -17943,11 +18177,28 @@
 
         if (sheet) {
           sheet.addEventListener("click", (event) => {
+            const bookTile = event.target.closest(".mobile-tab-tile[data-mobile-accounting-tab]");
+            if (bookTile) {
+              const bookKey = bookTile.dataset.mobileAccountingTab;
+              closeMobileTabMenu();
+              showSection("accounting");
+              const bookBtn = document.getElementById(`accounting-tab-${bookKey}`);
+              if (bookBtn) bookBtn.click();
+              syncMobileBottomNav("accounting");
+              return;
+            }
             const tile = event.target.closest(".mobile-tab-tile[data-mobile-section]");
             if (!tile) return;
             const targetSection = tile.dataset.mobileSection;
             closeMobileTabMenu();
             if (targetSection) showSection(targetSection);
+          });
+        }
+
+        const accountingTabsStrip = document.getElementById("accounting-tabs");
+        if (accountingTabsStrip) {
+          accountingTabsStrip.addEventListener("click", () => {
+            setTimeout(() => syncMobileBottomNav(currentSection), 0);
           });
         }
 
@@ -19262,8 +19513,14 @@
           settings: "Settings",
           logout: "Logout",
           mobileAll: "All",
+          mobileMore: "More",
+          mobileBooks: "Books",
           mobileMoreTabs: "More Tabs",
+          mobileCashierTabs: "Cashier Tabs",
+          mobileAccountingBooks: "Accounting Books",
           mobileQuickBar: "Quick Bar",
+          mobileCashierBar: "Cashier Bar",
+          mobileAccountingBar: "Accounting Bar",
           
           // Dashboard
           todaysSales: "Today's Sales",
@@ -19392,8 +19649,14 @@
           settings: "ဆက်တင်များ",
           logout: "ထွက်ရန်",
           mobileAll: "အားလုံး",
+          mobileMore: "အခြား",
+          mobileBooks: "စာရင်းများ",
           mobileMoreTabs: "အခြားတဘ်များ",
+          mobileCashierTabs: "ငွေကိုင်တဘ်များ",
+          mobileAccountingBooks: "စာရင်းစာအုပ်များ",
           mobileQuickBar: "အဓိကတဘ်များ",
+          mobileCashierBar: "ငွေကိုင်ဘား",
+          mobileAccountingBar: "စာရင်းဘား",
           
           // Dashboard
           todaysSales: "ယနေ့ရောင်းရာ",

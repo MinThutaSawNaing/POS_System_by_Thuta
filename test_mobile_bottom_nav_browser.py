@@ -30,7 +30,7 @@ def _extract_mobile_nav_harness(role: str) -> str:
         rendered.index("<!-- Sidebar Overlay for Mobile -->") : rendered.index("<!-- Main Content -->")
     ]
     mobile_nav_html = rendered[
-        rendered.index("<!-- Mobile Bottom Navigation Bar") : rendered.index(
+        rendered.index("<!-- Role-Separated Mobile Bottom Navigation Bar") : rendered.index(
             '<script src="/public/vendor/bootstrap/bootstrap.bundle.min.js"></script>'
         )
     ]
@@ -39,7 +39,10 @@ def _extract_mobile_nav_harness(role: str) -> str:
         _function(source, name)
         for name in (
             "initSidebarSwipeGestures",
+            "getMobileNavRoleConfig",
             "getMobilePrimarySectionOrder",
+            "getAuthorizedAccountingBooks",
+            "createMobileAccountingBookTile",
             "getAuthorizedMobileTabs",
             "syncMobileConnectionStatus",
             "createMobileTabTile",
@@ -52,7 +55,12 @@ def _extract_mobile_nav_harness(role: str) -> str:
             "initMobileBottomNav",
         )
     )
-    return styles, sidebar_html, mobile_nav_html, js_helpers
+    accounting_tabs_html = ""
+    if role == "accounting" and 'id="accounting-tabs"' in rendered:
+        accounting_tabs_html = rendered[
+            rendered.index('<div id="accounting-tabs"') : rendered.index('<div id="accounting-panel"')
+        ]
+    return styles, sidebar_html, mobile_nav_html, js_helpers, accounting_tabs_html
 
 
 def test_left_edge_swipe_conflict_is_removed():
@@ -65,20 +73,49 @@ def test_left_edge_swipe_conflict_is_removed():
     assert 'viewport-fit=cover' in source
 
 
+def test_mobile_bottom_nav_is_server_separated_by_role():
+    for role, expected_slots, expected_center_label, expected_badge in (
+        ("boss", ["reports", "pos", "sales", "products"], "All", "Boss"),
+        ("manager", ["reports", "pos", "sales", "products"], "All", "Manager"),
+        ("cashier", ["pos", "sales", "products", "shifts"], "More", "Cashier"),
+        ("accounting", ["accounting", "reports", "sales", "returns"], "Books", "Accounting"),
+    ):
+        html = _render_dashboard_shell(role)
+        nav_block = html[
+            html.index('<!-- Role-Separated Mobile Bottom Navigation Bar') : html.index(
+                '<script src="/public/vendor/bootstrap/bootstrap.bundle.min.js"></script>'
+            )
+        ]
+        assert f'data-mobile-nav-role="{role}"' in nav_block
+        assert f'>{expected_badge}</span>' in nav_block
+        assert f'id="mobile-nav-center-label">{expected_center_label}</span>' in nav_block
+        for idx, sec in enumerate(expected_slots):
+            assert f'id="mobile-nav-slot-{idx}" data-mobile-slot="{idx}" data-mobile-section="{sec}"' in nav_block
+        if role == "cashier":
+            assert 'data-mobile-section="accounting"' not in nav_block
+            assert 'data-mobile-section="settings"' not in nav_block
+            assert 'bi-journals' not in nav_block
+        elif role == "accounting":
+            assert 'data-mobile-section="pos"' not in nav_block
+            assert 'data-mobile-section="shifts"' not in nav_block
+            assert 'bi-journals' in nav_block
+
+
 @pytest.mark.skipif(not BROWSER, reason="Local Chrome/Chromium/Edge required")
 @pytest.mark.parametrize(
-    "role,expected_pinned,expected_more_sample",
+    "role,expected_pinned,expected_more_sample,expected_center_label,expected_accent",
     [
-        ("manager", ["reports", "pos", "sales", "products"], ["dashboard", "branch-inventory", "categories", "warehouse", "settings"]),
-        ("cashier", ["pos", "sales", "products", "shifts"], ["branch-inventory", "categories", "returns", "deliveries"]),
-        ("accounting", ["accounting", "reports", "sales", "returns"], []),
+        ("boss", ["reports", "pos", "sales", "products"], ["dashboard", "branch-inventory", "categories", "warehouse", "settings"], "All", "rgb(15, 98, 254)"),
+        ("manager", ["reports", "pos", "sales", "products"], ["dashboard", "branch-inventory", "categories", "warehouse", "settings"], "All", "rgb(15, 98, 254)"),
+        ("cashier", ["pos", "sales", "products", "shifts"], ["cashier_report", "branch-inventory", "categories", "returns", "deliveries", "reports"], "More", "rgb(13, 148, 136)"),
+        ("accounting", ["accounting", "reports", "sales", "returns"], [], "Books", "rgb(16, 124, 65)"),
     ],
 )
 @pytest.mark.parametrize("width,height", [(390, 844), (360, 740), (768, 1024), (1440, 900)])
 def test_mobile_bottom_nav_layout_and_circle_menu(
-    tmp_path, role, expected_pinned, expected_more_sample, width, height
+    tmp_path, role, expected_pinned, expected_more_sample, expected_center_label, expected_accent, width, height
 ):
-    styles, sidebar_html, mobile_nav_html, js_helpers = _extract_mobile_nav_harness(role)
+    styles, sidebar_html, mobile_nav_html, js_helpers, accounting_tabs_html = _extract_mobile_nav_harness(role)
     css = (ROOT / "public/vendor/bootstrap/bootstrap.min.css").read_text(encoding="utf-8")
     icons = (ROOT / "public/vendor/bootstrap-icons/bootstrap-icons.css").read_text(encoding="utf-8")
 
@@ -102,6 +139,16 @@ function hasCapability(cap) {{
 }}
 let currentSection = {expected_pinned[0]!r};
 const visitedSections = [];
+let clickedAccountingBook = null;
+document.querySelectorAll("#accounting-tabs [data-accounting-tab]").forEach((btn) => {{
+  btn.addEventListener("click", () => {{
+    clickedAccountingBook = btn.getAttribute("data-accounting-tab");
+    document.querySelectorAll("#accounting-tabs [data-accounting-tab]").forEach((b) => {{
+      b.classList.toggle("active", b === btn);
+      b.setAttribute("aria-selected", String(b === btn));
+    }});
+  }});
+}});
 function showSection(sectionId) {{
   currentSection = sectionId;
   visitedSections.push(sectionId);
@@ -109,7 +156,18 @@ function showSection(sectionId) {{
   closeMobileTabMenu();
 }}
 function t(key) {{
-  return ({{ mobileAll: "All", mobileMoreTabs: "More Tabs", mobileQuickBar: "Quick Bar", logout: "Logout" }})[key] || key;
+  return ({{
+    mobileAll: "All",
+    mobileMore: "More",
+    mobileBooks: "Books",
+    mobileMoreTabs: "More Tabs",
+    mobileCashierTabs: "Cashier Tabs",
+    mobileAccountingBooks: "Accounting Books",
+    mobileQuickBar: "Quick Bar",
+    mobileCashierBar: "Cashier Bar",
+    mobileAccountingBar: "Accounting Bar",
+    logout: "Logout"
+  }})[key] || key;
 }}
 function handleLogoutClick(e) {{ e.preventDefault(); return false; }}
 
@@ -137,6 +195,7 @@ function check(ok, msg) {{ if (!ok) throw new Error(msg); }}
   const nav = document.getElementById("mobile-bottom-nav");
   const sidebar = document.getElementById("sidebar");
   const centerBtn = document.getElementById("mobile-nav-center-btn");
+  const centerLabel = document.getElementById("mobile-nav-center-label");
   const sheet = document.getElementById("mobile-tab-menu-sheet");
   const backdrop = document.getElementById("mobile-tab-menu-backdrop");
 
@@ -150,9 +209,13 @@ function check(ok, msg) {{ if (!ok) throw new Error(msg); }}
     return;
   }}
 
-  // Mobile / tablet (< 992px): bottom bar must be visible with 2 left + center circle + 2 right
+  // Mobile / tablet (< 992px): role-separated bottom bar must be visible with 2 left + center circle + 2 right
   check(getComputedStyle(nav).display === "grid", "Bottom nav must be visible as grid on mobile");
   check(getComputedStyle(sidebar).visibility === "hidden", "Desktop sidebar must stay hidden on mobile");
+  check(nav.getAttribute("data-mobile-nav-role") === CURRENT_USER_ROLE, "Bottom nav role attribute must match role");
+  check(centerLabel.textContent === {expected_center_label!r}, "Unexpected center label: " + centerLabel.textContent);
+  check(getComputedStyle(centerBtn).backgroundColor === {expected_accent!r},
+    "Role accent color mismatch: got " + getComputedStyle(centerBtn).backgroundColor);
 
   const slots = [0, 1, 2, 3].map((i) => document.getElementById("mobile-nav-slot-" + i));
   const actualPinned = slots.map((el) => el.dataset.mobileSection);
@@ -171,30 +234,48 @@ function check(ok, msg) {{ if (!ok) throw new Error(msg); }}
 
   // Initial active tab highlight
   check(slots[0].classList.contains("active"), "Initial pinned tab must be highlighted");
-  check(!sheet.classList.contains("is-open"), "All Tabs sheet must start closed");
+  check(!sheet.classList.contains("is-open"), "Role menu sheet must start closed");
 
-  // Tap center circle -> opens sheet showing all tabs
+  // Tap center circle -> opens role-specific sheet
   centerBtn.click();
-  check(sheet.classList.contains("is-open"), "Center circle click must open All Tabs sheet");
+  check(sheet.classList.contains("is-open"), "Center circle click must open role menu sheet");
   check(centerBtn.getAttribute("aria-expanded") === "true", "aria-expanded must be true when open");
 
-  const moreTiles = [...document.querySelectorAll("#mobile-tab-menu-more-grid .mobile-tab-tile")].map((el) => el.dataset.mobileSection);
   const pinnedTiles = [...document.querySelectorAll("#mobile-tab-menu-pinned-grid .mobile-tab-tile")].map((el) => el.dataset.mobileSection);
   check(JSON.stringify(pinnedTiles) === JSON.stringify({expected_pinned!r}), "Pinned row in sheet must include all 4 bar tabs");
-  for (const sec of {expected_more_sample!r}) {{
-    check(moreTiles.includes(sec), "Expected non-bar tab inside center circle menu: " + sec);
-  }}
-  if (CURRENT_USER_ROLE !== "manager") {{
-    check(!moreTiles.includes("settings") && !moreTiles.includes("users"), "Non-manager must never see admin tabs");
-  }}
 
-  // Tap outside (backdrop) -> sheet closes
-  backdrop.click();
-  check(!sheet.classList.contains("is-open"), "Tapping backdrop must close All Tabs sheet");
-  check(centerBtn.getAttribute("aria-expanded") === "false", "aria-expanded must reset to false");
+  if (CURRENT_USER_ROLE === "accounting") {{
+    const bookTiles = [...document.querySelectorAll("#mobile-tab-menu-more-grid .mobile-tab-tile[data-mobile-accounting-tab]")].map((el) => el.dataset.mobileAccountingTab);
+    check(bookTiles.length === 9, "Accounting Books circle menu must expose all 9 books, got " + bookTiles.length);
+    for (const book of ["statements", "ledger", "journals", "expenses", "assets", "receivables", "payables", "inventory", "invoices"]) {{
+      check(bookTiles.includes(book), "Missing accounting book tile: " + book);
+    }}
+    // Tap backdrop closes sheet
+    backdrop.click();
+    check(!sheet.classList.contains("is-open"), "Tapping backdrop must close sheet");
 
-  // Reopen and tap a non-bar tab if available -> switches section, closes sheet, marks circle active
-  if (moreTiles.length > 0) {{
+    // Reopen and tap Expenses book -> switches to accounting section and activates expenses tab
+    centerBtn.click();
+    document.querySelector('#mobile-tab-menu-more-grid .mobile-tab-tile[data-mobile-accounting-tab="expenses"]').click();
+    check(currentSection === "accounting", "Book click must navigate to accounting section");
+    check(clickedAccountingBook === "expenses", "Book click must activate #accounting-tab-expenses");
+    check(!sheet.classList.contains("is-open"), "Selecting an accounting book must close the sheet");
+  }} else {{
+    const moreTiles = [...document.querySelectorAll("#mobile-tab-menu-more-grid .mobile-tab-tile")].map((el) => el.dataset.mobileSection);
+    for (const sec of {expected_more_sample!r}) {{
+      check(moreTiles.includes(sec), "Expected non-bar tab inside center circle menu: " + sec);
+    }}
+    if (CURRENT_USER_ROLE === "cashier") {{
+      check(!moreTiles.includes("settings") && !moreTiles.includes("users") && !moreTiles.includes("accounting"),
+        "Cashier must never see admin or accounting tabs");
+    }}
+
+    // Tap outside (backdrop) -> sheet closes
+    backdrop.click();
+    check(!sheet.classList.contains("is-open"), "Tapping backdrop must close menu sheet");
+    check(centerBtn.getAttribute("aria-expanded") === "false", "aria-expanded must reset to false");
+
+    // Reopen and tap a non-bar tab -> switches section, closes sheet, marks circle active
     centerBtn.click();
     const targetMore = moreTiles[0];
     const tile = document.querySelector(`#mobile-tab-menu-more-grid .mobile-tab-tile[data-mobile-section="${{targetMore}}"]`);
@@ -235,7 +316,7 @@ function check(ok, msg) {{ if (!ok) throw new Error(msg); }}
         '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
         f"<style>{css}\n{icons}\n{styles}</style></head>"
         f'<body class="{"operational-workspace" if role not in ("manager", "boss") else ""}">'
-        f'{sidebar_html}<div class="main-content" id="main-content"><div style="height:1200px">Content</div></div>'
+        f'{sidebar_html}<div class="main-content" id="main-content">{accounting_tabs_html}<div style="height:1200px">Content</div></div>'
         f"{mobile_nav_html}<script>{script}</script></body></html>",
         encoding="utf-8",
     )
