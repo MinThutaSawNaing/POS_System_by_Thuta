@@ -7000,20 +7000,20 @@
               <button type="button" class="btn btn-primary" id="save-ai-avatar-btn" onclick="saveAIAvatarPreference()"><i class="bi bi-save"></i> Save avatar preference</button>
             </fieldset>
             <div class="mb-3">
-              <label class="form-label">OpenRouter API Key</label>
+              <label class="form-label">DeepSeek API Key</label>
               <div class="input-group">
                 <input 
                   type="password" 
                   class="form-control" 
                   id="settings-ai-api-key" 
-                  placeholder="Enter your OpenRouter API key"
+                  placeholder="Enter your DeepSeek API key"
                 />
                 <button class="btn btn-outline-secondary" type="button" onclick="toggleApiKeyVisibility()">
                   <i class="bi bi-eye" id="api-key-toggle-icon"></i>
                 </button>
               </div>
               <div class="form-text">
-                Get your API key from <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai/keys</a>. 
+                Get your API key from <a href="https://platform.deepseek.com/api_keys" target="_blank">platform.deepseek.com/api_keys</a>. 
                 The key is stored securely in the database.
               </div>
             </div>
@@ -13801,7 +13801,7 @@
             if (data.ai_api_key_configured) {
               apiKeyInput.placeholder = "API key is configured (hidden for security)";
             } else {
-              apiKeyInput.placeholder = "Enter your OpenRouter API key";
+              apiKeyInput.placeholder = "Enter your DeepSeek API key";
             }
             updateAIStatusDisplay(data.ai_api_key_configured);
           })
@@ -13878,7 +13878,7 @@
                   return;
                 }
                 document.getElementById("settings-ai-api-key").value = "";
-                document.getElementById("settings-ai-api-key").placeholder = "Enter your OpenRouter API key";
+                document.getElementById("settings-ai-api-key").placeholder = "Enter your DeepSeek API key";
                 updateAIStatusDisplay(false);
                 showToast("API key cleared successfully", "success");
               })

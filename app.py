@@ -4995,7 +4995,7 @@ def api_settings():
 
     if request.method == 'GET':
         # Check if AI API key is configured (don't return the actual key)
-        ai_api_key = get_setting('ai_api_key', '')
+        ai_api_key = get_setting('ai_api_key', '') or os.environ.get('DEEPSEEK_API_KEY', '').strip()
         label_document, label_revision = get_label_profiles_snapshot(branch)
         return jsonify({
             'pos_name': 'Parrot POS',
@@ -5174,8 +5174,7 @@ def api_settings():
             # Clear the API key
             set_setting('ai_api_key', '')
             # Also update environment variable for current session
-            os.environ.pop('OPENROUTER_API_KEY', None)
-            os.environ.pop('APIFREE_API_KEY', None)
+            os.environ.pop('DEEPSEEK_API_KEY', None)
             # Reset AI agent to pick up the change
             from agent_orchestrator import reset_orchestrator
             from ai_agent import reset_agent
@@ -5195,8 +5194,7 @@ def api_settings():
             # Save the API key
             set_setting('ai_api_key', ai_api_key)
             # Update environment variable for current session
-            os.environ['OPENROUTER_API_KEY'] = ai_api_key
-            os.environ.pop('APIFREE_API_KEY', None)
+            os.environ['DEEPSEEK_API_KEY'] = ai_api_key
             # Reset AI agent to pick up the new key
             from agent_orchestrator import reset_orchestrator
             from ai_agent import reset_agent

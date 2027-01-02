@@ -8,7 +8,7 @@ Contracts under test:
     selection); pure chat keeps the default temperature.
   * The planner router sends multi-category and comparison requests through
     plan-then-execute while simple single-category questions stay single-shot.
-  * AIAgent defaults to Google Gemma 4 31B IT (`google/gemma-4-31b-it:free`) on OpenRouter and honours the AI_MODEL override.
+  * AIAgent defaults to DeepSeek Official Platform (`deepseek-flash` on `https://api.deepseek.com`) and honours `AI_MODEL` / `AI_BASE_URL` overrides.
 
 No real API calls and no database access: chat is stubbed at the
 agent.chat boundary (style of test_ai_no_mock_data.py).
@@ -236,24 +236,24 @@ class AddProductEndToEndTests(SmartsTestBase):
 
 
 class ModelConfigTests(unittest.TestCase):
-    def test_default_model_and_provider_is_openrouter_gemma4_31b_free(self):
-        self.assertEqual(ai_agent.OPENROUTER_BASE_URL, "https://openrouter.ai/api/v1")
-        self.assertEqual(ai_agent.DEFAULT_MODEL, "google/gemma-4-31b-it:free")
+    def test_default_model_and_provider_is_deepseek_official_flash(self):
+        self.assertEqual(ai_agent.DEEPSEEK_BASE_URL, "https://api.deepseek.com")
+        self.assertEqual(ai_agent.DEFAULT_MODEL, "deepseek-flash")
         with mock.patch.dict("os.environ", {"AI_MODEL": "", "AI_BASE_URL": ""}):
             agent = AIAgent(api_key="test-key")
-        self.assertEqual(agent.model, "google/gemma-4-31b-it:free")
-        self.assertEqual(agent.base_url, "https://openrouter.ai/api/v1")
+        self.assertEqual(agent.model, "deepseek-flash")
+        self.assertEqual(agent.base_url, "https://api.deepseek.com")
 
     def test_ai_model_and_base_url_env_vars_override_defaults(self):
         with mock.patch.dict("os.environ", {
-            "AI_MODEL": "google/gemini-2.5-flash-lite",
+            "AI_MODEL": "deepseek-v4-pro",
             "AI_BASE_URL": "https://example.invalid/v1/",
-            "OPENROUTER_API_KEY": "sk-or-test-key",
+            "DEEPSEEK_API_KEY": "sk-ds-test-key",
         }):
             agent = AIAgent()
-        self.assertEqual(agent.model, "google/gemini-2.5-flash-lite")
+        self.assertEqual(agent.model, "deepseek-v4-pro")
         self.assertEqual(agent.base_url, "https://example.invalid/v1")
-        self.assertEqual(agent.api_key, "sk-or-test-key")
+        self.assertEqual(agent.api_key, "sk-ds-test-key")
 
     def test_explicit_model_argument_wins(self):
         agent = AIAgent(api_key="test-key", model="vendor/custom-model")

@@ -74,11 +74,12 @@ class RelaxedGuardTests(unittest.TestCase):
 
 
 class DeepThinkingReasoningTests(unittest.TestCase):
-    def test_chat_uses_high_reasoning_effort_and_larger_token_budget_by_default(self):
+    def test_chat_uses_deepseek_high_thinking_and_larger_token_budget_by_default(self):
         agent = AIAgent(api_key="test-key")
         captured = {}
 
         def fake_post(url, headers=None, json=None, timeout=None):
+            captured["url"] = url
             captured["json"] = dict(json)
             captured["timeout"] = timeout
             return _FakeBody(api_response(content="Thoughtful answer."))
@@ -87,13 +88,18 @@ class DeepThinkingReasoningTests(unittest.TestCase):
             resp = agent.chat("Analyze branch margins")
 
         self.assertIsNone(resp.error)
-        self.assertEqual(captured["json"]["reasoning"], {"effort": "high", "exclude": True})
-        self.assertEqual(captured["json"]["max_tokens"], 4096)
-        self.assertGreaterEqual(captured["timeout"], 90)
+        self.assertEqual(captured["url"], "https://api.deepseek.com/chat/completions")
+        self.assertEqual(captured["json"]["thinking"], {"type": "enabled"})
+        self.assertEqual(captured["json"]["reasoning_effort"], "high")
+        self.assertNotIn("temperature", captured["json"])
+        self.assertEqual(captured["json"]["max_tokens"], 8192)
+        self.assertGreaterEqual(captured["timeout"], 120)
 
     def test_reasoning_effort_env_override_and_orchestrator_levels(self):
-        with mock.patch.dict(os.environ, {"AI_REASONING_EFFORT": "medium"}):
-            self.assertEqual(AIAgent._default_reasoning_effort(), "medium")
+        with mock.patch.dict(os.environ, {"AI_REASONING_EFFORT": "max"}):
+            self.assertEqual(AIAgent._default_reasoning_effort(), "max")
+        with mock.patch.dict(os.environ, {"AI_REASONING_EFFORT": "low"}):
+            self.assertEqual(AIAgent._default_reasoning_effort(), "low")
 
         agent_orchestrator.reset_orchestrator()
         orch = AgentOrchestrator(None, {})
@@ -103,8 +109,8 @@ class DeepThinkingReasoningTests(unittest.TestCase):
             return_value=ChatResponse(content='{"intent":"chat","tools":[],"missing":[],"message":"Hi"}'),
         ) as planner:
             orch._verify_tool_intent("Hello")
-        self.assertEqual(planner.call_args.kwargs["reasoning_effort"], "medium")
-        self.assertGreaterEqual(planner.call_args.kwargs["max_tokens"], 3072)
+        self.assertEqual(planner.call_args.kwargs["reasoning_effort"], "high")
+        self.assertGreaterEqual(planner.call_args.kwargs["max_tokens"], 4096)
 
 
 class OptimizedDatabaseToolsTests(unittest.TestCase):

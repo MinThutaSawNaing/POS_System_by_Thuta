@@ -753,9 +753,9 @@ class AgentOrchestrator:
                 message=prompt,
                 tools=None,
                 temperature=0.1,
-                max_tokens=256,
+                max_tokens=1024,
                 system_prompt="Return only one short, safe improvement rule sentence.",
-                reasoning_effort="medium",
+                reasoning_effort="low",
             )
             if response.error or not response.content:
                 return None
@@ -1245,8 +1245,8 @@ class AgentOrchestrator:
 
         Keeps every tool's exact name, write flag, one-line capability,
         required parameter names, and concise optional parameter names/enums
-        while cutting prompt size by ~75% so free/smaller OpenRouter models
-        stay focused and accurate.
+        while cutting prompt size by ~75% so intent preflight stays focused
+        and accurate.
         """
         lines = []
         for name, meta in sorted(registry.items()):
@@ -1404,10 +1404,10 @@ class AgentOrchestrator:
         for attempt in range(2):
             try:
                 response = self._planner_chat(message=prompt, tools=None,
-                                              temperature=0.0, max_tokens=3072,
+                                              temperature=0.0, max_tokens=4096,
                                               system_prompt=INTENT_SYSTEM_PROMPT,
                                               response_format={'type': 'json_object'},
-                                              reasoning_effort='medium')
+                                              reasoning_effort='high')
                 if response.error:
                     print(f"[AI Agent] Preflight error (attempt {attempt + 1}): {response.error}")
                     return {
@@ -1978,8 +1978,8 @@ class AgentOrchestrator:
 
         These structured turns never enter (nor depend on) the shared chat
         conversation: only the system prompt plus this one message is sent.
-        Delegates to AIAgent.complete_stateless so OpenRouter retries,
-        parameter fallbacks, response-healing, Gemma 4 reasoning effort, and
+        Delegates to AIAgent.complete_stateless so DeepSeek retries,
+        parameter fallbacks, Thinking Mode reasoning effort, and
         thinking-tag stripping apply consistently across preflight, planning,
         repair, and summary turns.
         """
@@ -2134,12 +2134,15 @@ class AgentOrchestrator:
                     "Call propose_plan again with a corrected plan."
                 )
 
-            plan_tokens = min(6144, max(3072, 1536 + self._max_plan_steps() * 320))
+            plan_tokens = min(8192, max(4096, 2048 + self._max_plan_steps() * 384))
+            # Attempt 0 uses DeepSeek Thinking Mode ("high") with tool_choice="auto"
+            # (DeepSeek Thinking Mode does not permit forced tool_choice). If attempt 0
+            # fails to produce a valid plan, attempt 1 forces propose_plan explicitly.
             response = self._planner_chat(
                 message=message, tools=[PLAN_TOOL_SCHEMA],
                 temperature=0.2, max_tokens=plan_tokens,
-                force_tool_call=True,
-                reasoning_effort='high',
+                force_tool_call=(attempt > 0),
+                reasoning_effort='high' if attempt == 0 else 'none',
             )
             if response.error:
                 print(f"[AI Agent] Planning call error: {response.error}")
@@ -2651,9 +2654,9 @@ class AgentOrchestrator:
         try:
             response = self._planner_chat(
                 message=prompt, tools=[STEP_ARGS_TOOL_SCHEMA],
-                temperature=0.1, max_tokens=2048,
-                force_tool_call=True,
-                reasoning_effort='medium',
+                temperature=0.1, max_tokens=4096,
+                force_tool_call=False,
+                reasoning_effort='high',
             )
         except Exception as exc:
             print(f"[AI Agent] Step argument repair failed: {exc}")
@@ -2849,8 +2852,8 @@ class AgentOrchestrator:
         message = None
         try:
             response = self._planner_chat(
-                message=prompt, tools=None, temperature=0.3, max_tokens=2400,
-                reasoning_effort='medium',
+                message=prompt, tools=None, temperature=0.3, max_tokens=4096,
+                reasoning_effort='low',
             )
             if response.error:
                 print(f"[AI Agent] Summary call error: {response.error}")
@@ -3226,7 +3229,7 @@ class AgentOrchestrator:
                              "keeping product names, codes, and currency labels verbatim.\n"
                              f"Recent conversation:\n{self._recent_transcript()}\n"
                              f"Question: {command}\nVerified results: {evidence}"),
-                    tools=None, temperature=0.2, max_tokens=3072,
+                    tools=None, temperature=0.2, max_tokens=6144,
                     reasoning_effort='high')
                 cleaned_analysis = strip_thinking_tags(response.content)
                 if not response.error and cleaned_analysis:
