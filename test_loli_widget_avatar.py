@@ -47,7 +47,13 @@ class LoliAvatarTests(unittest.TestCase):
         self.assertIn('/public/AI%20Agent%20States%20Animations/', self.widget)
         self.assertIn('.loli-state-icon { width:24px; height:24px;', self.widget)
         self.assertIn('.loli-error__icon { width:22px; height:22px;', self.widget)
+        self.assertIn('.loli-header__state { width:20px; height:20px;', self.widget)
         self.assertIn('.loli-chat-head__state {', self.widget)
+        # Loli's avatar image must remain permanent and never be swapped while running.
+        self.assertNotIn('headerAvatarImg.src', self.widget)
+        # Mobile input bar reliability guards.
+        self.assertIn('!event.isComposing', self.widget)
+        self.assertIn('touch-action:manipulation', self.widget)
         with app.test_client() as client:
             for name in filenames:
                 with self.subTest(asset=name):
