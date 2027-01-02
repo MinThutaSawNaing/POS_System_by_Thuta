@@ -2438,33 +2438,39 @@
         }
 
         #reports-section .report-chart-wrap {
-          height: 230px;
+          height: 230px !important;
         }
 
         #reports-section .report-chart-wrap--payment {
-          height: 245px;
+          height: 245px !important;
         }
 
         #reports-section .report-chart-wrap--sale-graph {
-          height: 230px;
+          height: 230px !important;
         }
 
         #reports-section .report-view-nav {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(0, 1fr));
+          display: grid !important;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
           gap: 0.4rem;
+        }
+
+        #reports-section .report-view-tab[data-report-view="all"] {
+          display: none !important;
         }
 
         #reports-section .report-view-tab {
           width: 100%;
           justify-content: center;
-          min-height: 40px;
-          font-size: 0.84rem;
+          min-height: 42px;
+          padding: 0.4rem 0.45rem !important;
+          font-size: 0.8rem !important;
+          text-align: center;
         }
 
         #reports-section .report-table-toolbar,
         #reports-section .report-pager {
-          flex-direction: column;
+          flex-direction: column !important;
           align-items: stretch !important;
         }
 
@@ -4422,6 +4428,9 @@
             <i class="bi bi-box-seam"></i> <span>Stock Report</span>
           </button>
         </div>
+        <p id="report-mobile-placeholder" class="report-state mb-3" style="display: none;">
+          Tap <strong>Charts</strong>, <strong>Sales &amp; Items</strong>, or <strong>Stock Report</strong> above to view.
+        </p>
 
         <div id="report-charts-panel" data-report-panel="charts">
           <div class="row g-3 mb-3">
@@ -16614,7 +16623,7 @@
         sales: () => loadSales(),
         returns: () => loadReturns(),
         accounting: () => loadAccounting(),
-        reports: () => { toggleReportScopeControls(); generateReport(); },
+        reports: () => { toggleReportScopeControls(); initReportViewForViewport(); generateReport(); },
         promotions: () => { loadPromotions(); loadProductsForPromotionModal(); loadCoupons(); },
         customers: () => loadCustomers(),
         debts: () => { loadDebts(); loadCustomersForDebtModal(); },
@@ -20257,9 +20266,13 @@
           // loaders, destroy charts, and replace a cached report with a spinner.
           if (sectionId === "dashboard" && dashboardChart) dashboardChart.resize();
           if (sectionId === "reports") {
-            if (salesChart) salesChart.resize();
-            if (paymentChart) paymentChart.resize();
-            if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.resize();
+            if (typeof syncReportChartsWhenVisible === "function") {
+              syncReportChartsWhenVisible();
+            } else {
+              if (salesChart) salesChart.resize();
+              if (paymentChart) paymentChart.resize();
+              if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.resize();
+            }
           }
         }
 
@@ -26366,7 +26379,10 @@
       let paymentChartVersion = 0;
       let saleGraphChartVersion = 0;
       let lastStockReportPayload = null;
+      let lastSalesReportData = null;
+      let reportChartsPendingRender = false;
       let activeReportView = "all";
+      let reportViewInitialized = false;
 
       function reportEscape(value) {
         return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -26393,16 +26409,90 @@
       }
 
       function clearReportCharts() {
-        if (salesChart) salesChart.destroy();
-        if (paymentChart) paymentChart.destroy();
-        if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.destroy();
+        const destroyCanvasChart = (inst, canvasId) => {
+          if (inst && typeof inst.destroy === "function") {
+            try { inst.destroy(); } catch (_) {}
+          }
+          if (typeof Chart !== "undefined" && typeof Chart.getChart === "function") {
+            const canvas = document.getElementById(canvasId);
+            const existing = canvas ? Chart.getChart(canvas) : null;
+            if (existing) {
+              try { existing.destroy(); } catch (_) {}
+            }
+          }
+        };
+        destroyCanvasChart(salesChart, "salesChart");
+        destroyCanvasChart(paymentChart, "paymentChart");
+        destroyCanvasChart(typeof saleGraphChart !== "undefined" ? saleGraphChart : null, "saleGraphChart");
         salesChart = null;
         paymentChart = null;
         if (typeof saleGraphChart !== "undefined") saleGraphChart = null;
       }
 
+      function isReportChartsPanelVisible() {
+        const panel = document.getElementById("report-charts-panel");
+        if (!panel) return true;
+        if (panel.style && panel.style.display === "none") return false;
+        const section = document.getElementById("reports-section");
+        if (section && section.style && section.style.display === "none") return false;
+        return true;
+      }
+
+      function syncReportChartsWhenVisible() {
+        if (!isReportChartsPanelVisible()) return;
+        const panel = document.getElementById("report-charts-panel");
+        if (panel) void panel.offsetHeight;
+        const resizeAll = () => {
+          if (!isReportChartsPanelVisible()) return;
+          if (salesChart && typeof salesChart.resize === "function") {
+            salesChart.resize();
+            if (typeof salesChart.update === "function") salesChart.update("none");
+          }
+          if (paymentChart && typeof paymentChart.resize === "function") {
+            paymentChart.resize();
+            if (typeof paymentChart.update === "function") paymentChart.update("none");
+          }
+          if (typeof saleGraphChart !== "undefined" && saleGraphChart && typeof saleGraphChart.resize === "function") {
+            saleGraphChart.resize();
+            if (typeof saleGraphChart.update === "function") saleGraphChart.update("none");
+          }
+        };
+        const needsRebuild = reportChartsPendingRender ||
+          (lastSalesReportData !== null && (
+            !salesChart || !paymentChart || (document.getElementById("saleGraphChart") && !saleGraphChart) ||
+            (salesChart && salesChart.width === 0) ||
+            (paymentChart && paymentChart.width === 0) ||
+            (saleGraphChart && saleGraphChart.width === 0)
+          ));
+        if (needsRebuild && lastSalesReportData !== null) {
+          reportChartsPendingRender = false;
+          Promise.all([
+            initSalesChart(lastSalesReportData),
+            initPaymentChart(lastSalesReportData),
+            initSaleGraphChart(lastSalesReportData),
+          ]).then(() => {
+            if (typeof requestAnimationFrame === "function") {
+              requestAnimationFrame(resizeAll);
+            }
+          });
+          return;
+        }
+        resizeAll();
+        if (typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(resizeAll);
+        }
+      }
+
+      function initReportViewForViewport() {
+        if (reportViewInitialized) return;
+        reportViewInitialized = true;
+        const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
+        setReportView(isMobile ? "none" : "all");
+      }
+
       function setReportView(view) {
-        const normalized = ["all", "charts", "sales", "stock"].includes(view) ? view : "all";
+        reportViewInitialized = true;
+        const normalized = ["none", "all", "charts", "sales", "stock"].includes(view) ? view : "all";
         activeReportView = normalized;
         if (typeof document.querySelectorAll === "function") {
           document.querySelectorAll("#reports-section .report-view-tab").forEach((btn) => {
@@ -26411,16 +26501,16 @@
             btn.setAttribute("aria-selected", active ? "true" : "false");
           });
           document.querySelectorAll("#reports-section [data-report-panel]").forEach((panel) => {
-            const visible = normalized === "all" || panel.dataset.reportPanel === normalized;
+            const visible = normalized !== "none" && (normalized === "all" || panel.dataset.reportPanel === normalized);
             panel.style.display = visible ? "" : "none";
           });
         }
+        const placeholder = document.getElementById("report-mobile-placeholder");
+        if (placeholder) {
+          placeholder.style.display = normalized === "none" ? "" : "none";
+        }
         if (normalized === "all" || normalized === "charts") {
-          if (salesChart && typeof salesChart.resize === "function") salesChart.resize();
-          if (paymentChart && typeof paymentChart.resize === "function") paymentChart.resize();
-          if (typeof saleGraphChart !== "undefined" && saleGraphChart && typeof saleGraphChart.resize === "function") {
-            saleGraphChart.resize();
-          }
+          syncReportChartsWhenVisible();
         }
       }
 
@@ -26430,6 +26520,8 @@
         paymentChartVersion++;
         saleGraphChartVersion++;
         lastStockReportPayload = null;
+        lastSalesReportData = null;
+        reportChartsPendingRender = false;
         const state = typeof globalThis !== "undefined" ? globalThis : window;
         state.__reportItemRows = [];
         state.__reportItemPage = 1;
@@ -26697,8 +26789,14 @@
           });
           const labels = Object.keys(daily).sort();
           const isNarrow = typeof window !== "undefined" && window.innerWidth < 576;
+          const canvas = document.getElementById("salesChart");
+          if (!canvas) return;
           if (salesChart) salesChart.destroy();
-          salesChart = new Chart(document.getElementById("salesChart").getContext("2d"), {
+          if (typeof Chart !== "undefined" && typeof Chart.getChart === "function") {
+            const existing = Chart.getChart(canvas);
+            if (existing) existing.destroy();
+          }
+          salesChart = new Chart(canvas.getContext("2d"), {
             type: "bar",
             data: { labels, datasets: [{ label: "Daily sales", data: labels.map((day) => centsToNumber(daily[day])),
               backgroundColor: "#0f62fe", borderColor: "#0f62fe", borderWidth: 1, borderRadius: 4, maxBarThickness: 44 }] },
@@ -26748,8 +26846,14 @@
           if (version !== paymentChartVersion || context !== salesReportContext()) return;
           const totals = reportPaymentTotals(data);
           const labels = Object.keys(totals);
+          const canvas = document.getElementById("paymentChart");
+          if (!canvas) return;
           if (paymentChart) paymentChart.destroy();
-          paymentChart = new Chart(document.getElementById("paymentChart").getContext("2d"), {
+          if (typeof Chart !== "undefined" && typeof Chart.getChart === "function") {
+            const existing = Chart.getChart(canvas);
+            if (existing) existing.destroy();
+          }
+          paymentChart = new Chart(canvas.getContext("2d"), {
             type: "doughnut",
             data: { labels, datasets: [{ data: labels.map((method) => centsToNumber(totals[method].cents)),
               backgroundColor: ["#0f62fe", "#525252", "#8d8d8d", "#a6c8ff"], borderWidth: 1 }] },
@@ -26789,6 +26893,10 @@
           const counts = labels.map((day) => dailyCount[day] || 0);
           const isNarrow = typeof window !== "undefined" && window.innerWidth < 576;
           if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.destroy();
+          if (typeof Chart !== "undefined" && typeof Chart.getChart === "function") {
+            const existing = Chart.getChart(canvas);
+            if (existing) existing.destroy();
+          }
           saleGraphChart = new Chart(canvas.getContext("2d"), {
             type: "line",
             data: {
@@ -27075,6 +27183,7 @@
         try {
           const data = await fetchSalesChartData();
           if (version !== salesReportVersion || context !== salesReportContext()) return;
+          lastSalesReportData = data;
           results.innerHTML = renderSalesReport(data);
           const scope = document.getElementById("report-scope");
           const branch = document.getElementById("report-branch-selector");
@@ -27083,7 +27192,12 @@
             : canUseReportScope && scope?.value === "branch" && branch?.value
               ? branch.options[branch.selectedIndex].text : currentBranch?.name || "Current branch";
           document.getElementById("report-context").textContent = `${document.getElementById("start-date").value} – ${document.getElementById("end-date").value} · ${scopeLabel}`;
-          await Promise.all([initSalesChart(data), initPaymentChart(data), initSaleGraphChart(data)]);
+          if (isReportChartsPanelVisible()) {
+            reportChartsPendingRender = false;
+            await Promise.all([initSalesChart(data), initPaymentChart(data), initSaleGraphChart(data)]);
+          } else {
+            reportChartsPendingRender = true;
+          }
         } catch (error) {
           if (version === salesReportVersion && context === salesReportContext()) {
             results.innerHTML = '<p class="report-state" role="alert">Failed to generate report. Please try again.</p>';
