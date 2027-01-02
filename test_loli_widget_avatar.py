@@ -36,6 +36,29 @@ class LoliAvatarTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<svg', response.data[:400])
 
+    def test_agent_state_animation_assets_exist_are_served_and_compact(self):
+        state_dir = ROOT / 'public' / 'AI Agent States Animations'
+        filenames = (
+            'winterarc_thinking_1x1.svg',
+            'winterarc_executing_1x1.svg',
+            'winterarc_retrying_1x1.svg',
+            'winterarc_error_1x1.svg',
+        )
+        self.assertIn('/public/AI%20Agent%20States%20Animations/', self.widget)
+        self.assertIn('.loli-state-icon { width:24px; height:24px;', self.widget)
+        self.assertIn('.loli-error__icon { width:22px; height:22px;', self.widget)
+        self.assertIn('.loli-chat-head__state {', self.widget)
+        with app.test_client() as client:
+            for name in filenames:
+                with self.subTest(asset=name):
+                    self.assertIn(name, self.widget)
+                    asset = state_dir / name
+                    self.assertTrue(asset.is_file(), f"missing state animation: {asset}")
+                    self.assertIn('<svg', asset.read_text(encoding='utf-8'))
+                    response = client.get(f'/public/AI%20Agent%20States%20Animations/{name}')
+                    self.assertEqual(response.status_code, 200)
+                    self.assertIn(b'<svg', response.data[:400])
+
 
 if __name__ == "__main__":
     unittest.main()

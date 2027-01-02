@@ -59,16 +59,53 @@
   .loli-mode-btn.is-active { background:var(--loli-primary); color:#fff; box-shadow:0 1px 3px rgba(13,110,253,.28); }
   .loli-mode-btn[data-mode='qa'].is-active { background:#0f766e; color:#fff; box-shadow:0 1px 3px rgba(15,118,110,.28); }
   .loli-mode-caption { color:var(--loli-muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .loli-message__footer { margin-top:4px; display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .loli-message__footer .loli-message__time { margin-top:0; }
+  .loli-feedback { display:inline-flex; align-items:center; gap:4px; }
+  .loli-feedback__btn { width:26px; height:26px; padding:0; border:1px solid transparent; border-radius:7px; background:transparent; color:#7c8694; cursor:pointer; display:inline-grid; place-items:center; transition:background .15s ease,color .15s ease,border-color .15s ease; }
+  .loli-feedback__btn:hover:not(:disabled) { background:#edf1f5; color:var(--loli-ink); border-color:#d5dce4; }
+  .loli-feedback__btn:disabled { opacity:.55; cursor:default; }
+  .loli-feedback__btn svg { width:14px; height:14px; }
+  .loli-feedback__btn.is-active-up { background:#e7f8ef; border-color:#9adbb8; color:#0e7a45; }
+  .loli-feedback__btn.is-active-down { background:#fdf0f1; border-color:#f5c2c7; color:#b02a37; }
+  .loli-feedback__status { color:#5d6b7a; font-size:10.5px; line-height:1.25; }
+  .loli-feedback__status.is-error { color:#b02a37; }
+  .loli-feedback-drawer { margin-top:6px; padding:9px 10px; border:1px solid var(--loli-border); border-radius:10px; background:#fff; box-shadow:0 2px 8px rgba(31,41,55,.06); }
+  .loli-feedback-drawer__title { margin:0 0 6px; color:var(--loli-ink); font-size:11.5px; font-weight:700; }
+  .loli-feedback-chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .loli-feedback-chip { padding:3px 8px; border:1px solid var(--loli-border); border-radius:999px; background:var(--loli-canvas); color:#475467; cursor:pointer; font-size:11px; font-weight:600; transition:background .15s,border-color .15s,color .15s; }
+  .loli-feedback-chip:hover { border-color:#9ec5fe; color:var(--loli-primary); }
+  .loli-feedback-chip.is-selected { background:var(--loli-primary-soft); border-color:var(--loli-primary); color:var(--loli-primary); }
+  .loli-feedback-drawer__input { width:100%; margin-top:7px; padding:6px 8px; border:1px solid var(--loli-border); border-radius:7px; background:#fff; color:var(--loli-ink); font-size:12.5px; outline:none; }
+  .loli-feedback-drawer__input:focus { border-color:var(--loli-primary); box-shadow:0 0 0 2px rgba(13,110,253,.14); }
+  .loli-feedback-drawer__actions { margin-top:7px; display:flex; justify-content:flex-end; gap:6px; }
+  .loli-feedback-drawer__save { padding:4px 10px; border:0; border-radius:7px; background:var(--loli-primary); color:#fff; cursor:pointer; font-size:11.5px; font-weight:700; }
+  .loli-feedback-drawer__save:disabled { opacity:.6; cursor:default; }
+  .loli-feedback-drawer__skip { padding:4px 9px; border:1px solid var(--loli-border); border-radius:7px; background:#fff; color:#526071; cursor:pointer; font-size:11.5px; font-weight:600; }
+  .loli-memory__badges { display:inline-flex; flex-wrap:wrap; gap:4px; align-items:center; }
+  .loli-memory__badge { padding:1px 6px; border-radius:999px; background:#eef2f7; color:#475467; font-size:9.5px; font-weight:700; }
+  .loli-memory__badge--lesson { background:#fff3cd; color:#856404; }
+  .loli-memory__badge--always { background:#eaf3ff; color:#0b5ed7; }
+  .loli-state-icon { width:24px; height:24px; border-radius:50%; object-fit:cover; flex:0 0 auto; border:1px solid rgba(56,189,248,.35); background:#0B1220; display:block; }
+  .loli-error { align-items:center; }
+  .loli-error__icon { width:22px; height:22px; border-radius:50%; object-fit:cover; flex:0 0 auto; background:#0B1220; display:block; }
+  .loli-header__avatar[data-state='thinking'],.loli-header__avatar[data-state='executing'] { border-color:#38BDF8; background:#0B1220; }
+  .loli-header__avatar[data-state='retrying'] { border-color:#FBBF24; background:#0B1220; }
+  .loli-header__avatar[data-state='error'] { border-color:#F87171; background:#0B1220; }
+  .loli-chat-head__state { position:absolute; bottom:1px; right:1px; width:20px; height:20px; border:2px solid #fff; border-radius:50%; background:#0B1220; overflow:hidden; display:none; pointer-events:none; box-shadow:0 1px 4px rgba(15,23,42,.28); }
+  .loli-chat-head__state.is-visible { display:block; }
+  .loli-chat-head__state img { width:100%; height:100%; border-radius:50%; object-fit:cover; display:block; }
+  @media (max-width:767.98px) { .loli-feedback-drawer__input { font-size:16px; } }
 </style>
 
 <aside class="loli-workspace" id="loliWorkspace" aria-label="Loli AI assistant" hidden>
-  <button class="loli-chat-head" id="loliChatHead" type="button" aria-label="Open Loli assistant" aria-expanded="false" aria-controls="loliPanel"><img src="/public/AI%20LOGO/loliAiAssistant.svg" alt="Loli AI"><span class="loli-chat-head__unread" id="loliUnread" aria-label="New Loli response"></span></button>
+  <button class="loli-chat-head" id="loliChatHead" type="button" aria-label="Open Loli assistant" aria-expanded="false" aria-controls="loliPanel"><img src="/public/AI%20LOGO/loliAiAssistant.svg" alt="Loli AI"><span class="loli-chat-head__unread" id="loliUnread" aria-label="New Loli response"></span><span class="loli-chat-head__state" id="loliHeadState" aria-hidden="true"><img id="loliHeadStateImg" src="/public/AI%20Agent%20States%20Animations/winterarc_thinking_1x1.svg" alt="" width="20" height="20"></span></button>
   <section class="loli-panel" id="loliPanel" aria-hidden="true" aria-labelledby="loliTitle" data-side="right">
-    <header class="loli-header"><div class="loli-header__identity"><span class="loli-header__avatar"><img src="/public/AI%20LOGO/loliAiAssistant.svg" alt=""></span><div><h2 class="loli-header__name" id="loliTitle">Loli</h2><span class="loli-header__subtitle" id="loliSubtitle">Agent mode · Full actions</span></div></div><div class="loli-header__actions"><button class="loli-icon-button" id="loliExpand" type="button" aria-label="Expand chat" title="Expand chat" aria-expanded="false" aria-controls="loliPanel"><svg class="loli-expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><svg class="loli-collapse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button><button class="loli-icon-button" id="loliMenuButton" type="button" aria-label="More options" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button><button class="loli-icon-button" id="loliClose" type="button" aria-label="Close Loli assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header>
+    <header class="loli-header"><div class="loli-header__identity"><span class="loli-header__avatar" id="loliHeaderAvatar"><img id="loliHeaderAvatarImg" src="/public/AI%20LOGO/loliAiAssistant.svg" alt=""></span><div><h2 class="loli-header__name" id="loliTitle">Loli</h2><span class="loli-header__subtitle" id="loliSubtitle">Agent mode · Full actions</span></div></div><div class="loli-header__actions"><button class="loli-icon-button" id="loliExpand" type="button" aria-label="Expand chat" title="Expand chat" aria-expanded="false" aria-controls="loliPanel"><svg class="loli-expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg><svg class="loli-collapse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button><button class="loli-icon-button" id="loliMenuButton" type="button" aria-label="More options" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button><button class="loli-icon-button" id="loliClose" type="button" aria-label="Close Loli assistant"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></header>
     <div class="loli-menu" id="loliMenu" role="menu"><button id="loliNewChat" type="button" role="menuitem">New chat</button><button id="loliChatHistory" type="button" role="menuitem">Chat history</button><button id="loliManageMemory" type="button" role="menuitem">Saved memories</button><button id="loliClear" type="button" role="menuitem">Clear conversation</button><button id="loliResetPosition" type="button" role="menuitem">Reset chat-head position</button></div>
-    <div class="loli-error" id="loliError" role="alert"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg><span id="loliErrorText"></span></div>
+    <div class="loli-error" id="loliError" role="alert"><img class="loli-error__icon" id="loliErrorIcon" src="/public/AI%20Agent%20States%20Animations/winterarc_error_1x1.svg" alt="" width="22" height="22"><span id="loliErrorText"></span></div>
     <main class="loli-messages" id="loliMessages" aria-live="polite" aria-relevant="additions"></main>
-    <div class="loli-typing" id="loliTyping" aria-live="polite"><span class="loli-dots" aria-hidden="true"><span></span><span></span><span></span></span>Loli is thinking…</div>
+    <div class="loli-typing" id="loliTyping" aria-live="polite"><img class="loli-state-icon" id="loliStateIcon" src="/public/AI%20Agent%20States%20Animations/winterarc_thinking_1x1.svg" alt="" width="24" height="24"><span id="loliStateText">Loli is thinking…</span></div>
     <form class="loli-composer" id="loliComposer"><div class="loli-mode-bar"><div class="loli-mode-toggle" id="loliModeToggle" role="group" aria-label="Assistant mode"><button class="loli-mode-btn is-active" id="loliModeAgent" type="button" data-mode="agent" aria-pressed="true"><i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>Agent</button><button class="loli-mode-btn" id="loliModeQa" type="button" data-mode="qa" aria-pressed="false"><i class="bi bi-chat-left-text-fill" aria-hidden="true"></i>Q&amp;A</button></div><span class="loli-mode-caption" id="loliModeCaption">Can read &amp; run actions</span></div><div class="loli-input-row"><textarea id="loliInput" rows="1" maxlength="4000" aria-label="Message Loli" placeholder="Ask about stock, suppliers, or take actions…"></textarea><button class="loli-send" id="loliSend" type="submit" aria-label="Send message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button></div><small class="loli-hint">Enter to send · Shift + Enter for a new line</small></form>
     <div class="loli-confirm" id="loliConfirm" role="dialog" aria-modal="true" aria-labelledby="loliConfirmTitle" aria-hidden="true"><div class="loli-confirm__card"><h3 id="loliConfirmTitle">Clear conversation?</h3><p>This removes Loli’s saved context for your account.</p><div class="loli-confirm__actions"><button class="loli-cancel" id="loliCancelClear" type="button">Cancel</button><button class="loli-delete" id="loliConfirmClear" type="button">Clear</button></div></div></div>
     <section class="loli-memory" id="loliMemory" role="dialog" aria-modal="true" aria-labelledby="loliMemoryTitle" aria-hidden="true"><header class="loli-memory__header"><div><h3 id="loliMemoryTitle">Saved memories</h3><p>Type <code>#remember your detail</code> in chat to make it apply to every conversation. Only save details you want Loli to recall later.</p></div><button class="loli-icon-button" id="loliMemoryClose" type="button" aria-label="Close saved memories">×</button></header><div class="loli-memory__body"><form class="loli-memory__form" id="loliMemoryForm"><textarea id="loliMemoryInput" maxlength="1000" required aria-label="Memory to save" placeholder="Example: I prefer low-stock reports on Mondays."></textarea><select id="loliMemoryScope" aria-label="Memory visibility"><option value="private">Only me</option><option value="branch_shared">Branch shared</option></select><button class="loli-memory__save" type="submit">Save</button></form><p class="loli-memory__status" id="loliMemoryStatus" aria-live="polite"></p><div class="loli-memory__list" id="loliMemoryList"></div><button class="loli-memory__forget-all" id="loliForgetAllMemories" type="button">Forget my private memories</button></div></section>
@@ -80,8 +117,49 @@
 <script src="/public/vendor/dompurify/purify.min.js"></script>
 <script>
 (() => {
-  const $ = (id) => document.getElementById(id), workspace = $('loliWorkspace'), head = $('loliChatHead'), panel = $('loliPanel'), input = $('loliInput'), messages = $('loliMessages'), send = $('loliSend'), typing = $('loliTyping'), error = $('loliError'), errorText = $('loliErrorText'), unread = $('loliUnread'), menu = $('loliMenu'), menuButton = $('loliMenuButton'), confirm = $('loliConfirm'), clear = $('loliClear'), cancelClear = $('loliCancelClear'), confirmClear = $('loliConfirmClear'), resetPosition = $('loliResetPosition'), memory = $('loliMemory'), manageMemory = $('loliManageMemory'), memoryClose = $('loliMemoryClose'), memoryForm = $('loliMemoryForm'), memoryInput = $('loliMemoryInput'), memoryScope = $('loliMemoryScope'), memoryList = $('loliMemoryList'), memoryStatus = $('loliMemoryStatus'), newChatButton = $('loliNewChat'), historyOpen = $('loliChatHistory'), historyPanel = $('loliHistory'), historyClose = $('loliHistoryClose'), historyList = $('loliHistoryList'), historyStatus = $('loliHistoryStatus'), historyForgetAll = $('loliHistoryForgetAll'), subtitle = $('loliSubtitle'), modeToggle = $('loliModeToggle'), modeAgentBtn = $('loliModeAgent'), modeQaBtn = $('loliModeQa'), modeCaption = $('loliModeCaption');
-  const positionKey = 'loli-chat-head-v3', margin = 12, headSize = 60; const sessionsKey = 'loli-chat-sessions-v1', currentSessionKey = 'loli-chat-current-v1', modeKey = 'loli-assistant-mode-v1'; let isOpen = false, processing = false, drag = null, currentMode = 'agent';
+  const $ = (id) => document.getElementById(id), workspace = $('loliWorkspace'), head = $('loliChatHead'), panel = $('loliPanel'), input = $('loliInput'), messages = $('loliMessages'), send = $('loliSend'), typing = $('loliTyping'), stateIcon = $('loliStateIcon'), stateText = $('loliStateText'), headerAvatar = $('loliHeaderAvatar'), headerAvatarImg = $('loliHeaderAvatarImg'), headState = $('loliHeadState'), headStateImg = $('loliHeadStateImg'), error = $('loliError'), errorText = $('loliErrorText'), unread = $('loliUnread'), menu = $('loliMenu'), menuButton = $('loliMenuButton'), confirm = $('loliConfirm'), clear = $('loliClear'), cancelClear = $('loliCancelClear'), confirmClear = $('loliConfirmClear'), resetPosition = $('loliResetPosition'), memory = $('loliMemory'), manageMemory = $('loliManageMemory'), memoryClose = $('loliMemoryClose'), memoryForm = $('loliMemoryForm'), memoryInput = $('loliMemoryInput'), memoryScope = $('loliMemoryScope'), memoryList = $('loliMemoryList'), memoryStatus = $('loliMemoryStatus'), newChatButton = $('loliNewChat'), historyOpen = $('loliChatHistory'), historyPanel = $('loliHistory'), historyClose = $('loliHistoryClose'), historyList = $('loliHistoryList'), historyStatus = $('loliHistoryStatus'), historyForgetAll = $('loliHistoryForgetAll'), subtitle = $('loliSubtitle'), modeToggle = $('loliModeToggle'), modeAgentBtn = $('loliModeAgent'), modeQaBtn = $('loliModeQa'), modeCaption = $('loliModeCaption');
+  const positionKey = 'loli-chat-head-v3', margin = 12, headSize = 60; const sessionsKey = 'loli-chat-sessions-v1', currentSessionKey = 'loli-chat-current-v1', modeKey = 'loli-assistant-mode-v1'; let isOpen = false, processing = false, drag = null, currentMode = 'agent', agentState = 'idle', statePhaseTimer = null;
+  const DEFAULT_AVATAR_SRC = headerAvatarImg ? headerAvatarImg.getAttribute('src') : '';
+  const STATE_ANIMATION_BASE = '/public/AI%20Agent%20States%20Animations/';
+  const AGENT_STATE_ASSETS = {
+    thinking: `${STATE_ANIMATION_BASE}winterarc_thinking_1x1.svg`,
+    executing: `${STATE_ANIMATION_BASE}winterarc_executing_1x1.svg`,
+    retrying: `${STATE_ANIMATION_BASE}winterarc_retrying_1x1.svg`,
+    error: `${STATE_ANIMATION_BASE}winterarc_error_1x1.svg`,
+  };
+  const AGENT_STATE_LABELS = {
+    thinking: 'Loli is thinking…',
+    executing: 'Loli is executing…',
+    retrying: 'Connection busy — retrying…',
+    error: 'Something went wrong',
+  };
+  function clearStateTimer() { if (statePhaseTimer) { clearTimeout(statePhaseTimer); statePhaseTimer = null; } }
+  function setAgentState(nextState, customLabel) {
+    const state = Object.prototype.hasOwnProperty.call(AGENT_STATE_ASSETS, nextState) ? nextState : 'idle';
+    agentState = state;
+    const asset = AGENT_STATE_ASSETS[state] || '';
+    if (headerAvatar) {
+      if (state === 'idle') headerAvatar.removeAttribute('data-state');
+      else headerAvatar.setAttribute('data-state', state);
+    }
+    if (headerAvatarImg) headerAvatarImg.src = asset || DEFAULT_AVATAR_SRC;
+    if (headState && headStateImg) {
+      if (asset) {
+        headStateImg.src = asset;
+        headState.classList.add('is-visible');
+      } else {
+        headState.classList.remove('is-visible');
+      }
+    }
+    if (state === 'thinking' || state === 'executing' || state === 'retrying') {
+      if (stateIcon) stateIcon.src = asset;
+      if (stateText) stateText.textContent = customLabel || AGENT_STATE_LABELS[state];
+      typing.classList.add('is-visible');
+      scrollBottom();
+    } else {
+      typing.classList.remove('is-visible');
+    }
+  }
   function normalizeMode(value) { return String(value || '').toLowerCase() === 'qa' ? 'qa' : 'agent'; }
   function loadMode() { try { return normalizeMode(localStorage.getItem(modeKey)); } catch (ignored) { return 'agent'; } }
   function applyMode(next, save = true) {
@@ -95,7 +173,7 @@
     if (input) input.placeholder = isQa ? 'Ask how Parrot POS works or check live data (read-only)…' : 'Ask about stock, suppliers, or take actions…';
     if ($('loliWelcome')) welcome();
   }
-  function mobile() { return window.matchMedia('(max-width: 767.98px)').matches; } function now() { return new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); } function scrollBottom() { messages.scrollTop = messages.scrollHeight; } function resizeInput() { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,106)}px`; } function hideError() { error.classList.remove('is-visible'); } function showError(message) { errorText.textContent = message; error.classList.add('is-visible'); }
+  function mobile() { return window.matchMedia('(max-width: 767.98px)').matches; } function now() { return new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}); } function scrollBottom() { messages.scrollTop = messages.scrollHeight; } function resizeInput() { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,106)}px`; } function hideError() { error.classList.remove('is-visible'); if (agentState === 'error') setAgentState('idle'); } function showError(message) { errorText.textContent = message; error.classList.add('is-visible'); setAgentState('error'); }
   function greeting() { const hour = new Date().getHours(); return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'; }
   function welcome() { messages.replaceChildren(); const view = document.createElement('section'); view.className = 'loli-welcome'; view.id = 'loliWelcome'; const isQa = currentMode === 'qa'; view.innerHTML = `<p class="loli-welcome__eyebrow">${greeting()}</p><h2>${isQa ? 'Ask anything' : 'How can I help?'}</h2><p>${isQa ? 'Q&A mode answers POS questions and looks up live data without changing records.' : 'Ask Loli about live operations or run actions in your active branch.'}</p><div class="loli-prompt-grid"></div>`; const grid = view.querySelector('.loli-prompt-grid'); const prompts = isQa ? [['bi-file-earmark-spreadsheet','How Excel import works','How does Product Excel Import work with photos and categories?'],['bi-upc-scan','Label printing profiles','Show my branch label printing profiles'],['bi-arrow-left-right','Warehouse transfer history','Show recent warehouse transfer history'],['bi-journal-text','Accounting vouchers','Show recent accounting vouchers']] : [['bi-box-seam','Review low stock','Check low stock items'],['bi-credit-card','Overdue customer debts','Show overdue customer debts'],['bi-truck','Urgent deliveries','Show urgent deliveries'],['bi-tag','Active promotions','Show active promotions']]; prompts.forEach(([icon,label,command]) => { const button = document.createElement('button'); button.className = 'loli-prompt'; button.type = 'button'; button.dataset.command = command; button.innerHTML = `<i class="bi ${icon}" aria-hidden="true"></i>${label}`; grid.appendChild(button); }); messages.appendChild(view); }
   // The dashboard currency observer only accepts ungrouped numbers. Normalize
@@ -106,19 +184,207 @@
       (amount) => amount.replace(/,/g, ''));
   }
   function renderAssistantMarkdown(bubble, content) { const markdown = normalizeAssistantCurrency(content); if (!window.marked || !window.DOMPurify) { bubble.textContent = markdown; return; } try { bubble.innerHTML = window.DOMPurify.sanitize(window.marked.parse(markdown, { gfm:true, breaks:true, headerIds:false, mangle:false }), { USE_PROFILES:{ html:true }, ADD_ATTR:['target'] }); bubble.querySelectorAll('a[href]').forEach((link) => { link.target = '_blank'; link.rel = 'noopener noreferrer'; }); } catch (renderError) { console.warn('Unable to render Loli Markdown:', renderError); bubble.textContent = markdown; } }
-  function addMessage(role,content,replay = false) { const welcomeNode = $('loliWelcome'); if (welcomeNode) welcomeNode.remove(); const article = document.createElement('article'); article.className = `loli-message loli-message--${role}`; const wrap = document.createElement('div'); wrap.className = 'loli-message__wrap'; if (role === 'assistant') { const label = document.createElement('span'); label.className = 'loli-message__label'; label.textContent = 'Loli'; wrap.appendChild(label); } const bubble = document.createElement('div'); bubble.className = 'loli-message__bubble'; if (role === 'assistant') renderAssistantMarkdown(bubble, content); else bubble.textContent = String(content || ''); const time = document.createElement('div'); time.className = 'loli-message__time'; time.textContent = now(); wrap.append(bubble,time); article.appendChild(wrap); messages.appendChild(article); scrollBottom(); if (!replay) saveChatHistory(role, content); }
+  const FEEDBACK_REASONS = [['wrong_data','Wrong data'],['too_verbose','Too long'],['wrong_language','Wrong language'],['missed_preference','Missed preference'],['wrong_action','Wrong action']];
+  function makeMessageKey() { return `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; }
+  function updateSessionMessageFeedback(messageKey, patch) {
+    if (!messageKey) return;
+    const session = currentSession();
+    if (!session) return;
+    const target = session.messages.find((item) => item && item.id === messageKey);
+    if (!target) return;
+    Object.assign(target, patch);
+    writeSessions([session, ...readSessions().filter((item) => item.id !== session.id)]);
+  }
+  async function submitMessageFeedback(payload) {
+    const response = await fetch('/api/agent/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.success) throw new Error(data.error || 'Could not save feedback.');
+    return data;
+  }
+  function createFeedbackControls(meta, assistantText, wrap) {
+    const state = {
+      id: (meta && meta.id) || makeMessageKey(),
+      rating: meta && (meta.rating === 1 || meta.rating === -1) ? meta.rating : 0,
+      reason: (meta && meta.reason) || '',
+      comment: (meta && meta.comment) || '',
+      feedbackNote: (meta && meta.feedbackNote) || '',
+      userPrompt: (meta && meta.userPrompt) || '',
+      recalledMemoryIds: Array.isArray(meta && meta.recalledMemoryIds) ? meta.recalledMemoryIds : [],
+      toolsUsed: Array.isArray(meta && meta.toolsUsed) ? meta.toolsUsed : [],
+      mode: (meta && meta.mode) || currentMode,
+    };
+    const controls = document.createElement('div');
+    controls.className = 'loli-feedback';
+    const upBtn = document.createElement('button');
+    upBtn.type = 'button';
+    upBtn.className = 'loli-feedback__btn';
+    upBtn.dataset.feedback = 'up';
+    upBtn.setAttribute('aria-label', 'Helpful response');
+    upBtn.title = 'Helpful — reinforce Loli memory';
+    upBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>';
+    const downBtn = document.createElement('button');
+    downBtn.type = 'button';
+    downBtn.className = 'loli-feedback__btn';
+    downBtn.dataset.feedback = 'down';
+    downBtn.setAttribute('aria-label', 'Needs improvement');
+    downBtn.title = 'Needs improvement — teach Loli';
+    downBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>';
+    const status = document.createElement('span');
+    status.className = 'loli-feedback__status';
+    status.setAttribute('aria-live', 'polite');
+
+    let drawer = null;
+    function syncButtons() {
+      upBtn.classList.toggle('is-active-up', state.rating === 1);
+      downBtn.classList.toggle('is-active-down', state.rating === -1);
+      upBtn.setAttribute('aria-pressed', String(state.rating === 1));
+      downBtn.setAttribute('aria-pressed', String(state.rating === -1));
+      if (state.feedbackNote) status.textContent = state.feedbackNote;
+    }
+    function closeDrawer() {
+      if (drawer && drawer.parentNode) drawer.parentNode.removeChild(drawer);
+      drawer = null;
+    }
+    function openDownDrawer() {
+      if (drawer) return;
+      drawer = document.createElement('div');
+      drawer.className = 'loli-feedback-drawer';
+      const title = document.createElement('p');
+      title.className = 'loli-feedback-drawer__title';
+      title.textContent = 'Help Loli improve for next time (optional)';
+      const chips = document.createElement('div');
+      chips.className = 'loli-feedback-chips';
+      let selectedReason = state.reason || '';
+      FEEDBACK_REASONS.forEach(([code, label]) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'loli-feedback-chip' + (selectedReason === code ? ' is-selected' : '');
+        chip.dataset.reason = code;
+        chip.textContent = label;
+        chip.addEventListener('click', () => {
+          selectedReason = selectedReason === code ? '' : code;
+          chips.querySelectorAll('.loli-feedback-chip').forEach((node) => {
+            node.classList.toggle('is-selected', node.dataset.reason === selectedReason);
+          });
+        });
+        chips.appendChild(chip);
+      });
+      const noteInput = document.createElement('input');
+      noteInput.type = 'text';
+      noteInput.className = 'loli-feedback-drawer__input';
+      noteInput.maxLength = 400;
+      noteInput.placeholder = 'Tell Loli what to do differently next time…';
+      noteInput.value = state.comment || '';
+      noteInput.setAttribute('aria-label', 'Improvement note for Loli');
+      const actions = document.createElement('div');
+      actions.className = 'loli-feedback-drawer__actions';
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'loli-feedback-drawer__skip';
+      skipBtn.textContent = 'Close';
+      skipBtn.addEventListener('click', closeDrawer);
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'loli-feedback-drawer__save';
+      saveBtn.textContent = 'Save lesson';
+      saveBtn.addEventListener('click', async () => {
+        saveBtn.disabled = true;
+        status.classList.remove('is-error');
+        status.textContent = 'Learning…';
+        try {
+          const noteText = noteInput.value.trim();
+          const data = await submitMessageFeedback({
+            message_key: state.id,
+            rating: -1,
+            reason: selectedReason || null,
+            comment: noteText || null,
+            user_prompt: state.userPrompt || null,
+            assistant_reply: String(assistantText || '').slice(0, 1000),
+            mode: state.mode,
+            recalled_memory_ids: state.recalledMemoryIds,
+            tools_used: state.toolsUsed,
+            use_llm_reflection: true,
+          });
+          state.rating = -1;
+          state.reason = selectedReason;
+          state.comment = noteText;
+          state.feedbackNote = (data.learning && data.learning.summary_message) || 'Saved an improvement lesson.';
+          updateSessionMessageFeedback(state.id, {
+            rating: -1, reason: state.reason, comment: state.comment, feedbackNote: state.feedbackNote,
+          });
+          syncButtons();
+          closeDrawer();
+        } catch (err) {
+          status.classList.add('is-error');
+          status.textContent = err.message || 'Could not save lesson.';
+        } finally {
+          saveBtn.disabled = false;
+        }
+      });
+      noteInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') { event.preventDefault(); saveBtn.click(); }
+      });
+      actions.append(skipBtn, saveBtn);
+      drawer.append(title, chips, noteInput, actions);
+      wrap.appendChild(drawer);
+      scrollBottom();
+    }
+    async function sendQuickVote(rating) {
+      upBtn.disabled = true;
+      downBtn.disabled = true;
+      status.classList.remove('is-error');
+      status.textContent = 'Saving…';
+      try {
+        const data = await submitMessageFeedback({
+          message_key: state.id,
+          rating,
+          user_prompt: state.userPrompt || null,
+          assistant_reply: String(assistantText || '').slice(0, 1000),
+          mode: state.mode,
+          recalled_memory_ids: state.recalledMemoryIds,
+          tools_used: state.toolsUsed,
+        });
+        state.rating = rating;
+        state.feedbackNote = (data.learning && data.learning.summary_message) || (rating === 1 ? 'Marked helpful' : 'Feedback recorded');
+        updateSessionMessageFeedback(state.id, { rating, feedbackNote: state.feedbackNote });
+        syncButtons();
+        if (rating === 1) closeDrawer();
+        else openDownDrawer();
+      } catch (err) {
+        status.classList.add('is-error');
+        status.textContent = err.message || 'Could not save feedback.';
+      } finally {
+        upBtn.disabled = false;
+        downBtn.disabled = false;
+      }
+    }
+    upBtn.addEventListener('click', () => sendQuickVote(1));
+    downBtn.addEventListener('click', () => {
+      if (state.rating === -1 && drawer) { closeDrawer(); return; }
+      sendQuickVote(-1);
+    });
+    syncButtons();
+    controls.append(upBtn, downBtn, status);
+    return { controls, messageKey: state.id };
+  }
+  function addMessage(role,content,replay = false,meta = null) { const welcomeNode = $('loliWelcome'); if (welcomeNode) welcomeNode.remove(); const article = document.createElement('article'); article.className = `loli-message loli-message--${role}`; const wrap = document.createElement('div'); wrap.className = 'loli-message__wrap'; if (role === 'assistant') { const label = document.createElement('span'); label.className = 'loli-message__label'; label.textContent = 'Loli'; wrap.appendChild(label); } const bubble = document.createElement('div'); bubble.className = 'loli-message__bubble'; if (role === 'assistant') renderAssistantMarkdown(bubble, content); else bubble.textContent = String(content || ''); const time = document.createElement('div'); time.className = 'loli-message__time'; time.textContent = now(); const msgMeta = meta ? Object.assign({}, meta) : {}; if (role === 'assistant') { const footer = document.createElement('div'); footer.className = 'loli-message__footer'; const fb = createFeedbackControls(msgMeta, content, wrap); msgMeta.id = fb.messageKey; footer.append(time, fb.controls); wrap.append(bubble, footer); } else { wrap.append(bubble, time); } article.appendChild(wrap); messages.appendChild(article); scrollBottom(); if (!replay) saveChatHistory(role, content, msgMeta); }
   function readSessions() { try { const list = JSON.parse(localStorage.getItem(sessionsKey) || '[]'); return Array.isArray(list) ? list.filter((item) => item && Array.isArray(item.messages)) : []; } catch (historyError) { return []; } }
   function writeSessions(list) { try { localStorage.setItem(sessionsKey, JSON.stringify(list.slice(0, 30))); } catch (historyError) { /* storage blocked or full */ } }
   function currentSession() { const id = localStorage.getItem(currentSessionKey); return readSessions().find((item) => item.id === id) || null; }
   function startSession(messages = []) { const session = { id: `s${Date.now()}`, at: Date.now(), title: '', messages }; writeSessions([session, ...readSessions()]); localStorage.setItem(currentSessionKey, session.id); return session; }
-  function saveChatHistory(role, content) { const session = currentSession() || startSession(); session.messages.push({ role, content, at: Date.now() }); session.at = Date.now(); if (!session.title && role === 'user') session.title = String(content || '').replace(/\s+/g, ' ').trim().slice(0, 60); writeSessions([session, ...readSessions().filter((item) => item.id !== session.id)]); }
+  function saveChatHistory(role, content, meta = null) { const session = currentSession() || startSession(); const entry = { role, content, at: Date.now() }; if (meta && typeof meta === 'object') { if (meta.id) entry.id = meta.id; if (meta.userPrompt) entry.userPrompt = String(meta.userPrompt).slice(0, 500); if (Array.isArray(meta.recalledMemoryIds) && meta.recalledMemoryIds.length) entry.recalledMemoryIds = meta.recalledMemoryIds.slice(0, 20); if (Array.isArray(meta.toolsUsed) && meta.toolsUsed.length) entry.toolsUsed = meta.toolsUsed.slice(0, 20); if (meta.mode) entry.mode = meta.mode; if (meta.rating === 1 || meta.rating === -1) entry.rating = meta.rating; if (meta.reason) entry.reason = meta.reason; if (meta.comment) entry.comment = meta.comment; if (meta.feedbackNote) entry.feedbackNote = meta.feedbackNote; } session.messages.push(entry); session.at = Date.now(); if (!session.title && role === 'user') session.title = String(content || '').replace(/\s+/g, ' ').trim().slice(0, 60); writeSessions([session, ...readSessions().filter((item) => item.id !== session.id)]); }
   function clearChatHistory() { const id = localStorage.getItem(currentSessionKey); writeSessions(readSessions().filter((item) => item.id !== id)); localStorage.removeItem(currentSessionKey); }
-  function restoreChatHistory() { const session = currentSession(); if (!session) return; session.messages.forEach((item) => addMessage(item.role === 'user' ? 'user' : 'assistant', item.content, true)); }
+  function restoreSessionMessages(session) { let lastUserText = ''; session.messages.forEach((item, index) => { const role = item.role === 'user' ? 'user' : 'assistant'; if (role === 'user') { lastUserText = String(item.content || ''); addMessage('user', item.content, true); } else { addMessage('assistant', item.content, true, Object.assign({ id: item.id || `hist-${session.id}-${index}`, userPrompt: item.userPrompt || lastUserText }, item)); } }); }
+  function restoreChatHistory() { const session = currentSession(); if (!session) return; restoreSessionMessages(session); }
   function historyLabel(session) { const when = new Date(session.at || Date.now()); return `${session.messages.length} message${session.messages.length === 1 ? '' : 's'} · ${when.toLocaleDateString()} ${when.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`; }
   function renderHistory() { historyList.replaceChildren(); const sessions = readSessions(); historyStatus.textContent = sessions.length ? '' : 'No saved chats yet.'; sessions.forEach((session) => { const card = document.createElement('article'); card.className = 'loli-memory__item'; const title = document.createElement('p'); title.textContent = session.title || 'Untitled chat'; const meta = document.createElement('div'); meta.className = 'loli-memory__meta'; const stamp = document.createElement('span'); stamp.textContent = historyLabel(session); const openButton = document.createElement('button'); openButton.type = 'button'; openButton.className = 'loli-memory__forget'; openButton.textContent = 'Open'; openButton.addEventListener('click', () => openSession(session.id)); const removeButton = document.createElement('button'); removeButton.type = 'button'; removeButton.className = 'loli-memory__forget'; removeButton.textContent = 'Delete'; removeButton.addEventListener('click', () => deleteSession(session.id)); meta.append(stamp, openButton, removeButton); card.append(title, meta); historyList.appendChild(card); }); }
   function showHistory() { hideMenu(); renderHistory(); historyPanel.classList.add('is-visible'); historyPanel.setAttribute('aria-hidden','false'); setTimeout(() => historyClose.focus(), 0); }
   function hideHistory() { historyPanel.classList.remove('is-visible'); historyPanel.setAttribute('aria-hidden','true'); }
-  function openSession(id) { const session = readSessions().find((item) => item.id === id); if (!session) return; localStorage.setItem(currentSessionKey, id); messages.replaceChildren(); session.messages.forEach((item) => addMessage(item.role === 'user' ? 'user' : 'assistant', item.content, true)); hideHistory(); hideError(); scrollBottom(); fetch('/api/agent/clear',{method:'POST'}).catch(() => {}); }
+  function openSession(id) { const session = readSessions().find((item) => item.id === id); if (!session) return; localStorage.setItem(currentSessionKey, id); messages.replaceChildren(); restoreSessionMessages(session); hideHistory(); hideError(); scrollBottom(); fetch('/api/agent/clear',{method:'POST'}).catch(() => {}); }
   function deleteSession(id) { writeSessions(readSessions().filter((item) => item.id !== id)); if (localStorage.getItem(currentSessionKey) === id) { localStorage.removeItem(currentSessionKey); welcome(); } renderHistory(); }
   function startNewChat() { hideMenu(); localStorage.removeItem(currentSessionKey); welcome(); hideError(); fetch('/api/agent/clear',{method:'POST'}).catch(() => {}); }
   function bottomReserve() { return window.innerWidth < 992 ? 96 : margin; }
@@ -162,7 +428,7 @@
     }
   }
   function setOpen(next) { isOpen = next; head.setAttribute('aria-expanded',String(next)); head.setAttribute('aria-label',next ? 'Close Loli assistant' : 'Open Loli assistant'); panel.setAttribute('aria-hidden',String(!next)); panel.classList.toggle('is-open',next); unread.classList.remove('is-visible'); syncMobileViewport(); if (next) { if (!mobile()) { placePanel(); setTimeout(() => { if (isOpen && !mobile()) input.focus({preventScroll:true}); },230); } } else { if (panel.contains(document.activeElement)) document.activeElement.blur(); hideMenu(); setTimeout(() => { if (!isOpen) head.focus({preventScroll:true}); },0); } }
-  function setProcessing(next) { processing = next; send.disabled = next; input.disabled = next; typing.classList.toggle('is-visible',next); if (next) scrollBottom(); }
+  function setProcessing(next) { processing = next; send.disabled = next; input.disabled = next; if (next) { setAgentState('thinking'); } else { clearStateTimer(); if (agentState !== 'error') setAgentState('idle'); } }
   function planStatusIcon(status) { return status === 'ok' ? '✅' : status === 'failed' ? '❌' : status === 'skipped' ? '⏭' : '⏳'; }
   function shortList(values) { const list = Array.isArray(values) ? values.filter(Boolean) : []; if (!list.length) return ''; const label = (item) => (item && typeof item === 'object' ? (item.name || item.label || item.title || item.code || 'item') : item); const shown = list.slice(0, 3).map(label).join(', '); return list.length > 3 ? `${shown} +${list.length - 3} more` : shown; }
   function titleCase(key) { return String(key).replace(/[_-]+/g, ' ').replace(/\b\w/g, (character) => character.toUpperCase()); }
@@ -209,13 +475,52 @@
     ].filter(name => writes.has(name)))];
     if (tools.length) window.dispatchEvent(new CustomEvent('ai-records-changed', {detail: {tools}}));
   }
-  async function sendMessage(command = input.value.trim()) { if (!command || processing) return; addMessage('user',command); input.value = ''; resizeInput(); hideError(); setProcessing(true); try { const response = await fetch('/api/agent/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({command,mode:currentMode})}); const data = await response.json().catch(() => ({})); notifyRecordChanges(data); if (data.success) { addMessage('assistant',data.message); if (!isOpen) unread.classList.add('is-visible'); } else { const message = data.message || data.error || 'Loli could not process that request.'; showError(message); addMessage('assistant',message); } if (data.plan || data.step_results) { const view = renderPlanView(data); if (view) { messages.appendChild(view); scrollBottom(); } } } catch (requestError) { const message = 'Couldn’t reach the AI service. Check your connection and try again.'; showError(message); addMessage('assistant',message); } finally { setProcessing(false); if (isOpen) input.focus(); } }
+  const RETRYABLE_HTTP_STATUS = new Set([429, 502, 503, 504]);
+  function waitMs(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+  function scheduleExecutingState() {
+    clearStateTimer();
+    const label = currentMode === 'qa' ? 'Loli is checking live data…' : 'Loli is executing…';
+    statePhaseTimer = setTimeout(() => {
+      if (processing && agentState === 'thinking') setAgentState('executing', label);
+    }, 1600);
+  }
+  async function postAgentChatWithRetry(command) {
+    const payload = JSON.stringify({command,mode:currentMode});
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        clearStateTimer();
+        setAgentState('retrying', 'Connection busy — retrying…');
+        await waitMs(1100);
+        setAgentState('thinking', 'Loli is thinking…');
+      }
+      scheduleExecutingState();
+      try {
+        const response = await fetch('/api/agent/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: payload,
+        });
+        if (attempt === 0 && RETRYABLE_HTTP_STATUS.has(response.status)) {
+          continue;
+        }
+        const data = await response.json().catch(() => ({}));
+        return { response, data };
+      } catch (err) {
+        lastError = err;
+        if (attempt === 0) continue;
+        throw err;
+      }
+    }
+    throw lastError || new Error('AI service unavailable');
+  }
+  async function sendMessage(command = input.value.trim()) { if (!command || processing) return; addMessage('user',command); input.value = ''; resizeInput(); hideError(); setProcessing(true); let hadError = false; try { const { data } = await postAgentChatWithRetry(command); notifyRecordChanges(data); const turnMeta = { id: data.message_id || makeMessageKey(), userPrompt: command, recalledMemoryIds: Array.isArray(data.recalled_memory_ids) ? data.recalled_memory_ids : [], toolsUsed: Array.isArray(data.tools_used) ? data.tools_used : [], mode: data.mode || currentMode }; if (data.success) { addMessage('assistant',data.message,false,turnMeta); if (!isOpen) unread.classList.add('is-visible'); } else { hadError = true; const message = data.message || data.error || 'Loli could not process that request.'; showError(message); addMessage('assistant',message,false,turnMeta); } if (data.plan || data.step_results) { const view = renderPlanView(data); if (view) { messages.appendChild(view); scrollBottom(); } } } catch (requestError) { hadError = true; const message = 'Couldn’t reach the AI service. Check your connection and try again.'; showError(message); addMessage('assistant',message,false,{ id: makeMessageKey(), userPrompt: command, mode: currentMode }); } finally { setProcessing(false); if (!hadError) setAgentState('idle'); if (isOpen) input.focus(); } }
   function hideMenu() { menu.classList.remove('is-open'); menuButton.setAttribute('aria-expanded','false'); } function toggleMenu() { const open = !menu.classList.contains('is-open'); menu.classList.toggle('is-open',open); menuButton.setAttribute('aria-expanded',String(open)); }
   function showConfirm() { hideMenu(); if (processing) return; confirm.classList.add('is-visible'); confirm.setAttribute('aria-hidden','false'); cancelClear.focus(); } function hideConfirm() { confirm.classList.remove('is-visible'); confirm.setAttribute('aria-hidden','true'); }
   async function clearChat() { confirmClear.disabled = true; try { const response = await fetch('/api/agent/clear',{method:'POST'}); const data = await response.json().catch(() => ({})); if (!response.ok || !data.success) throw new Error(data.error || 'Could not clear the conversation.'); clearChatHistory(); welcome(); hideError(); hideConfirm(); } catch (clearError) { hideConfirm(); showError(clearError.message || 'Could not clear the conversation.'); } finally { confirmClear.disabled = false; clear.focus(); } }
   function setMemoryStatus(message = '', isError = false) { memoryStatus.textContent = message; memoryStatus.classList.toggle('is-error',isError); }
   function memoryText(entry) { return entry.summary || entry.memory || entry.content || 'Saved memory'; }
-  function renderMemories(entries) { memoryList.replaceChildren(); if (!entries.length) { const empty = document.createElement('p'); empty.className = 'loli-memory__empty'; empty.textContent = 'No saved memories yet.'; memoryList.appendChild(empty); return; } entries.forEach((entry) => { const card = document.createElement('article'); card.className = 'loli-memory__item'; const text = document.createElement('p'); text.textContent = memoryText(entry); const meta = document.createElement('div'); meta.className = 'loli-memory__meta'; const scope = document.createElement('span'); scope.textContent = (entry.scope === 'branch_shared' ? 'Branch shared' : 'Only me') + (entry.pinned ? ' - Always on' : ''); const forget = document.createElement('button'); forget.type = 'button'; forget.className = 'loli-memory__forget'; forget.textContent = 'Forget'; forget.dataset.memoryId = entry.memory_id || entry.id; meta.append(scope,forget); card.append(text,meta); memoryList.appendChild(card); }); }
+  function renderMemories(entries) { memoryList.replaceChildren(); if (!entries.length) { const empty = document.createElement('p'); empty.className = 'loli-memory__empty'; empty.textContent = 'No saved memories yet.'; memoryList.appendChild(empty); return; } entries.forEach((entry) => { const card = document.createElement('article'); card.className = 'loli-memory__item'; const text = document.createElement('p'); text.textContent = memoryText(entry); const meta = document.createElement('div'); meta.className = 'loli-memory__meta'; const badges = document.createElement('span'); badges.className = 'loli-memory__badges'; const scope = document.createElement('span'); scope.textContent = (entry.scope === 'branch_shared' ? 'Branch shared' : 'Only me'); badges.appendChild(scope); if (entry.pinned) { const b = document.createElement('span'); b.className = 'loli-memory__badge loli-memory__badge--always'; b.textContent = 'Always on'; badges.appendChild(b); } if (entry.memory_type === 'lesson' || entry.source === 'feedback_lesson') { const b = document.createElement('span'); b.className = 'loli-memory__badge loli-memory__badge--lesson'; b.textContent = 'Lesson'; badges.appendChild(b); } if ((entry.positive_count || 0) > 0 || (entry.negative_count || 0) > 0) { const b = document.createElement('span'); b.className = 'loli-memory__badge'; b.textContent = `👍 ${entry.positive_count || 0} · 👎 ${entry.negative_count || 0}`; badges.appendChild(b); } const forget = document.createElement('button'); forget.type = 'button'; forget.className = 'loli-memory__forget'; forget.textContent = 'Forget'; forget.dataset.memoryId = entry.memory_id || entry.id; meta.append(badges,forget); card.append(text,meta); memoryList.appendChild(card); }); }
   async function loadMemories() { setMemoryStatus('Loading…'); try { const response = await fetch('/api/agent/memories'); const data = await response.json().catch(() => ({})); if (!response.ok || !data.success) throw new Error(data.error || 'Could not load saved memories.'); renderMemories(Array.isArray(data.memories) ? data.memories : []); setMemoryStatus(''); } catch (memoryError) { renderMemories([]); setMemoryStatus(memoryError.message || 'Could not load saved memories.',true); } }
   function showMemory() { hideMenu(); memory.classList.add('is-visible'); memory.setAttribute('aria-hidden','false'); loadMemories(); setTimeout(() => memoryInput.focus(),0); } function hideMemory() { memory.classList.remove('is-visible'); memory.setAttribute('aria-hidden','true'); memoryClose.focus(); }
   async function saveMemory(event) { event.preventDefault(); const content = memoryInput.value.trim(); if (!content) return; const button = memoryForm.querySelector('button[type="submit"]'); button.disabled = true; setMemoryStatus('Saving…'); try { const response = await fetch('/api/agent/memories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content,scope:memoryScope.value})}); const data = await response.json().catch(() => ({})); if (!response.ok || !data.success) throw new Error(data.error || 'Could not save memory.'); memoryInput.value = ''; setMemoryStatus('Saved.'); await loadMemories(); } catch (memoryError) { setMemoryStatus(memoryError.message || 'Could not save memory.',true); } finally { button.disabled = false; } }

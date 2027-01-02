@@ -5574,6 +5574,59 @@
           </div>
         </div>
 
+        <div class="card mb-3" id="ai-self-improvement-card">
+          <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <span><i class="bi bi-graph-up-arrow"></i> Self-Improvement &amp; Chat Feedback</span>
+            <div class="d-flex align-items-center gap-2">
+              <span class="text-muted small" id="memory-consolidate-status" aria-live="polite"></span>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-primary"
+                id="memory-consolidate-btn"
+                onclick="consolidateAgentMemories()"
+              >
+                <i class="bi bi-magic"></i> Consolidate &amp; Refine
+              </button>
+            </div>
+          </div>
+          <div class="card-body">
+            <p class="text-muted small mb-3">
+              Rate any Loli reply with thumbs up or thumbs down in chat. Positive ratings reinforce helpful memories;
+              negative ratings teach Loli new improvement lessons and retire unreliable auto-memories.
+            </p>
+            <div class="row g-2 mb-3">
+              <div class="col-6 col-md-3">
+                <div class="border rounded p-2 text-center bg-light">
+                  <div class="small text-muted">Satisfaction</div>
+                  <div class="fs-5 fw-bold" id="memory-fb-rate">-</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="border rounded p-2 text-center bg-light">
+                  <div class="small text-muted">Helpful (Thumbs Up)</div>
+                  <div class="fs-5 fw-bold text-success" id="memory-fb-up">0</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="border rounded p-2 text-center bg-light">
+                  <div class="small text-muted">Needs Work (Down)</div>
+                  <div class="fs-5 fw-bold text-danger" id="memory-fb-down">0</div>
+                </div>
+              </div>
+              <div class="col-6 col-md-3">
+                <div class="border rounded p-2 text-center bg-light">
+                  <div class="small text-muted">Learned Lessons</div>
+                  <div class="fs-5 fw-bold text-primary" id="memory-fb-lessons">0</div>
+                </div>
+              </div>
+            </div>
+            <h6 class="small text-uppercase text-muted fw-bold mb-2">Recent Chat Feedback</h6>
+            <div class="list-group list-group-flush" id="memory-feedback-list">
+              <p class="text-muted small mb-0">Loading&hellip;</p>
+            </div>
+          </div>
+        </div>
+
         <div class="row g-3 mb-3">
           <div class="col-12 col-xl-7">
             <div class="card h-100">
@@ -16178,6 +16231,7 @@
         ["/api/suppliers/categories", "categories"],
         ["/api/agent/memories", "memory"],
         ["/api/agent/plan-limit", "memory"],
+        ["/api/agent/feedback", "memory"],
         ["/api/units", "settings"],
         ["/api/users", "users"],
         ["/api/warehouse", "warehouse"],
@@ -16741,6 +16795,24 @@
         command: "Saved with #remember",
         manual: "Saved from this tab",
         automatic: "Learned automatically",
+        feedback_lesson: "Learned from feedback",
+        feedback_positive: "Confirmed helpful",
+        consolidated: "Consolidated insight",
+      };
+      const MEMORY_TAB_TYPE_LABELS = {
+        lesson: "Lesson",
+        procedural: "Rule",
+        preference: "Preference",
+        semantic: "Fact",
+        episodic: "Pattern",
+      };
+      const MEMORY_FEEDBACK_REASON_LABELS = {
+        wrong_data: "Wrong data",
+        too_verbose: "Too long",
+        wrong_language: "Wrong language",
+        missed_preference: "Missed preference",
+        wrong_action: "Wrong action",
+        unclear: "Unclear",
       };
 
       function setMemoryTabStatus(message, isError) {
@@ -16771,6 +16843,15 @@
         source.textContent = MEMORY_TAB_SOURCE_LABELS[entry.source] || "Saved";
         meta.appendChild(source);
 
+        if (entry.memory_type && MEMORY_TAB_TYPE_LABELS[entry.memory_type]) {
+          const typeBadge = document.createElement("span");
+          typeBadge.className = entry.memory_type === "lesson"
+            ? "badge bg-warning text-dark"
+            : "badge bg-light text-dark border";
+          typeBadge.textContent = MEMORY_TAB_TYPE_LABELS[entry.memory_type];
+          meta.appendChild(typeBadge);
+        }
+
         if (entry.pinned) {
           const pinned = document.createElement("span");
           pinned.className = "badge bg-primary";
@@ -16778,23 +16859,206 @@
           meta.appendChild(pinned);
         }
 
+        const pos = Number(entry.positive_count || 0);
+        const neg = Number(entry.negative_count || 0);
+        const uses = Number(entry.use_count || 0);
+        if (pos > 0 || neg > 0 || uses > 0) {
+          const stats = document.createElement("span");
+          const parts = [];
+          if (pos > 0) parts.push(`+${pos} helpful`);
+          if (neg > 0) parts.push(`-${neg} down`);
+          if (uses > 0) parts.push(`used ${uses}x`);
+          if (typeof entry.confidence === "number") {
+            parts.push(`${Math.round(entry.confidence * 100)}% conf.`);
+          }
+          stats.textContent = parts.join(" · ");
+          meta.appendChild(stats);
+        }
+
         body.appendChild(text);
         body.appendChild(meta);
 
+        const actions = document.createElement("div");
+        actions.className = "d-flex gap-1 flex-shrink-0";
+        const memoryId = entry.id || entry.memory_id;
+
+        const pinBtn = document.createElement("button");
+        pinBtn.type = "button";
+        pinBtn.className = entry.pinned
+          ? "btn btn-sm btn-outline-secondary"
+          : "btn btn-sm btn-outline-primary";
+        pinBtn.textContent = entry.pinned ? "Unpin" : "Always on";
+        pinBtn.title = entry.pinned
+          ? "Move to relevant-only recall"
+          : "Promote to Always-on memory";
+        if (memoryId) {
+          pinBtn.addEventListener("click", () => toggleMemoryTabPin(memoryId, !entry.pinned));
+        } else {
+          pinBtn.disabled = true;
+        }
+        actions.appendChild(pinBtn);
+
         const forget = document.createElement("button");
         forget.type = "button";
-        forget.className = "btn btn-sm btn-outline-danger flex-shrink-0";
+        forget.className = "btn btn-sm btn-outline-danger";
         forget.textContent = "Forget";
-        const memoryId = entry.id || entry.memory_id;
         if (memoryId) {
           forget.addEventListener("click", () => forgetMemoryTabEntry(memoryId));
         } else {
           forget.disabled = true;
         }
+        actions.appendChild(forget);
 
         item.appendChild(body);
-        item.appendChild(forget);
+        item.appendChild(actions);
         return item;
+      }
+
+      function toggleMemoryTabPin(memoryId, pinned) {
+        if (!memoryId) return;
+        setMemoryTabStatus(pinned ? "Promoting to always-on..." : "Unpinning...");
+        fetch(`/api/agent/memories/${encodeURIComponent(memoryId)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pinned: Boolean(pinned) }),
+        })
+          .then((response) => response.json().catch(() => ({})).then((data) => ({ response, data })))
+          .then(({ response, data }) => {
+            if (!response.ok || !data.success) {
+              throw new Error(data.error || "Could not update memory.");
+            }
+            setMemoryTabStatus(pinned ? "Promoted to always-on memory." : "Moved to contextual recall.");
+            loadMemoryTab();
+          })
+          .catch((error) => setMemoryTabStatus(error.message || "Could not update memory.", true));
+      }
+
+      function renderMemoryFeedbackList(entries) {
+        const container = document.getElementById("memory-feedback-list");
+        if (!container) return;
+        container.replaceChildren();
+        if (!entries.length) {
+          const empty = document.createElement("p");
+          empty.className = "text-muted small mb-0";
+          empty.textContent = "No chat ratings yet. Click thumbs up or thumbs down on Loli's replies in chat.";
+          container.appendChild(empty);
+          return;
+        }
+        entries.forEach((entry) => {
+          const row = document.createElement("div");
+          row.className = "list-group-item d-flex justify-content-between align-items-start gap-3 px-0";
+
+          const body = document.createElement("div");
+          body.className = "flex-grow-1";
+
+          const header = document.createElement("div");
+          header.className = "d-flex flex-wrap align-items-center gap-2 mb-1";
+          const ratingBadge = document.createElement("span");
+          ratingBadge.className = entry.rating > 0 ? "badge bg-success" : "badge bg-danger";
+          ratingBadge.textContent = entry.rating > 0 ? "Thumbs Up" : "Thumbs Down";
+          header.appendChild(ratingBadge);
+
+          if (entry.reason) {
+            const reasonBadge = document.createElement("span");
+            reasonBadge.className = "badge bg-light text-dark border";
+            reasonBadge.textContent = MEMORY_FEEDBACK_REASON_LABELS[entry.reason] || entry.reason;
+            header.appendChild(reasonBadge);
+          }
+
+          if (entry.learned_memory_id) {
+            const learnedBadge = document.createElement("span");
+            learnedBadge.className = "badge bg-warning text-dark";
+            learnedBadge.textContent = "Lesson learned";
+            header.appendChild(learnedBadge);
+          }
+
+          body.appendChild(header);
+
+          if (entry.user_prompt) {
+            const promptEl = document.createElement("p");
+            promptEl.className = "mb-1 small fw-semibold";
+            promptEl.textContent = `Prompt: ${entry.user_prompt}`;
+            body.appendChild(promptEl);
+          }
+          if (entry.comment) {
+            const commentEl = document.createElement("p");
+            commentEl.className = "mb-1 small text-muted";
+            commentEl.textContent = `Note: ${entry.comment}`;
+            body.appendChild(commentEl);
+          }
+
+          const removeBtn = document.createElement("button");
+          removeBtn.type = "button";
+          removeBtn.className = "btn btn-sm btn-outline-secondary flex-shrink-0";
+          removeBtn.textContent = "Remove";
+          removeBtn.addEventListener("click", () => deleteFeedbackEntry(entry.id));
+
+          row.appendChild(body);
+          row.appendChild(removeBtn);
+          container.appendChild(row);
+        });
+      }
+
+      function loadMemoryFeedbackInsights() {
+        if (!document.getElementById("memory-feedback-list")) return;
+        fetch("/api/agent/feedback?limit=20")
+          .then((response) => response.json().catch(() => ({})).then((data) => ({ response, data })))
+          .then(({ response, data }) => {
+            if (!response.ok || !data.success) {
+              throw new Error(data.error || "Could not load feedback insights.");
+            }
+            const stats = data.stats || {};
+            const rateEl = document.getElementById("memory-fb-rate");
+            const upEl = document.getElementById("memory-fb-up");
+            const downEl = document.getElementById("memory-fb-down");
+            const lessonsEl = document.getElementById("memory-fb-lessons");
+            if (rateEl) rateEl.textContent = stats.satisfaction_rate !== null && stats.satisfaction_rate !== undefined ? `${stats.satisfaction_rate}%` : "-";
+            if (upEl) upEl.textContent = String(stats.thumbs_up || 0);
+            if (downEl) downEl.textContent = String(stats.thumbs_down || 0);
+            if (lessonsEl) lessonsEl.textContent = String(stats.lessons_count || 0);
+            renderMemoryFeedbackList(Array.isArray(data.feedback) ? data.feedback : []);
+          })
+          .catch(() => {
+            renderMemoryFeedbackList([]);
+          });
+      }
+
+      function deleteFeedbackEntry(feedbackId) {
+        if (!feedbackId) return;
+        fetch(`/api/agent/feedback/${encodeURIComponent(feedbackId)}`, { method: "DELETE" })
+          .then((response) => response.json().catch(() => ({})).then((data) => ({ response, data })))
+          .then(({ response, data }) => {
+            if (!response.ok || !data.success) {
+              throw new Error(data.error || "Could not remove feedback.");
+            }
+            loadMemoryFeedbackInsights();
+          })
+          .catch((error) => setMemoryTabStatus(error.message || "Could not remove feedback.", true));
+      }
+
+      function consolidateAgentMemories() {
+        const btn = document.getElementById("memory-consolidate-btn");
+        const status = document.getElementById("memory-consolidate-status");
+        if (btn) btn.disabled = true;
+        if (status) status.textContent = "Optimizing…";
+        fetch("/api/agent/memories/consolidate", { method: "POST" })
+          .then((response) => response.json().catch(() => ({})).then((data) => ({ response, data })))
+          .then(({ response, data }) => {
+            if (!response.ok || !data.success) {
+              throw new Error(data.error || "Could not consolidate memories.");
+            }
+            const s = data.summary || {};
+            const msg = `Merged ${s.merged || 0}, archived ${s.archived || 0}, promoted ${s.promoted || 0}.`;
+            if (status) status.textContent = msg;
+            if (typeof showToast === "function") showToast(`AI Memory refined: ${msg}`, "success");
+            loadMemoryTab();
+          })
+          .catch((error) => {
+            if (status) status.textContent = error.message || "Could not consolidate memories.";
+          })
+          .finally(() => {
+            if (btn) btn.disabled = false;
+          });
       }
 
       function renderMemoryTabGroup(containerId, entries, emptyMessage) {
@@ -16879,6 +17143,7 @@
       function loadMemoryTab() {
         if (!document.getElementById("memory-tab-always")) return;
         loadAIPlanLimit();
+        loadMemoryFeedbackInsights();
         fetch("/api/agent/memories?limit=100")
           .then((response) => response.json()
             .catch(() => ({}))

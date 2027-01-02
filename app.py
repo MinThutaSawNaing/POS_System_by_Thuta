@@ -2193,8 +2193,9 @@ class MemoryRegistry(db.Model):
     """Local, queryable registry of records accepted by the memory backend.
 
     The memory content remains owned by the configured embedded backend.  This
-    table intentionally stores only a short, validated display summary so the
-    management API can enforce ownership even when a backend uses opaque IDs.
+    table intentionally stores only a short, validated display summary plus
+    self-improvement scoring metadata so the management API can enforce
+    ownership, rank memories by feedback & recency, and prune failing lessons.
     """
     __tablename__ = 'memory_registry'
 
@@ -2208,6 +2209,14 @@ class MemoryRegistry(db.Model):
     # Always-on memories (saved with "#remember") are injected into every turn,
     # not only when retrieval finds them relevant.
     pinned = db.Column(db.Boolean, nullable=False, default=False)
+    # Self-improvement cognitive tier & feedback telemetry.
+    memory_type = db.Column(db.String(30), nullable=False, default='semantic')
+    confidence = db.Column(db.Float, nullable=False, default=0.7)
+    positive_count = db.Column(db.Integer, nullable=False, default=0)
+    negative_count = db.Column(db.Integer, nullable=False, default=0)
+    use_count = db.Column(db.Integer, nullable=False, default=0)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+    status = db.Column(db.String(20), nullable=False, default='active')
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -2223,6 +2232,13 @@ class MemoryRegistry(db.Model):
             'summary': self.summary,
             'source': self.source,
             'pinned': bool(self.pinned),
+            'memory_type': self.memory_type or 'semantic',
+            'confidence': round(float(self.confidence if self.confidence is not None else 0.7), 3),
+            'positive_count': int(self.positive_count or 0),
+            'negative_count': int(self.negative_count or 0),
+            'use_count': int(self.use_count or 0),
+            'last_used_at': self.last_used_at.isoformat() if self.last_used_at else None,
+            'status': self.status or 'active',
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
@@ -2244,6 +2260,58 @@ class MemoryAudit(db.Model):
     __table_args__ = (
         db.Index('idx_memory_audit_actor_branch', 'actor_user_id', 'branch_id', 'created_at'),
     )
+
+
+class ChatFeedback(db.Model):
+    """Per-message thumbs up/down feedback driving Loli's self-improvement loop."""
+    __tablename__ = 'chat_feedback'
+
+    id = db.Column(db.Integer, primary_key=True)
+    message_key = db.Column(db.String(120), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    branch_id = db.Column(db.Integer, db.ForeignKey('branch.id'), nullable=False, index=True)
+    rating = db.Column(db.Integer, nullable=False)  # 1 = thumbs up, -1 = thumbs down
+    reason = db.Column(db.String(60), nullable=True)
+    comment = db.Column(db.String(500), nullable=True)
+    user_prompt = db.Column(db.String(500), nullable=True)
+    assistant_reply = db.Column(db.String(1000), nullable=True)
+    mode = db.Column(db.String(20), nullable=True)
+    recalled_memory_ids = db.Column(db.Text, nullable=True)
+    tools_used = db.Column(db.Text, nullable=True)
+    learned_memory_id = db.Column(db.String(191), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        db.CheckConstraint("rating IN (-1, 1)", name='ck_chat_feedback_rating'),
+        db.Index('idx_chat_feedback_owner_msg', 'user_id', 'branch_id', 'message_key'),
+        db.Index('idx_chat_feedback_owner_created', 'user_id', 'branch_id', 'created_at'),
+    )
+
+    def to_dict(self):
+        try:
+            recalled = json.loads(self.recalled_memory_ids) if self.recalled_memory_ids else []
+        except Exception:
+            recalled = []
+        try:
+            tools = json.loads(self.tools_used) if self.tools_used else []
+        except Exception:
+            tools = []
+        return {
+            'id': self.id,
+            'message_key': self.message_key,
+            'rating': int(self.rating),
+            'reason': self.reason,
+            'comment': self.comment,
+            'user_prompt': self.user_prompt,
+            'assistant_reply': self.assistant_reply,
+            'mode': self.mode or 'agent',
+            'recalled_memory_ids': recalled,
+            'tools_used': tools,
+            'learned_memory_id': self.learned_memory_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
 
 def category_chain(category, limit=64):
     """Return ``category``'s ancestors from the root down to the category itself.
@@ -3189,7 +3257,7 @@ AUDIT_CATEGORY_BY_ENTITY = {
     'CashierShift': 'Shifts',
     'User': 'Users', 'Branch': 'Settings', 'AppSetting': 'Settings',
     'AccountingLedger': 'Accounting',
-    'MemoryRegistry': 'AI Assistant', 'MemoryAudit': 'AI Assistant',
+    'MemoryRegistry': 'AI Assistant', 'MemoryAudit': 'AI Assistant', 'ChatFeedback': 'AI Assistant',
 }
 AUDIT_SENSITIVE_FIELDS = {
     'password', 'value', 'receipt_snapshot', 'snapshot', 'command', 'details',
@@ -3198,6 +3266,7 @@ AUDIT_SENSITIVE_FIELDS = {
     'recipient_phone', 'courier_phone', 'notes', 'communication_notes',
     'instructions', 'blob', 'signer_name', 'tracking_url', 'carrier_note', 'delete_reason',
     'diff_blob', 'before_snapshot_blob', 'after_snapshot_blob',
+    'comment', 'user_prompt', 'assistant_reply',
 }
 AUDIT_LABEL_FIELDS = (
     'transaction_id', 'workflow_id', 'po_number', 'delivery_number', 'shift_number', 'commit_hash', 'name',
@@ -4672,6 +4741,8 @@ with app.app_context():
         # existed.  IF NOT EXISTS makes startup safe and idempotent on SQLite.
         'CREATE INDEX IF NOT EXISTS idx_memory_registry_owner ON memory_registry(user_id, branch_id, scope)',
         'CREATE INDEX IF NOT EXISTS idx_memory_audit_actor_branch ON memory_audit(actor_user_id, branch_id, created_at)',
+        'CREATE INDEX IF NOT EXISTS idx_chat_feedback_owner_msg ON chat_feedback(user_id, branch_id, message_key)',
+        'CREATE INDEX IF NOT EXISTS idx_chat_feedback_owner_created ON chat_feedback(user_id, branch_id, created_at)',
         # Accounting million-row scale indexes (covering, partial, and keyset-aligned).
         'CREATE INDEX IF NOT EXISTS idx_acc_journal_date_id ON accounting_journal(date, id)',
         'CREATE INDEX IF NOT EXISTS idx_acc_journal_type_date_id ON accounting_journal(source_type, date, id)',
@@ -4715,21 +4786,31 @@ with app.app_context():
             app.logger.warning(f'Failed to create index: {e}')
     db.session.commit()
 
-    # Always-on AI memory flag (added after memory_registry shipped). Existing
-    # databases get the column here; db.create_all() never adds columns.
+    # Always-on and self-improvement AI memory columns (added after
+    # memory_registry shipped). Existing databases get missing columns here;
+    # db.create_all() never adds columns to existing tables.
     memory_inspector = inspect(db.engine)
     if memory_inspector.has_table('memory_registry'):
         memory_columns = [column['name'] for column in
                           memory_inspector.get_columns('memory_registry')]
-        if 'pinned' not in memory_columns:
-            try:
-                db.session.execute(text(
-                    'ALTER TABLE memory_registry ADD COLUMN pinned BOOLEAN NOT NULL DEFAULT 0'
-                ))
-                db.session.commit()
-            except Exception as e:
-                db.session.rollback()
-                app.logger.warning(f'Could not add pinned to memory_registry: {e}')
+        memory_column_alters = (
+            ('pinned', 'ALTER TABLE memory_registry ADD COLUMN pinned BOOLEAN NOT NULL DEFAULT 0'),
+            ('memory_type', "ALTER TABLE memory_registry ADD COLUMN memory_type VARCHAR(30) NOT NULL DEFAULT 'semantic'"),
+            ('confidence', 'ALTER TABLE memory_registry ADD COLUMN confidence FLOAT NOT NULL DEFAULT 0.7'),
+            ('positive_count', 'ALTER TABLE memory_registry ADD COLUMN positive_count INTEGER NOT NULL DEFAULT 0'),
+            ('negative_count', 'ALTER TABLE memory_registry ADD COLUMN negative_count INTEGER NOT NULL DEFAULT 0'),
+            ('use_count', 'ALTER TABLE memory_registry ADD COLUMN use_count INTEGER NOT NULL DEFAULT 0'),
+            ('last_used_at', 'ALTER TABLE memory_registry ADD COLUMN last_used_at DATETIME'),
+            ('status', "ALTER TABLE memory_registry ADD COLUMN status VARCHAR(20) NOT NULL DEFAULT 'active'"),
+        )
+        for col_name, alter_sql in memory_column_alters:
+            if col_name not in memory_columns:
+                try:
+                    db.session.execute(text(alter_sql))
+                    db.session.commit()
+                except Exception as e:
+                    db.session.rollback()
+                    app.logger.warning(f'Could not add {col_name} to memory_registry: {e}')
 
     try:
         shift_operations.backfill_unlinked_shift_records(
@@ -14330,10 +14411,12 @@ def record_memory_audit(action, memory_id=None, scope=None, details=None):
     ))
 
 
-def visible_memory_registry_query(scope=None):
+def visible_memory_registry_query(scope=None, include_archived=False):
     branch_id = get_current_branch_id()
     user_id = session.get('user_id')
     query = MemoryRegistry.query.filter_by(branch_id=branch_id)
+    if not include_archived:
+        query = query.filter(or_(MemoryRegistry.status == 'active', MemoryRegistry.status.is_(None)))
     if scope == 'private':
         return query.filter_by(user_id=user_id, scope='private')
     if scope == 'branch_shared':
@@ -14378,7 +14461,8 @@ def api_agent_memories():
         if not scope and request.args.get('scope'):
             return jsonify({'success': False, 'error': 'Invalid memory scope'}), 400
         limit = min(max(request.args.get('limit', 50, type=int) or 50, 1), 100)
-        memories = [entry.to_dict() for entry in visible_memory_registry_query(scope)
+        include_archived = str(request.args.get('include_archived', '')).strip().lower() in ('1', 'true', 'yes')
+        memories = [entry.to_dict() for entry in visible_memory_registry_query(scope, include_archived=include_archived)
                     .order_by(MemoryRegistry.updated_at.desc()).limit(limit).all()]
         return jsonify({'success': True, 'memories': memories})
 
@@ -14453,6 +14537,258 @@ def api_delete_agent_memory(memory_id):
         db.session.rollback()
         app.logger.warning('Memory deletion failed: %s', exc)
         return jsonify({'success': False, 'error': 'Unable to delete memory'}), 503
+
+
+@app.route('/api/agent/memories/<string:memory_id>', methods=['PATCH'])
+@agent_required
+def api_update_agent_memory(memory_id):
+    """Toggle always-on (pinned) or active/archived status for a visible memory."""
+    entry = visible_memory_registry_query(include_archived=True).filter_by(memory_id=memory_id).first()
+    if not entry:
+        return jsonify({'success': False, 'error': 'Memory not found'}), 404
+    if entry.scope == 'branch_shared' and not may_manage_memory_scope(entry.scope):
+        return jsonify({'success': False, 'error': 'Manager access required for branch-shared memory'}), 403
+    service = get_persistent_memory_service()
+    if not service:
+        return jsonify({'success': False, 'error': 'Memory service is unavailable'}), 503
+    data = request.get_json(silent=True) or {}
+    pinned = data.get('pinned', data.get('always'))
+    status = data.get('status')
+    if pinned is None and status is None:
+        return jsonify({'success': False, 'error': 'pinned or status is required'}), 400
+    try:
+        outcome = service.set_memory_state(
+            entry.memory_id,
+            user_id=session['user_id'],
+            branch_id=entry.branch_id,
+            pinned=bool(pinned) if pinned is not None else None,
+            status=str(status).strip().lower() if status is not None else None,
+            allow_shared=may_manage_memory_scope('branch_shared'),
+            db=db, registry_model=MemoryRegistry, audit_model=MemoryAudit,
+        )
+        if not isinstance(outcome, dict) or not outcome.get('updated'):
+            reason = (outcome or {}).get('reason') or 'Unable to update memory'
+            code = 400 if 'limit' in reason else 404 if 'not found' in reason else 403 if 'manager' in reason else 503
+            return jsonify({'success': False, 'error': reason}), code
+        record_memory_audit(
+            'updated',
+            entry.memory_id,
+            entry.scope,
+            json.dumps({'pinned': bool(entry.pinned), 'status': entry.status}),
+        )
+        db.session.commit()
+        return jsonify({'success': True, 'memory': entry.to_dict()})
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning('Memory update failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Unable to update memory'}), 503
+
+
+@app.route('/api/agent/memories/consolidate', methods=['POST'])
+@agent_required
+def api_consolidate_agent_memories():
+    """Run Loli's self-improvement maintenance pass: merge duplicates, prune failing lessons, promote proven ones."""
+    service = get_persistent_memory_service()
+    if not service:
+        return jsonify({'success': False, 'error': 'Memory service is unavailable'}), 503
+    try:
+        summary = service.consolidate_memories(
+            user_id=session['user_id'],
+            branch_id=get_current_branch_id(),
+            db=db, registry_model=MemoryRegistry, audit_model=MemoryAudit,
+        )
+        record_memory_audit('consolidated', None, 'private', json.dumps(summary))
+        db.session.commit()
+        return jsonify({'success': True, 'summary': summary})
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning('Memory consolidation failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Unable to consolidate memories'}), 503
+
+
+@app.route('/api/agent/feedback', methods=['GET', 'POST'])
+@agent_required
+def api_agent_feedback():
+    """Collect per-chat thumbs up/down feedback and feed it into Loli's self-improving memory."""
+    branch_id = get_current_branch_id()
+    user_id = session['user_id']
+
+    if request.method == 'GET':
+        limit = min(max(request.args.get('limit', 25, type=int) or 25, 1), 100)
+        base_q = ChatFeedback.query.filter_by(user_id=user_id, branch_id=branch_id)
+        total = base_q.count()
+        thumbs_up = base_q.filter_by(rating=1).count()
+        thumbs_down = base_q.filter_by(rating=-1).count()
+        recent_rows = base_q.order_by(ChatFeedback.updated_at.desc()).limit(limit).all()
+
+        mem_base = visible_memory_registry_query(include_archived=True)
+        all_mems = mem_base.all()
+        active_mems = [m for m in all_mems if (m.status or 'active') != 'archived']
+        archived_mems = [m for m in all_mems if (m.status or 'active') == 'archived']
+        lessons_count = sum(1 for m in active_mems if (m.memory_type or '') == 'lesson' or m.source == 'feedback_lesson')
+        satisfaction_rate = round((thumbs_up / total) * 100, 1) if total > 0 else None
+
+        return jsonify({
+            'success': True,
+            'stats': {
+                'total': total,
+                'thumbs_up': thumbs_up,
+                'thumbs_down': thumbs_down,
+                'satisfaction_rate': satisfaction_rate,
+                'lessons_count': lessons_count,
+                'active_memories': len(active_mems),
+                'archived_memories': len(archived_mems),
+            },
+            'feedback': [row.to_dict() for row in recent_rows],
+        })
+
+    data = request.get_json(silent=True) or {}
+    message_key = str(data.get('message_key') or '').strip()[:120]
+    if not message_key:
+        return jsonify({'success': False, 'error': 'message_key is required'}), 400
+    try:
+        rating = int(data.get('rating'))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'error': 'rating must be 1 or -1'}), 400
+    if rating not in (1, -1):
+        return jsonify({'success': False, 'error': 'rating must be 1 or -1'}), 400
+
+    reason = str(data.get('reason') or '').strip().lower()[:60] or None
+    comment = str(data.get('comment') or '').strip()[:500] or None
+    user_prompt = str(data.get('user_prompt') or '').strip()[:500] or None
+    assistant_reply = str(data.get('assistant_reply') or '').strip()[:1000] or None
+    mode = str(data.get('mode') or 'agent').strip().lower()[:20]
+    recalled_ids = data.get('recalled_memory_ids')
+    if not isinstance(recalled_ids, list):
+        recalled_ids = []
+    recalled_ids = [str(item)[:191] for item in recalled_ids[:20] if item]
+    tools_used = data.get('tools_used')
+    if not isinstance(tools_used, list):
+        tools_used = []
+    tools_used = [str(item)[:80] for item in tools_used[:20] if item]
+
+    service = get_persistent_memory_service()
+    if service and comment and getattr(service, 'is_sensitive', lambda _: False)(comment):
+        return jsonify({'success': False, 'error': 'Sensitive data must not be submitted in feedback notes'}), 400
+
+    try:
+        existing = ChatFeedback.query.filter_by(
+            user_id=user_id, branch_id=branch_id, message_key=message_key
+        ).first()
+        previous_rating = int(existing.rating) if existing is not None else None
+
+        if existing is None:
+            record = ChatFeedback(
+                message_key=message_key,
+                user_id=user_id,
+                branch_id=branch_id,
+                rating=rating,
+                reason=reason,
+                comment=comment,
+                user_prompt=user_prompt,
+                assistant_reply=assistant_reply,
+                mode=mode,
+                recalled_memory_ids=json.dumps(recalled_ids) if recalled_ids else None,
+                tools_used=json.dumps(tools_used) if tools_used else None,
+            )
+            db.session.add(record)
+        else:
+            record = existing
+            record.rating = rating
+            if reason is not None:
+                record.reason = reason
+            if comment is not None:
+                record.comment = comment
+            if user_prompt and not record.user_prompt:
+                record.user_prompt = user_prompt
+            if assistant_reply and not record.assistant_reply:
+                record.assistant_reply = assistant_reply
+            if recalled_ids:
+                record.recalled_memory_ids = json.dumps(recalled_ids)
+            if tools_used:
+                record.tools_used = json.dumps(tools_used)
+            record.updated_at = datetime.utcnow()
+
+        learning = {
+            'reinforced_ids': [],
+            'penalized_ids': [],
+            'archived_ids': [],
+            'learned_memory': None,
+            'summary_message': 'Thanks for the feedback!' if rating == 1 else 'Feedback recorded.',
+        }
+        if service is not None:
+            reflector = None
+            if rating == -1 and bool(data.get('use_llm_reflection', False)):
+                try:
+                    orchestrator = get_ai_orchestrator()
+                    reflector = getattr(orchestrator, 'reflect_on_feedback', None)
+                except Exception:
+                    reflector = None
+            learning = service.process_feedback(
+                user_id=user_id,
+                branch_id=branch_id,
+                rating=rating,
+                reason=record.reason,
+                comment=record.comment,
+                user_prompt=record.user_prompt,
+                assistant_reply=record.assistant_reply,
+                recalled_memory_ids=recalled_ids or (json.loads(record.recalled_memory_ids) if record.recalled_memory_ids else []),
+                tools_used=tools_used or (json.loads(record.tools_used) if record.tools_used else []),
+                previous_rating=previous_rating,
+                reflector=reflector,
+                db=db, registry_model=MemoryRegistry, audit_model=MemoryAudit,
+            )
+            if isinstance(learning.get('learned_memory'), dict) and learning['learned_memory'].get('id'):
+                record.learned_memory_id = str(learning['learned_memory']['id'])[:191]
+
+        record_memory_audit(
+            'feedback_up' if rating == 1 else 'feedback_down',
+            record.learned_memory_id,
+            'private',
+            json.dumps({
+                'rating': rating,
+                'reason': record.reason,
+                'reinforced': len(learning.get('reinforced_ids') or []),
+                'penalized': len(learning.get('penalized_ids') or []),
+                'archived': len(learning.get('archived_ids') or []),
+            }),
+        )
+        db.session.commit()
+        return jsonify({
+            'success': True,
+            'feedback': record.to_dict(),
+            'learning': learning,
+        }), 200 if existing is not None else 201
+    except ValueError as exc:
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning('Chat feedback save failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Unable to save feedback'}), 503
+
+
+@app.route('/api/agent/feedback/<int:feedback_id>', methods=['DELETE'])
+@agent_required
+def api_delete_agent_feedback(feedback_id):
+    """Delete one feedback entry owned by the current user in the active branch."""
+    record = ChatFeedback.query.filter_by(
+        id=feedback_id, user_id=session['user_id'], branch_id=get_current_branch_id()
+    ).first()
+    if not record:
+        return jsonify({'success': False, 'error': 'Feedback not found'}), 404
+    try:
+        db.session.delete(record)
+        record_memory_audit('feedback_deleted', record.learned_memory_id, 'private', str(feedback_id))
+        db.session.commit()
+        return jsonify({'success': True, 'message': 'Feedback removed'})
+    except Exception as exc:
+        db.session.rollback()
+        app.logger.warning('Chat feedback delete failed: %s', exc)
+        return jsonify({'success': False, 'error': 'Unable to delete feedback'}), 503
 
 
 @app.route('/api/agent/memories/forget', methods=['POST'])
