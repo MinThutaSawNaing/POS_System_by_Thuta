@@ -993,3 +993,85 @@ def test_accrual_accounting_rounding_gain_loss_and_exchange():
         assert by_code_ret['CASH'] == 5000
         assert by_code_ret['ROUNDING'] == -650
         assert by_code_ret['SALES'] == -16647000
+
+
+def test_ai_agent_trained_on_tax_rounding_and_tools(isolated_app):
+    """Verify Loli's prompt, keyword routing, and live tax/rounding inspection tools."""
+    import agent_orchestrator
+    from agent_orchestrator import AgentOrchestrator, SYSTEM_PROMPT
+    from ai_tools import AITools, TOOL_METADATA
+
+    # 1. System prompt teaches full tax, rounding, coupon, delivery, and accounting calculation rules
+    for phrase in (
+        'Currency & Tax Rounding',
+        'Final Sale Total (`total`)',
+        'Tax Amount (`tax`)',
+        'Nearest (Half Up)',
+        'Always Round Up',
+        'Always Round Down',
+        'ROUNDING',
+        'get_tax_and_rounding_settings',
+        'get_sale_calculation_details',
+    ):
+        assert phrase in SYSTEM_PROMPT
+
+    assert 'get_tax_and_rounding_settings' in TOOL_METADATA
+    assert 'get_sale_calculation_details' in TOOL_METADATA
+    assert TOOL_METADATA['get_tax_and_rounding_settings']['mutates'] is False
+    assert TOOL_METADATA['get_sale_calculation_details']['mutates'] is False
+
+    # 2. Keyword routing exposes tax/rounding tools for English and Burmese queries
+    agent_orchestrator.reset_orchestrator()
+    orch = AgentOrchestrator(None, {})
+    orch.set_request_context({'branch_id': isolated_app['branch_id'], 'user_id': isolated_app['manager_id'], 'role': 'manager'})
+    for query in (
+        'How does tax rounding work in our store?',
+        'Explain the tax calculation for sale TXN12345',
+        'အခွန် ဘယ်လို တွက်ချက်လဲ',
+    ):
+        names = {s['function']['name'] for s in orch._filter_tools_for_query(query)}
+        assert 'get_tax_and_rounding_settings' in names, query
+        assert 'get_sale_calculation_details' in names, query
+
+    # 3. Live tools read store rounding settings, sale calculation history, and sales summary tax/rounding totals
+    mod = isolated_app['mod']
+    client = isolated_app['app'].test_client()
+    _login_session(client, isolated_app['manager_id'], isolated_app['manager_username'], 'manager', isolated_app['branch_id'])
+    assert client.put('/api/settings', json={
+        'branch_id': isolated_app['branch_id'],
+        'rounding': {'increment': 50, 'mode': 'nearest', 'target': 'total', 'apply_to': 'all'},
+    }).status_code == 200
+
+    sale_resp = client.post('/api/sales', json={
+        'items': [{'product_id': isolated_app['p1_id'], 'price': 166470, 'quantity': 1, 'tax_rate': 5}],
+        'payment_method': 'cash',
+        'cash_received': 180000,
+    })
+    assert sale_resp.status_code == 201
+    tx_id = sale_resp.get_json()['transaction_id']
+
+    tools = AITools(isolated_app['db'], mod.AI_MODELS)
+    tools.set_context({'branch_id': isolated_app['branch_id'], 'user_id': isolated_app['manager_id'], 'role': 'manager'})
+
+    settings_res = tools.get_tax_and_rounding_settings()
+    assert settings_res['currency_code'] == 'MMK'
+    assert settings_res['rounding']['enabled'] is True
+    assert settings_res['rounding']['increment'] == 50
+    assert settings_res['rounding']['target'] == 'total'
+    assert '174,800' in settings_res['worked_example']['total']
+
+    # Works with last-8-char receipt suffix too
+    calc_res = tools.get_sale_calculation_details(tx_id[-8:])
+    assert calc_res['transaction_id'] == tx_id
+    assert '174,800' in calc_res['total']
+    assert '8,323.50' in calc_res['tax']
+    assert calc_res['rounding_details'] is not None
+    assert calc_res['rounding_details']['applied'] is True
+    assert calc_res['rounding_details']['increment'] == 50
+    assert '174,793.50' in calc_res['rounding_details']['unrounded_total']
+
+    summary_res = tools.get_sales_summary(days=30)
+    assert 'total_tax' in summary_res
+    assert 'total_rounding_adjustment' in summary_res
+    assert summary_res['total_tax'] == '8,323.50'
+    assert summary_res['total_rounding_adjustment'] == '6.50'

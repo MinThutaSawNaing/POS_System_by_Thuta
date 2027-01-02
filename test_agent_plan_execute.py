@@ -479,7 +479,7 @@ class AntiHallucinationSummaryTests(PlanExecuteTestBase):
         # Threshold accommodates the growing registered tool catalog while
         # still proving the ~120k uncompacted huge_rows payload was truncated.
         serialized = json.dumps(summary_capture.get("payload") or {})
-        self.assertLess(len(serialized), 80000,
+        self.assertLess(len(serialized), 95000,
                         "summary prompt must contain truncated results")
         self.assertNotIn("y" * 200, serialized)
         # ...and when a step failed, the returned message indicates incompleteness.

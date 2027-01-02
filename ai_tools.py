@@ -1449,6 +1449,29 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
             "required": []
         }
     },
+    "get_tax_and_rounding_settings": {
+        "name": "get_tax_and_rounding_settings",
+        "description": "Read the store's live currency and Currency & Tax Rounding configuration (increment, rounding rule nearest/up/down, target final total vs tax amount, payment scope all vs cash_only) plus a worked example.",
+        "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+        }
+    },
+    "get_sale_calculation_details": {
+        "name": "get_sale_calculation_details",
+        "description": "Inspect one sale's full item-by-item tax breakdown, subtotal, coupon/delivery fee, rounding adjustment, final total, cash change, and the immutable historical rounding_details rule saved at checkout.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "transaction_id": {
+                    "type": "string",
+                    "description": "Full sale transaction_id or last 8 characters shown on the receipt."
+                }
+            },
+            "required": ["transaction_id"]
+        }
+    },
     "get_ledger_vouchers": {
         "name": "get_ledger_vouchers",
         "description": "Read recent double-entry accounting vouchers/journals with debit/credit lines.",
@@ -1825,6 +1848,8 @@ _TOOL_META = {
     "get_purchase_invoices":           ("purchasing",  False,     "List recorded supplier purchase invoices matched to received purchase orders.", "medium"),
     "get_receipt_profile":             ("system",      False,     "Read a branch's receipt customization profile, paper size, branding, and override status.", "small"),
     "get_label_profiles":              ("system",      False,     "Read a branch's barcode label printing profiles, dimensions, columns, and default profile.", "small"),
+    "get_tax_and_rounding_settings":   ("system",      False,     "Read the store's live currency and tax/total rounding configuration with a worked example.", "small"),
+    "get_sale_calculation_details":    ("sales",       False,     "Inspect one sale's item-level tax breakdown, rounding adjustment, and immutable calculation history.", "medium"),
     "get_ledger_vouchers":         ("accounting",  False,     "Read recent double-entry accounting vouchers/journals with debit and credit lines.", "medium"),
     # --- optimized bulk, universal query, coupons, units, MOQ, supplier & accounting writes ---
     "query_pos_records":           ("system",      False,     "Flexible branch-scoped search, filter, sort, and summary query across any POS collection.", "medium"),
@@ -1935,6 +1960,7 @@ _SINGLE_BRANCH_READ_TOOLS = frozenset({
     "get_catalog_version_history",
     "get_receipt_profile",
     "get_label_profiles",
+    "get_sale_calculation_details",
     "get_warehouse_transfer_history",
 })
 for _btool in _MULTI_BRANCH_READ_TOOLS:
@@ -2053,6 +2079,10 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "branch_id, branch_name, paper_size, has_custom_override, receipt_customization",
     "get_label_profiles":
         "branch_id, branch_name, default_profile_id, total_profiles, profiles[] {id, name, printer_reference, enabled, is_default, width_mm, height_mm, columns}",
+    "get_tax_and_rounding_settings":
+        "currency_code, currency_suffix, rounding {enabled, increment, mode, target, apply_to, summary}, worked_example {subtotal, raw_tax, final_tax, rounding_adjustment, total}",
+    "get_sale_calculation_details":
+        "transaction_id, date, payment_method, subtotal, tax, delivery_fee, coupon_code, coupon_discount, rounding_adjustment, total, cash_received, change_given, rounding_details, items[] {name, quantity, unit_price, tax_rate, line_subtotal, line_tax}",
     "get_ledger_vouchers":
         "currency, total_vouchers, vouchers[] {journal_id, voucher_ref, date, source_type, memo, total_debit, total_credit, lines[] {account_code, account_name, side, amount}}",
     "query_pos_records":
@@ -3922,6 +3952,8 @@ class AITools:
             item = {
                 "transaction_id": sale.transaction_id,
                 "total": money_str(sale.total or 0),
+                "tax": money_str(sale.tax or 0),
+                "rounding_adjustment": money_str(getattr(sale, 'rounding_adjustment', 0) or 0),
                 "payment_method": sale.payment_method,
                 "payment_breakdown": breakdown if isinstance(breakdown, dict) else None,
                 "date": sale.date.isoformat() if sale.date else None,
@@ -3936,6 +3968,8 @@ class AITools:
             "period_days": None if all_time else days,
             "transaction_count": len(sales),
             "total_sales": money_str(sum((money_dec(s.total or 0) for s in sales), Decimal('0'))),
+            "total_tax": money_str(sum((money_dec(s.tax or 0) for s in sales), Decimal('0'))),
+            "total_rounding_adjustment": money_str(sum((money_dec(getattr(s, 'rounding_adjustment', 0) or 0) for s in sales), Decimal('0'))),
             "payment_method_totals": {key: money_str(value) for key, value in methods.items()},
             "recent_sales": recent,
         }
@@ -6638,6 +6672,180 @@ class AITools:
             "updated_at": profile.get("updated_at"),
             "receipt_customization": profile.get("receipt_customization", {}),
         }
+
+    def get_tax_and_rounding_settings(self) -> Dict[str, Any]:
+        """Read live store currency and Currency & Tax Rounding settings with a worked example."""
+        from rounding_utils import (
+            DEFAULT_ROUNDING_SETTINGS,
+            compute_sale_rounding,
+            normalize_rounding_settings,
+        )
+        rounding_fn = self._get_model('get_rounding_settings')
+        currency_fn = self._get_model('get_currency_code')
+        suffix_fn = self._get_model('get_currency_suffix')
+        cfg = normalize_rounding_settings(
+            rounding_fn() if callable(rounding_fn) else DEFAULT_ROUNDING_SETTINGS,
+            strict=False,
+        )
+        code = str(currency_fn() if callable(currency_fn) else 'MMK').upper()
+        suffix = str(suffix_fn() if callable(suffix_fn) else currency_label(code))
+
+        mode_labels = {
+            'nearest': 'Nearest (Half Up)',
+            'up': 'Always Round Up',
+            'down': 'Always Round Down',
+        }
+        target_labels = {
+            'total': 'Final Sale Total (keeps exact tax, records Rounding adjustment)',
+            'tax': 'Tax Amount (rounds tax directly; Subtotal + Tax = Total)',
+        }
+        scope_labels = {
+            'all': 'All payment methods (Cash, Card, MMQR, Split, Credit)',
+            'cash_only': 'Cash payments only',
+        }
+        enabled = cfg['increment'] > 0
+        summary = (
+            'Off (keep exact 2-decimal amounts)'
+            if not enabled
+            else f"{mode_labels[cfg['mode']]} to {cfg['increment']} {suffix} · {target_labels[cfg['target']]} · {scope_labels[cfg['apply_to']]}"
+        )
+        # Worked example using 166,470 subtotal + 5% tax = 8,323.50 raw tax
+        sample = compute_sale_rounding(
+            subtotal=Decimal('166470.00'),
+            raw_tax=Decimal('8323.50'),
+            payment_method='cash',
+            settings=cfg,
+        )
+        return {
+            'currency_code': code,
+            'currency_suffix': suffix,
+            'rounding': {
+                'enabled': enabled,
+                'increment': cfg['increment'],
+                'mode': cfg['mode'],
+                'mode_label': mode_labels[cfg['mode']],
+                'target': cfg['target'],
+                'target_label': target_labels[cfg['target']],
+                'apply_to': cfg['apply_to'],
+                'apply_to_label': scope_labels[cfg['apply_to']],
+                'summary': summary,
+            },
+            'worked_example': {
+                'description': 'Subtotal 166,470 with 5% tax (exact raw tax 8,323.50) paid in cash',
+                'subtotal': money_display(Decimal('166470.00'), code),
+                'raw_tax': money_display(sample['raw_tax'], code),
+                'final_tax': money_display(sample['tax'], code),
+                'unrounded_total': money_display(sample['unrounded_total'], code),
+                'rounding_adjustment': money_display(sample['rounding_adjustment'], code),
+                'total': money_display(sample['total'], code),
+            },
+        }
+
+    def get_sale_calculation_details(
+        self,
+        transaction_id: str,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Inspect one sale's tax breakdown, rounding adjustment, and immutable calculation history."""
+        Sale = self._get_model('Sale')
+        SaleItem = self._get_model('SaleItem')
+        Product = self._get_model('Product')
+        if not Sale or not SaleItem:
+            return {'error': 'Sale models are unavailable.'}
+        cleaned = str(transaction_id or '').strip()
+        if not cleaned:
+            return {'error': 'transaction_id is required.'}
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
+        query = self._apply_read_branch_filter(Sale.query, Sale, target_bid, is_all)
+        sale = query.filter(Sale.transaction_id == cleaned).first()
+        if sale is None and len(cleaned) >= 6:
+            # Support receipt number (last 8 chars of transaction_id, case-insensitive)
+            matches = query.filter(Sale.transaction_id.ilike(f'%{cleaned}')).order_by(Sale.date.desc()).limit(2).all()
+            if len(matches) == 1:
+                sale = matches[0]
+            elif len(matches) > 1:
+                return {'error': f"Multiple sales match '{cleaned}'. Provide the full transaction_id."}
+        if sale is None:
+            return {'error': f"Sale '{cleaned}' not found in the selected branch."}
+
+        currency_fn = self._get_model('get_currency_code')
+        code = str(currency_fn() if callable(currency_fn) else 'MMK').upper()
+
+        snapshot = None
+        if getattr(sale, 'receipt_snapshot', None):
+            try:
+                parsed = json.loads(sale.receipt_snapshot)
+                if isinstance(parsed, dict):
+                    snapshot = parsed
+            except (TypeError, ValueError):
+                snapshot = None
+
+        sale_items = SaleItem.query.filter_by(sale_id=sale.id).order_by(SaleItem.id.asc()).all()
+        items_out = []
+        subtotal_dec = Decimal('0.00')
+        for si in sale_items:
+            prod = self.db.session.get(Product, si.product_id) if (Product and si.product_id) else None
+            unit_price = money_dec(si.price or 0)
+            qty = int(si.quantity or 0)
+            line_sub = (unit_price * qty).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+            line_tax = money_dec(si.tax or 0)
+            subtotal_dec += line_sub
+            tax_rate = float(prod.tax_rate or 0) if prod else (
+                float((line_tax / line_sub * Decimal('100')).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+                if line_sub > 0 else 0.0
+            )
+            items_out.append({
+                'name': prod.name if prod else f'Deleted product #{si.product_id}',
+                'quantity': qty,
+                'unit_price': money_display(unit_price, code),
+                'tax_rate': tax_rate,
+                'line_subtotal': money_display(line_sub, code),
+                'line_tax': money_display(line_tax, code),
+            })
+
+        rounding_details = None
+        raw_rd = snapshot.get('rounding_details') if isinstance(snapshot, dict) else None
+        if isinstance(raw_rd, dict):
+            rounding_details = {
+                'applied': bool(raw_rd.get('applied')),
+                'increment': int(raw_rd.get('increment') or 0),
+                'mode': str(raw_rd.get('mode') or 'nearest'),
+                'target': str(raw_rd.get('target') or 'total'),
+                'apply_to': str(raw_rd.get('apply_to') or 'all'),
+                'payment_method': str(raw_rd.get('payment_method') or sale.payment_method or 'cash'),
+                'raw_tax': money_display(money_dec(raw_rd.get('raw_tax') or 0), code),
+                'final_tax': money_display(money_dec(raw_rd.get('final_tax') or 0), code),
+                'tax_rounding_delta': money_display(money_dec(raw_rd.get('tax_rounding_delta') or 0), code),
+                'unrounded_total': money_display(money_dec(raw_rd.get('unrounded_total') or 0), code),
+                'rounding_adjustment': money_display(money_dec(raw_rd.get('rounding_adjustment') or 0), code),
+                'final_total': money_display(money_dec(raw_rd.get('final_total') or 0), code),
+            }
+
+        delivery_fee_dec = money_dec(snapshot.get('delivery_fee') or 0) if isinstance(snapshot, dict) else Decimal('0.00')
+        coupon_disc_dec = money_dec(getattr(sale, 'coupon_discount', 0) or 0)
+        rounding_adj_dec = money_dec(getattr(sale, 'rounding_adjustment', 0) or 0)
+
+        payload = {
+            'transaction_id': sale.transaction_id,
+            'date': sale.date.isoformat() if sale.date else None,
+            'payment_method': sale.payment_method,
+            'subtotal': money_display(subtotal_dec, code),
+            'tax': money_display(money_dec(sale.tax or 0), code),
+            'delivery_fee': money_display(delivery_fee_dec, code),
+            'coupon_code': getattr(sale, 'coupon_code', None),
+            'coupon_discount': money_display(coupon_disc_dec, code),
+            'rounding_adjustment': money_display(rounding_adj_dec, code),
+            'total': money_display(money_dec(sale.total or 0), code),
+            'cash_received': money_display(money_dec(sale.cash_received), code) if sale.cash_received is not None else None,
+            'change_given': money_display(money_dec(sale.refund_amount or 0), code),
+            'rounding_details': rounding_details,
+            'items': items_out,
+        }
+        return self._scope(payload, target_bid, all_branches=False, branch_name=target_bname, explicit_branch=explicit)
 
     def get_label_profiles(
         self,

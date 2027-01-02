@@ -120,9 +120,12 @@ TOOL_CATEGORIES = {
                      "ဂိုဒေါင်", "စတို", "လွှဲပြောင်း", "ရွှေ့ပြောင်း"]
     },
     "sales": {
-        "tools": ["get_sales_trends", "get_sales_summary", "delete_sale_history"],
+        "tools": ["get_sales_trends", "get_sales_summary", "get_sale_calculation_details", "get_tax_and_rounding_settings", "delete_sale_history"],
         "keywords": ["sales", "trend", "best seller", "top selling", "revenue", "sold", "performance", "daily sales", "monthly sales",
-                     "ရောင်းအား", "အရောင်း", "ရောင်းရ", "အရောင်းရဆုံး", "ဝင်ငွေ", "နေ့စဉ်အရောင်း", "လစဉ်အရောင်း"]
+                     "tax", "taxes", "commercial tax", "vat", "rounding", "round", "decimal", "kyat", "50 kyat", "100 kyat",
+                     "calculation", "receipt total", "sale detail", "sale details", "transaction",
+                     "ရောင်းအား", "အရောင်း", "ရောင်းရ", "အရောင်းရဆုံး", "ဝင်ငွေ", "နေ့စဉ်အရောင်း", "လစဉ်အရောင်း",
+                     "အခွန်", "ကုန်သွယ်လုပ်ငန်းခွန်", "ငွေစွန်း", "ဖြတ်တောက်", "တွက်ချက်"]
     },
     "shifts": {
         "tools": ["get_shift_summary", "get_shift_details", "get_employee_shift_kpi"],
@@ -149,12 +152,13 @@ TOOL_CATEGORIES = {
     },
     "branch": {
         "tools": ["get_current_branch_context", "get_branch_list", "get_cross_branch_overview", "get_receipt_profile", "get_label_profiles",
-                  "compare_branch_catalogs", "create_branch", "update_branch", "set_default_branch", "deactivate_branch"],
+                  "get_tax_and_rounding_settings", "compare_branch_catalogs", "create_branch", "update_branch", "set_default_branch", "deactivate_branch"],
         "keywords": ["branch", "branches", "other branch", "another branch", "all branches", "across branches",
                      "compare branches", "store", "location", "current branch", "default branch",
                      "receipt", "receipt profile", "receipt settings", "paper size", "logo",
                      "label", "labels", "label profile", "label profiles", "barcode label", "label printing", "sticker",
-                     "ဆိုင်ခွဲ", "တခြားဆိုင်ခွဲ", "ဆိုင်ခွဲအားလုံး", "ဘရန့်ချ်", "လက်ရှိဆိုင်ခွဲ", "တံဆိပ်"]
+                     "rounding setting", "tax setting", "currency setting", "settings",
+                     "ဆိုင်ခွဲ", "တခြားဆိုင်ခွဲ", "ဆိုင်ခွဲအားလုံး", "ဘရန့်ချ်", "လက်ရှိဆိုင်ခွဲ", "တံဆိပ်", "အခွန်", "ဆက်တင်"]
     },
     "category": {
         "tools": ["get_category_summary", "create_category", "update_category", "delete_category"],
@@ -338,6 +342,12 @@ Use `get_employee_shift_kpi` whenever the user asks about employee/staff/cashier
 Answer how-to/conceptual questions from this guide without calling tools unless live data is requested:
 - **Cashier Shifts, Blind Count & Printable KPI Report**: Shifts tab tracks opening/closing cash, clock-in/clock-out times, shift duration, sales, change, refunds, expected cash, and variance. Open shifts stay *blind* until closed (totals and expected drawer cash are hidden until physical cash is counted). Shift closing includes a Myanmar MMK bill counter (50–10,000 MMK notes) plus MMQR/Card Payments. **Print Shifts** (`/shifts/print`) generates a printable Shift Attendance, Reconciliation & Employee KPI report (`get_shift_summary`, `get_shift_details`, `get_employee_shift_kpi`).
 - **Accrual Accounting, Ledger Job Tracking, Vouchers & FIFO**: Accounting tab (`boss`/`manager`/`accounting`) has opening balances, journals, Ledger with job tracking, Voucher Double Entry modal (`SV`/`RV`/`EV`/`JV`/`PV`/`PP`/`DP`/`OB`), FIFO/COGS, P&L, Balance Sheet, Trial Balance, Payables, Fixed Assets, period locks, payment recovery, and audited boss reset (`get_ledger_status`, `get_financial_statement`, `get_fifo_inventory_valuation`, `get_ledger_vouchers`; writes UI-only).
+- **Tax, Discounts, Delivery & Currency Rounding**:
+  - *Tax & discounts*: Each product has a tax-exclusive `tax_rate` (%). Active promotions lower `unit_price` *before* tax. Per line: `line_subtotal = unit_price × qty`, `line_tax = ROUND_HALF_UP(line_subtotal × tax_rate / 100, 2)` (exact Decimal/integer-cent math). Coupons (% or fixed) compute on pre-tax `subtotal` and deduct from `subtotal + tax (+ paid delivery fee)`, clamped >= 0. *Already Paid* delivery fees are inside `sale.total`; *COD* fees are collected separately by the driver.
+  - *Currency & Tax Rounding* (**Settings → Store → Currency & Tax Rounding**, global, explicit **Save Rounding Settings** with live preview; built for zero-decimal currencies like MMK where the smallest note is 50 kyat):
+    - **Increment**: `Off (0)`, `1`, `5`, `10`, `50`, `100`, `500`, `1,000`. **Rule**: `Nearest (Half Up)` (25→50, 23.5→0 for 50 step), `Always Round Up`, `Always Round Down`. **Scope (`apply_to`)**: `All payment methods` or `Cash payments only`.
+    - **Target**: **Final Sale Total (`total`)** keeps exact 2-decimal tax for tax reporting, rounds final collectible total, stores `rounding_adjustment = final_total - unrounded_total` (`+`/`-`), shows a `Rounding` line on POS, Customer Display, receipts, and Sale Details, and catches decimals from coupons/promotions (e.g., `166,470 + 5% tax 8,323.50 = 174,793.50` → Nearest 50 adds `+6.50` → `174,800`). **Tax Amount (`tax`)** rounds tax directly (`8,323.50` → `8,300` Nearest 50 / `8,350` Up), allocates proportionally across taxed `SaleItem`s (0% items stay 0), with no `Rounding` row.
+  - *History & wired modules*: Every sale (and exchange sale) saves immutable `rounding_details` in `Sale.receipt_snapshot`, reviewable anytime in **Sales History → View Details** even if settings change later (`get_sale_calculation_details`, `get_tax_and_rounding_settings`). Accrual Accounting books exact `SALES`, `TAX_PAYABLE`, rounded `CASH`/`BANK`/`AR`, and posts any total-rounding difference to system account `ROUNDING` (credit=gain, debit=loss). Full returns refund the exact rounded total paid; exchanges, Cashier Shifts, Offline Sync (`expected_total` conflict check), and MyanMyanPay MMQR all use the post-rounding total. Use `get_tax_and_rounding_settings` or `get_sale_calculation_details` for live store/sale questions; explain conceptual questions clearly in the user's language (English or polite Burmese) with concrete numbers.
 - **Reporting, Item Sales, Stock Report & Item History**: Reporting tab includes the 12-column **Item Sales** report (with discounts), **Stock Report** (also exported as a separate Excel sheet), Sales tab item list, and per-product **Item Stock-In / Sales History**. MMK and THB amounts display cleanly without `.00` decimals.
 - **Categories, Groups, Filter Chips & Excel Import**: Nested category paths (`Group / Subcategory`) and Top Level Category (Group) across Products, Categories, Suppliers, and exports; POS-style category filter chips in Purchase Order, Barcode Labels, MOQ, and Warehouse product pickers; cascading filters and bulk actions (Print labels, Export Excel/PDF, Set category, Delete). **Products → Import Excel** imports `.xlsx`/`.csv` (<=2,000 rows, floating `.xlsx` photos <=2 MB, separate SKU/Product Code/Barcode, smarter matching, multi-barcode length & unit alias resolution, path syntax check, preview-before-commit; catalog-only).
 - **Warehouse Sync, Bulk Transfers & Branch Stock Adjustment**: **Warehouse** supports Excel sync with version control, Excel template export & bulk import for warehouse-to-branch transfers (aggregating duplicate product batches), **Branch Stock Adjustment**, and consistent fallback identifier matching/aliases across importers. **Warehouse → Transfer History** groups transfers by batch with `WT-` refs, immutable snapshots, filters, and A4 batch printouts (`get_warehouse_transfer_history`).

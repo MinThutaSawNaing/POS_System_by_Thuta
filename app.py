@@ -14465,6 +14465,9 @@ AI_MODELS = {
     'CatalogCommit': CatalogCommit,
     'get_branch_receipt_profile': get_branch_receipt_profile,
     'get_label_profiles_snapshot': get_label_profiles_snapshot,
+    'get_rounding_settings': get_rounding_settings,
+    'get_currency_code': get_currency_code,
+    'get_currency_suffix': get_currency_suffix,
 }
 
 

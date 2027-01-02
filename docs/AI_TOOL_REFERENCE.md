@@ -2213,6 +2213,39 @@ List recent active-branch returns and exchanges with refund and collection total
 }
 ```
 
+## `get_sale_calculation_details`
+
+Inspect one sale's full item-by-item tax breakdown, subtotal, coupon/delivery fee, rounding adjustment, final total, cash change, and the immutable historical rounding_details rule saved at checkout.
+
+- Category: `sales`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "transaction_id": {
+      "type": "string",
+      "description": "Full sale transaction_id or last 8 characters shown on the receipt."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    }
+  },
+  "required": [
+    "transaction_id"
+  ]
+}
+```
+
 ## `get_sales_summary`
 
 Summarize active-branch sales totals, transaction count, payment methods, and recent sales for a period.
@@ -2502,6 +2535,23 @@ Get the agreed price for a product from a specific supplier, if a price agreemen
     "product_id",
     "supplier_id"
   ]
+}
+```
+
+## `get_tax_and_rounding_settings`
+
+Read the store's live currency and Currency & Tax Rounding configuration (increment, rounding rule nearest/up/down, target final total vs tax amount, payment scope all vs cash_only) plus a worked example.
+
+- Category: `system`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "required": []
 }
 ```
 
