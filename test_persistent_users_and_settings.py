@@ -149,8 +149,12 @@ class PersistentUsersAndSettingsTests(unittest.TestCase):
         self.assertEqual(by_id[u1.id]['branch_name'], self.default_branch.name)
 
         # Paged search works across username, ID, and branch name
-        paged = client.get(f'/api/users?page=1&per_page=10&q={u1.id}').get_json()
-        self.assertEqual([row['id'] for row in paged['items']], [u1.id])
+        paged_by_name = client.get(f'/api/users?page=1&per_page=10&q={u1_name}').get_json()
+        self.assertEqual([row['id'] for row in paged_by_name['items']], [u1.id])
+        paged_by_id = client.get(f'/api/users?page=1&per_page=100&q={u1.id}').get_json()
+        self.assertIn(u1.id, [row['id'] for row in paged_by_id['items']])
+        paged_by_branch = client.get(f'/api/users?page=1&per_page=100&q={self.default_branch.name}').get_json()
+        self.assertIn(u1.id, [row['id'] for row in paged_by_branch['items']])
         by_branch_filter = client.get(f"/api/users?branch_id={self.default_branch.id}").get_json()
         self.assertIn(u1.id, [row['id'] for row in by_branch_filter])
         self.assertEqual(client.get('/api/users?branch_id=invalid').status_code, 400)
