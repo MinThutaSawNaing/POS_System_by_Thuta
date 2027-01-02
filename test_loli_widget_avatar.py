@@ -36,34 +36,23 @@ class LoliAvatarTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<svg', response.data[:400])
 
-    def test_agent_state_animation_assets_exist_are_served_and_compact(self):
+    def test_text_based_agent_states_times_new_roman_and_mobile_input(self):
         state_dir = ROOT / 'public' / 'AI Agent States Animations'
-        filenames = (
-            'winterarc_thinking_1x1.svg',
-            'winterarc_executing_1x1.svg',
-            'winterarc_retrying_1x1.svg',
-            'winterarc_error_1x1.svg',
-        )
-        self.assertIn('/public/AI%20Agent%20States%20Animations/', self.widget)
-        self.assertIn('.loli-state-icon { width:24px; height:24px;', self.widget)
-        self.assertIn('.loli-error__icon { width:22px; height:22px;', self.widget)
-        self.assertIn('.loli-header__state { width:20px; height:20px;', self.widget)
-        self.assertIn('.loli-chat-head__state {', self.widget)
+        self.assertFalse(state_dir.exists(), "AI Agent States Animations directory should be removed")
+        self.assertNotIn('AI%20Agent%20States%20Animations', self.widget)
+        self.assertNotIn('winterarc_', self.widget)
         # Loli's avatar image must remain permanent and never be swapped while running.
         self.assertNotIn('headerAvatarImg.src', self.widget)
+        # Text-based states only: Thinking, Executing, Retrying, Error occurred.
+        for label in ('Thinking', 'Executing', 'Retrying', 'Error occurred'):
+            self.assertIn(label, self.widget)
+        # Times New Roman formatting for the AI Agent UI.
+        self.assertIn("'Times New Roman'", self.widget)
+        dashboard = (ROOT / 'templates' / 'dashboard.html').read_text(encoding='utf-8')
+        self.assertIn('id="memory-section" style="display: none; font-family: \'Times New Roman\'', dashboard)
         # Mobile input bar reliability guards.
         self.assertIn('!event.isComposing', self.widget)
         self.assertIn('touch-action:manipulation', self.widget)
-        with app.test_client() as client:
-            for name in filenames:
-                with self.subTest(asset=name):
-                    self.assertIn(name, self.widget)
-                    asset = state_dir / name
-                    self.assertTrue(asset.is_file(), f"missing state animation: {asset}")
-                    self.assertIn('<svg', asset.read_text(encoding='utf-8'))
-                    response = client.get(f'/public/AI%20Agent%20States%20Animations/{name}')
-                    self.assertEqual(response.status_code, 200)
-                    self.assertIn(b'<svg', response.data[:400])
 
 
 if __name__ == "__main__":
