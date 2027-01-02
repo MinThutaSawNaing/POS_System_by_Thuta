@@ -96,6 +96,104 @@ Approve a pending purchase order. Changes status from 'pending' to 'approved'.
 }
 ```
 
+## `bulk_update_products`
+
+Bulk update prices, costs, stock, MOQ, category, or unit across multiple active-branch products in one step. Target by product_ids, category, search term, or all_products=true.
+
+- Category: `inventory`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "product_ids": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Explicit list of product IDs to update."
+    },
+    "category": {
+      "type": "string",
+      "description": "Update products matching this category name."
+    },
+    "search": {
+      "type": "string",
+      "description": "Update products whose name/SKU/code contains this text."
+    },
+    "all_products": {
+      "type": "boolean",
+      "description": "Set true to target every product in the active branch."
+    },
+    "price_set": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Set selling price to this exact value."
+    },
+    "price_delta": {
+      "type": "number",
+      "description": "Add/subtract this fixed amount to each selling price (e.g. 500 or -200)."
+    },
+    "price_percent_change": {
+      "type": "number",
+      "minimum": -99,
+      "maximum": 1000,
+      "description": "Change selling price by percentage (e.g. 10 for +10%, -5 for -5%)."
+    },
+    "cost_set": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Set cost price to this exact value."
+    },
+    "cost_delta": {
+      "type": "number",
+      "description": "Add/subtract this fixed amount to each cost price."
+    },
+    "cost_percent_change": {
+      "type": "number",
+      "minimum": -99,
+      "maximum": 1000,
+      "description": "Change cost price by percentage."
+    },
+    "stock_set": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Set stock quantity to this exact integer."
+    },
+    "stock_delta": {
+      "type": "integer",
+      "description": "Add/subtract this integer to each product's stock."
+    },
+    "reorder_point": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Set MOQ / reorder point for matched products."
+    },
+    "reorder_enabled": {
+      "type": "boolean",
+      "description": "Enable or disable MOQ reminders for matched products."
+    },
+    "new_category": {
+      "type": "string",
+      "description": "Move matched products to this category name."
+    },
+    "new_unit": {
+      "type": "string",
+      "description": "Set unit label/symbol on matched products."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Audit reason for bulk update."
+    }
+  },
+  "required": []
+}
+```
+
 ## `cancel_promotion`
 
 Cancel (permanently delete) a promotion.
@@ -300,6 +398,79 @@ Create a new product/supplier category in the active branch. Refuses duplicate c
 }
 ```
 
+## `create_coupon`
+
+Create a discount coupon code (percentage or fixed amount, time-based or usage-limited).
+
+- Category: `promotions`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "Unique coupon code (auto-uppercased)."
+    },
+    "discount_type": {
+      "type": "string",
+      "enum": [
+        "percent",
+        "fixed"
+      ],
+      "description": "Discount type: percent or fixed."
+    },
+    "discount_value": {
+      "type": "number",
+      "minimum": 0.01,
+      "description": "Discount percentage or fixed amount."
+    },
+    "name": {
+      "type": "string",
+      "description": "Optional display name."
+    },
+    "coupon_kind": {
+      "type": "string",
+      "enum": [
+        "time_based",
+        "usage_limited"
+      ],
+      "description": "Coupon kind (default time_based)."
+    },
+    "start_date": {
+      "type": "string",
+      "description": "Optional start date YYYY-MM-DD."
+    },
+    "end_date": {
+      "type": "string",
+      "description": "Optional end date YYYY-MM-DD."
+    },
+    "usage_limit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional max redemptions."
+    },
+    "min_subtotal": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Minimum cart subtotal (default 0)."
+    },
+    "is_active": {
+      "type": "boolean",
+      "description": "Whether coupon is active (default true)."
+    }
+  },
+  "required": [
+    "code",
+    "discount_type",
+    "discount_value"
+  ]
+}
+```
+
 ## `create_delivery`
 
 Create a delivery record for an existing sale with recipient, address, and optional courier details.
@@ -383,6 +554,70 @@ Create a delivery record for an existing sale with recipient, address, and optio
     "recipient_name",
     "recipient_phone",
     "delivery_address"
+  ]
+}
+```
+
+## `create_ledger_journal`
+
+Post a balanced double-entry manual journal voucher (JV) to the accrual accounting ledger using non-control accounts (CASH, BANK, TAX_PAYABLE, CAPITAL, SALES, SALES_RETURNS, OTHER_INCOME, RENT, UTILITIES, SALARIES, GENERAL_EXPENSE).
+
+- Category: `accounting`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "memo": {
+      "type": "string",
+      "description": "Journal voucher memo / explanation."
+    },
+    "lines": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "properties": {
+          "account_code": {
+            "type": "string",
+            "description": "Non-control account code."
+          },
+          "debit": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Debit amount (0 if credit line)."
+          },
+          "credit": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Credit amount (0 if debit line)."
+          },
+          "reference": {
+            "type": "string",
+            "description": "Optional line reference."
+          }
+        },
+        "required": [
+          "account_code"
+        ]
+      },
+      "description": "Balanced debit and credit lines (total debits must equal total credits)."
+    },
+    "date": {
+      "type": "string",
+      "description": "Optional date YYYY-MM-DD (defaults to today)."
+    },
+    "job": {
+      "type": "string",
+      "description": "Optional accounting job tag."
+    }
+  },
+  "required": [
+    "memo",
+    "lines"
   ]
 }
 ```
@@ -534,6 +769,60 @@ Create a shared supplier with optional contact details and a category from any b
 }
 ```
 
+## `create_unit`
+
+Create a new measurement unit (e.g. Box, Kilogram, Pack) with symbol and conversion factor.
+
+- Category: `inventory`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Unit name (e.g. Box, Kilogram)."
+    },
+    "symbol": {
+      "type": "string",
+      "description": "Short symbol (e.g. box, kg)."
+    },
+    "unit_type": {
+      "type": "string",
+      "enum": [
+        "count",
+        "weight",
+        "volume",
+        "length",
+        "area"
+      ],
+      "description": "Measurement group (default count)."
+    },
+    "base_unit_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional base unit ID in the same group."
+    },
+    "factor_to_base": {
+      "type": "number",
+      "minimum": 0.0001,
+      "description": "Multiplier to base unit (default 1.0)."
+    },
+    "is_active": {
+      "type": "boolean",
+      "description": "Active status (default true)."
+    }
+  },
+  "required": [
+    "name",
+    "symbol"
+  ]
+}
+```
+
 ## `create_warehouse_transfer`
 
 Transfer shared warehouse stock to a branch (defaults to the active branch). Source product IDs may belong to any branch; destination identity uses catalog ID or physical barcode, never name.
@@ -621,6 +910,33 @@ Delete a category. Refuses while any product or supplier still uses it.
   "required": [
     "category_id"
   ]
+}
+```
+
+## `delete_coupon`
+
+Delete a coupon permanently by coupon_id or code.
+
+- Category: `promotions`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "coupon_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Coupon ID."
+    },
+    "code": {
+      "type": "string",
+      "description": "Coupon code."
+    }
+  },
+  "required": []
 }
 ```
 
@@ -794,6 +1110,31 @@ Permanently delete an unused shared supplier. Refuses if purchase orders, commun
 }
 ```
 
+## `delete_unit`
+
+Delete a measurement unit if not referenced as a base unit (or deactivate if referenced).
+
+- Category: `inventory`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "unit_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Unit ID to delete."
+    }
+  },
+  "required": [
+    "unit_id"
+  ]
+}
+```
+
 ## `email_report`
 
 Email a report right now as an Excel and/or PDF attachment. The file is generated from live data for the active branch.
@@ -929,6 +1270,44 @@ List categories and their active-branch product and supplier counts.
       "description": "Only active categories when true."
     }
   }
+}
+```
+
+## `get_coupon_summary`
+
+List active-branch coupons filtered by status (active, inactive, expired, all) and optional search text.
+
+- Category: `promotions`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "active",
+        "inactive",
+        "expired",
+        "all"
+      ],
+      "description": "Filter status (default all)."
+    },
+    "search": {
+      "type": "string",
+      "description": "Optional coupon code or name search."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Max coupons to return (default 50)."
+    }
+  },
+  "required": []
 }
 ```
 
@@ -1823,6 +2202,28 @@ Get the agreed price for a product from a specific supplier, if a price agreemen
 }
 ```
 
+## `get_unit_list`
+
+List all configured measurement units with symbols, types, and conversion factors.
+
+- Category: `inventory`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "include_inactive": {
+      "type": "boolean",
+      "description": "Include inactive units (default false)."
+    }
+  },
+  "required": []
+}
+```
+
 ## `get_warehouse_inventory`
 
 Get the current warehouse inventory status. Shows products received but not yet transferred to main stock.
@@ -1901,6 +2302,52 @@ List scheduled report emails with their schedule, next run time and last deliver
       "description": "Include cancelled/disabled schedules. Default false."
     }
   }
+}
+```
+
+## `log_supplier_communication`
+
+Log a call, email, meeting, or note with a supplier for procurement tracking.
+
+- Category: `purchasing`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "supplier_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Supplier ID."
+    },
+    "communication_type": {
+      "type": "string",
+      "enum": [
+        "call",
+        "email",
+        "meeting",
+        "other"
+      ],
+      "description": "Interaction channel."
+    },
+    "subject": {
+      "type": "string",
+      "description": "Short subject line."
+    },
+    "content": {
+      "type": "string",
+      "description": "Detailed notes of the communication."
+    }
+  },
+  "required": [
+    "supplier_id",
+    "communication_type",
+    "subject",
+    "content"
+  ]
 }
 ```
 
@@ -1996,6 +2443,94 @@ Process a return (refund) or exchange against an original sale transaction. Retu
   "required": [
     "original_transaction_id",
     "return_items"
+  ]
+}
+```
+
+## `query_pos_records`
+
+Flexible branch-scoped query, filter, sort, and summary aggregation across any POS table (products, categories, units, suppliers, purchase_orders, warehouse_inventory, warehouse_transfers, sales, customers, debts, deliveries, promotions, coupons, returns, shifts, stock_movements).
+
+- Category: `system`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string",
+      "enum": [
+        "products",
+        "categories",
+        "units",
+        "suppliers",
+        "purchase_orders",
+        "warehouse_inventory",
+        "warehouse_transfers",
+        "sales",
+        "customers",
+        "debts",
+        "deliveries",
+        "promotions",
+        "coupons",
+        "returns",
+        "shifts",
+        "stock_movements"
+      ],
+      "description": "Which POS record collection to query."
+    },
+    "search": {
+      "type": "string",
+      "description": "Optional text search across name, code, SKU, barcode, phone, email, or reference."
+    },
+    "status": {
+      "type": "string",
+      "description": "Optional status/stage/payment-method filter."
+    },
+    "category": {
+      "type": "string",
+      "description": "Optional category name filter (for products/suppliers)."
+    },
+    "min_value": {
+      "type": "number",
+      "description": "Optional minimum numeric value filter (price, total, balance, stock, etc.)."
+    },
+    "max_value": {
+      "type": "number",
+      "description": "Optional maximum numeric value filter."
+    },
+    "date_from": {
+      "type": "string",
+      "description": "Optional start date YYYY-MM-DD."
+    },
+    "date_to": {
+      "type": "string",
+      "description": "Optional end date YYYY-MM-DD."
+    },
+    "sort_by": {
+      "type": "string",
+      "description": "Optional field name to sort by (e.g. price, stock, total, name, created_at, balance)."
+    },
+    "sort_dir": {
+      "type": "string",
+      "enum": [
+        "asc",
+        "desc"
+      ],
+      "description": "Sort direction (default desc)."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "description": "Maximum rows to return (default 30)."
+    }
+  },
+  "required": [
+    "entity"
   ]
 }
 ```
@@ -2199,6 +2734,69 @@ Record actual COD remittance after collection. No bank transfer or sale accounti
     "delivery_id",
     "amount",
     "reference"
+  ]
+}
+```
+
+## `record_ledger_expense`
+
+Record a balanced double-entry expense voucher in the accrual accounting ledger (RENT, UTILITIES, SALARIES, or GENERAL_EXPENSE paid from CASH or BANK).
+
+- Category: `accounting`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "account_code": {
+      "type": "string",
+      "enum": [
+        "RENT",
+        "UTILITIES",
+        "SALARIES",
+        "GENERAL_EXPENSE"
+      ],
+      "description": "Expense account code."
+    },
+    "amount": {
+      "type": "number",
+      "minimum": 0.01,
+      "description": "Expense amount."
+    },
+    "paid_from": {
+      "type": "string",
+      "enum": [
+        "CASH",
+        "BANK"
+      ],
+      "description": "Payment source account (CASH or BANK)."
+    },
+    "payee": {
+      "type": "string",
+      "description": "Who was paid (vendor, landlord, staff)."
+    },
+    "description": {
+      "type": "string",
+      "description": "Expense description / memo."
+    },
+    "date": {
+      "type": "string",
+      "description": "Optional date YYYY-MM-DD (defaults to today)."
+    },
+    "job": {
+      "type": "string",
+      "description": "Optional accounting job / cost center tag."
+    }
+  },
+  "required": [
+    "account_code",
+    "amount",
+    "paid_from",
+    "payee",
+    "description"
   ]
 }
 ```
@@ -2450,6 +3048,101 @@ Make a branch the company-wide default branch.
 }
 ```
 
+## `set_product_moq`
+
+Set a product's MOQ (minimum stock threshold / reorder_point) and toggle MOQ low-stock reminder alerts.
+
+- Category: `inventory`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "reorder_point": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Minimum stock level (MOQ)."
+    },
+    "product_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Product ID (optional if sku, product_code, or product_name given)."
+    },
+    "sku": {
+      "type": "string",
+      "description": "Exact branch SKU."
+    },
+    "product_code": {
+      "type": "string",
+      "description": "Exact branch product code / number."
+    },
+    "product_name": {
+      "type": "string",
+      "description": "Product name to match in active branch."
+    },
+    "reorder_enabled": {
+      "type": "boolean",
+      "description": "Enable or disable MOQ alert (default true)."
+    }
+  },
+  "required": [
+    "reorder_point"
+  ]
+}
+```
+
+## `set_supplier_price_agreement`
+
+Create or update a negotiated supplier price agreement for a product.
+
+- Category: `purchasing`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "supplier_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Supplier ID."
+    },
+    "product_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Product ID."
+    },
+    "agreed_price": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Agreed supplier unit cost."
+    },
+    "valid_from": {
+      "type": "string",
+      "description": "Optional start date YYYY-MM-DD."
+    },
+    "valid_to": {
+      "type": "string",
+      "description": "Optional end date YYYY-MM-DD."
+    },
+    "notes": {
+      "type": "string",
+      "description": "Optional agreement notes."
+    }
+  },
+  "required": [
+    "supplier_id",
+    "product_id",
+    "agreed_price"
+  ]
+}
+```
+
 ## `suggest_reorder_quantities`
 
 Analyze inventory and sales trends to suggest optimal reorder quantities for low stock items.
@@ -2556,6 +3249,72 @@ Rename or edit a category in the active branch; propagates a renamed legacy cate
     "category_id",
     "name"
   ]
+}
+```
+
+## `update_coupon`
+
+Update an existing coupon's discount, dates, usage limit, minimum subtotal, or active status.
+
+- Category: `promotions`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "coupon_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Coupon ID (or provide code)."
+    },
+    "code": {
+      "type": "string",
+      "description": "Coupon code to find or rename."
+    },
+    "name": {
+      "type": "string",
+      "description": "Updated display name."
+    },
+    "discount_type": {
+      "type": "string",
+      "enum": [
+        "percent",
+        "fixed"
+      ],
+      "description": "Updated discount type."
+    },
+    "discount_value": {
+      "type": "number",
+      "minimum": 0.01,
+      "description": "Updated discount value."
+    },
+    "start_date": {
+      "type": "string",
+      "description": "Updated start date YYYY-MM-DD."
+    },
+    "end_date": {
+      "type": "string",
+      "description": "Updated end date YYYY-MM-DD."
+    },
+    "usage_limit": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Updated max usage limit."
+    },
+    "min_subtotal": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Updated minimum cart subtotal."
+    },
+    "is_active": {
+      "type": "boolean",
+      "description": "Enable or disable coupon."
+    }
+  },
+  "required": []
 }
 ```
 
@@ -3022,6 +3781,48 @@ Partially update an existing shared supplier; only provided fields are changed.
   },
   "required": [
     "supplier_id"
+  ]
+}
+```
+
+## `update_unit`
+
+Update an existing measurement unit's name, symbol, conversion factor, or active flag.
+
+- Category: `inventory`
+- Mutates data: `True`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "unit_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Unit ID to update."
+    },
+    "name": {
+      "type": "string",
+      "description": "Updated unit name."
+    },
+    "symbol": {
+      "type": "string",
+      "description": "Updated unit symbol."
+    },
+    "factor_to_base": {
+      "type": "number",
+      "minimum": 0.0001,
+      "description": "Updated multiplier to base unit."
+    },
+    "is_active": {
+      "type": "boolean",
+      "description": "Enable or disable unit."
+    }
+  },
+  "required": [
+    "unit_id"
   ]
 }
 ```

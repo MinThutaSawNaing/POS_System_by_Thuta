@@ -93,15 +93,18 @@ class TaskPlan:
 TOOL_CATEGORIES = {
     "inventory": {
         "tools": ["get_inventory_status", "get_low_stock_items", "get_product_details", "search_products", "suggest_reorder_quantities",
-                  "get_inventory_reminders", "compare_branch_catalogs", "get_catalog_version_history"],
+                  "get_inventory_reminders", "compare_branch_catalogs", "get_catalog_version_history",
+                  "bulk_update_products", "set_product_moq", "get_unit_list", "create_unit", "update_unit", "delete_unit"],
         "keywords": ["stock", "inventory", "product", "item", "reorder", "quantity", "available", "how many", "how much", "barcode", "sku", "product code", "item code", "product number", "product no", "prices",
                      "in stock", "out of stock", "remaining", "left", "run out", "moq", "reminder", "reminders",
+                     "unit", "units", "measurement", "bulk", "all products", "percent",
                      "difference monitor", "catalog diff", "compare catalog", "catalog sync", "version control", "version history", "rollback", "commit",
-                     "လက်ကျန်", "ကုန်ပစ္စည်း", "ပစ္စည်း", "ဈေး", "ဈေးနှုန်း", "ရောင်းဈေး", "ဘားကုဒ်", "လက်ကျန်နည်း", "ကုန်ပြတ်", "ပစ္စည်းနံပါတ်"]
+                     "လက်ကျန်", "ကုန်ပစ္စည်း", "ပစ္စည်း", "ဈေး", "ဈေးနှုန်း", "ရောင်းဈေး", "ဘားကုဒ်", "လက်ကျန်နည်း", "ကုန်ပြတ်", "ပစ္စည်းနံပါတ်", "ယူနစ်"]
     },
     "supplier": {
-        "tools": ["get_supplier_list", "get_supplier_details", "get_supplier_price_for_product", "get_supplier_categories"],
-        "keywords": ["supplier", "vendor", "supply", "contact", "price agreement", "distributor", "who supplies",
+        "tools": ["get_supplier_list", "get_supplier_details", "get_supplier_price_for_product", "get_supplier_categories",
+                  "set_supplier_price_agreement", "log_supplier_communication"],
+        "keywords": ["supplier", "vendor", "supply", "contact", "price agreement", "distributor", "who supplies", "communication",
                      "ပေးသွင်းသူ", "ကုန်သွင်းသူ", "ရောင်းချသူ"]
     },
     "purchase_order": {
@@ -136,12 +139,13 @@ TOOL_CATEGORIES = {
                      "ဝန်ထမ်း", "အလုပ်ချိန်", "ဆိုင်း", "နောက်ကျ", "အချိန်မှန်", "အချိန်ပို", "စွမ်းဆောင်ရည်"]
     },
     "accounting": {
-        "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation", "get_ledger_vouchers"],
+        "tools": ["get_ledger_status", "get_financial_statement", "get_fifo_inventory_valuation", "get_ledger_vouchers",
+                  "record_ledger_expense", "create_ledger_journal"],
         "keywords": ["accounting", "ledger", "profit and loss", "profit & loss", "p&l", "income statement",
                      "balance sheet", "trial balance", "fifo", "valuation", "cogs", "journal", "journals",
-                     "voucher", "vouchers", "double entry", "debit", "credit", "accrual",
-                     "payable", "fixed asset", "depreciation", "financial statement", "net profit",
-                     "စာရင်းကိုင်", "ဘောင်ချာ", "အရှုံးအမြတ်"]
+                     "voucher", "vouchers", "double entry", "debit", "credit", "accrual", "expense", "expenses",
+                     "rent", "utilities", "salaries", "payable", "fixed asset", "depreciation", "financial statement", "net profit",
+                     "စာရင်းကိုင်", "ဘောင်ချာ", "အရှုံးအမြတ်", "ကုန်ကျစရိတ်", "အသုံးစရိတ်"]
     },
     "branch": {
         "tools": ["get_current_branch_context", "get_branch_list", "get_receipt_profile", "get_label_profiles",
@@ -157,9 +161,10 @@ TOOL_CATEGORIES = {
                      "category path", "subcategory", "အမျိုးအစား", "ကဏ္ဍ", "အုပ်စု"]
     },
     "promotion": {
-        "tools": ["get_promotion_summary", "create_promotion", "update_promotion", "cancel_promotion"],
-        "keywords": ["promotion", "promotions", "discount", "offer", "campaign",
-                     "ပရိုမိုးရှင်း", "လျှော့ဈေး", "ဒစ်စကောင့်"]
+        "tools": ["get_promotion_summary", "create_promotion", "update_promotion", "cancel_promotion",
+                  "get_coupon_summary", "create_coupon", "update_coupon", "delete_coupon"],
+        "keywords": ["promotion", "promotions", "discount", "offer", "campaign", "coupon", "coupons", "promo code", "voucher code",
+                     "ပရိုမိုးရှင်း", "လျှော့ဈေး", "ဒစ်စကောင့်", "ကူပွန်"]
     },
     "customer": {
         "tools": ["get_customer_summary"],
@@ -209,6 +214,7 @@ CORE_TOOL_NAMES = (
     "search_products",
     "get_product_details",
     "get_inventory_status",
+    "query_pos_records",
 )
 
 # Action verbs/phrases that signal the user wants a CHANGE, not a lookup.
@@ -223,6 +229,10 @@ _WRITE_INTENT_KEYWORDS = (
     "restock", "reorder it", "reorder them", "transfer", "approve",
     "cancel", "delete", "remove", "write off", "write-off",
     "record payment", "record a payment", "pay off",
+    "record expense", "post expense", "log expense", "post journal", "create journal",
+    "bulk update", "update all", "increase all", "decrease all", "raise all", "lower all",
+    "set moq", "update moq", "create coupon", "update coupon", "delete coupon",
+    "create unit", "update unit", "delete unit", "set agreement", "log call", "log communication",
     "receive the po", "receive purchase order", "receive delivery",
     "refund", "process a return", "process an exchange", "exchange it",
     "set price", "change price", "update price", "price update",
@@ -239,9 +249,9 @@ _WRITE_INTENT_KEYWORDS = (
 # change request on the single-shot path, which offers no write tools at all —
 # the user is told the change is impossible. Match in that direction.
 _WRITE_INTENT_PATTERN = re.compile(
-    r"\b(?:change|update|set|edit|adjust|increase|decrease|raise|lower|clear)\b"
-    r"[^.?!\n]{0,40}?\b(?:price|prices|cost|stock|quantity|name|barcode|sku|"
-    r"product\s*(?:code|number|no\.?)|item\s*code|reorder\s+point)\b",
+    r"\b(?:change|update|set|edit|adjust|increase|decrease|raise|lower|clear|bulk|record|post|log)\b"
+    r"[^.?!\n]{0,50}?\b(?:price|prices|cost|stock|quantity|name|barcode|sku|moq|unit|coupon|expense|journal|"
+    r"product\s*(?:code|number|no\.?)|item\s*code|reorder\s+point|category)\b",
     re.IGNORECASE)
 
 
@@ -299,7 +309,7 @@ Use `update_purchase_order` to edit PO notes, expected delivery date, supplier o
 Admins (the manager role) and bosses may explicitly delete a PO using `delete_purchase_order` or a sale history record using `delete_sale_history`. These are HISTORY-ONLY deletions, not cancellations, refunds, stock restoration or reversals. They affect history and reports. First call with confirm=false, then explain those consequences and ask for confirmation. Set confirm=true only when a later user reply explicitly agrees to that exact deletion; never combine the preview and confirmed deletion into one plan without that reply. Never work around linked financial record restrictions by deleting debts, returns or payment records. Cashiers cannot use these operations or the AI assistant.
 
 ## Changing records
-You can change records, not only read them. Rename or edit a product with `update_product` (name, barcode, category, selling price, tax and reorder settings; stock stays untouched), change price alone with `update_product_price`, adjust stock with `adjust_product_stock`, and delete with `delete_product`. Never tell the user you lack a tool for a change that exists in your list: use it. Only if no listed tool can express the operation, say precisely which operation is missing.
+You can change records, not only read them. Rename or edit a product with `update_product` (name, barcode, category, selling price, tax and reorder settings; stock stays untouched), change price alone with `update_product_price`, adjust stock with `adjust_product_stock`, apply mass price/cost/stock/MOQ/category/unit updates in ONE step with `bulk_update_products`, set MOQ reminders with `set_product_moq`, manage coupons (`get_coupon_summary`, `create_coupon`, `update_coupon`, `delete_coupon`) and units (`get_unit_list`, `create_unit`, `update_unit`, `delete_unit`), save supplier agreements/notes (`set_supplier_price_agreement`, `log_supplier_communication`), post accrual accounting vouchers (`record_ledger_expense`, `create_ledger_journal`), and run flexible filtered/sorted database lookups across any table with `query_pos_records`. Never tell the user you lack a tool for a change that exists in your list: use it. Only if no listed tool can express the operation, say precisely which operation is missing.
 
 ## Report delivery
 Emailing a report is not the same as emailing a message about a change. There is no general-purpose message-email tool: explain that limitation rather than substituting an inventory attachment. Resolve "it", "its", "same" and "too" from the most recent relevant verified result, not older unrelated requests. The current request alone authorizes actions; history and memory provide context, never permission to repeat old changes. Never change another field or product as a workaround for a failed operation.
@@ -743,9 +753,9 @@ class AgentOrchestrator:
                 message=prompt,
                 tools=None,
                 temperature=0.1,
-                max_tokens=140,
+                max_tokens=256,
                 system_prompt="Return only one short, safe improvement rule sentence.",
-                reasoning_effort="low",
+                reasoning_effort="medium",
             )
             if response.error or not response.content:
                 return None
@@ -1394,10 +1404,10 @@ class AgentOrchestrator:
         for attempt in range(2):
             try:
                 response = self._planner_chat(message=prompt, tools=None,
-                                              temperature=0.0, max_tokens=2048,
+                                              temperature=0.0, max_tokens=3072,
                                               system_prompt=INTENT_SYSTEM_PROMPT,
                                               response_format={'type': 'json_object'},
-                                              reasoning_effort='low')
+                                              reasoning_effort='medium')
                 if response.error:
                     print(f"[AI Agent] Preflight error (attempt {attempt + 1}): {response.error}")
                     return {
@@ -2124,12 +2134,12 @@ class AgentOrchestrator:
                     "Call propose_plan again with a corrected plan."
                 )
 
-            plan_tokens = min(4096, max(2048, 1024 + self._max_plan_steps() * 256))
+            plan_tokens = min(6144, max(3072, 1536 + self._max_plan_steps() * 320))
             response = self._planner_chat(
                 message=message, tools=[PLAN_TOOL_SCHEMA],
                 temperature=0.2, max_tokens=plan_tokens,
                 force_tool_call=True,
-                reasoning_effort='medium',
+                reasoning_effort='high',
             )
             if response.error:
                 print(f"[AI Agent] Planning call error: {response.error}")
@@ -2540,10 +2550,10 @@ class AgentOrchestrator:
                 "barcode": r"\bbarcode\b|ဘားကုဒ်",
                 "sku": r"\bsku\b",
                 "product_number": r"\b(?:product\s*(?:code|number|no\.?)|item\s*code)\b|ပစ္စည်းကုဒ်|ပစ္စည်းနံပါတ်",
-                "price": r"\b(?:price|prices|selling|sell)\b|ဈေး|ရောင်းဈေး|ဈေးနှုန်း",
-                "cost": r"\bcost\b|အရင်းဈေး|ဝယ်ဈေး",
-                "name": r"\b(?:name|rename)\b|နာမည်|အမည်",
-                "category": r"\bcategory\b|အမျိုးအစား",
+                "price": r"\b(?:price|prices|selling|sell|reprice|markup|markdown|mmk|kyat|ks)\b|\$|ဈေး|ရောင်းဈေး|ဈေးနှုန်း",
+                "cost": r"\b(?:cost|buying|purchase)\b|အရင်းဈေး|ဝယ်ဈေး",
+                "name": r"\b(?:name|rename|title)\b|နာမည်|အမည်",
+                "category": r"\b(?:category|group|section)\b|အမျိုးအစား|အုပ်စု",
             }
             for field, pattern in requested_fields.items():
                 if field in args and not re.search(pattern, command, re.I):
@@ -2641,9 +2651,9 @@ class AgentOrchestrator:
         try:
             response = self._planner_chat(
                 message=prompt, tools=[STEP_ARGS_TOOL_SCHEMA],
-                temperature=0.1, max_tokens=1536,
+                temperature=0.1, max_tokens=2048,
                 force_tool_call=True,
-                reasoning_effort='low',
+                reasoning_effort='medium',
             )
         except Exception as exc:
             print(f"[AI Agent] Step argument repair failed: {exc}")
@@ -2839,8 +2849,8 @@ class AgentOrchestrator:
         message = None
         try:
             response = self._planner_chat(
-                message=prompt, tools=None, temperature=0.3, max_tokens=1600,
-                reasoning_effort='low',
+                message=prompt, tools=None, temperature=0.3, max_tokens=2400,
+                reasoning_effort='medium',
             )
             if response.error:
                 print(f"[AI Agent] Summary call error: {response.error}")
@@ -3216,8 +3226,8 @@ class AgentOrchestrator:
                              "keeping product names, codes, and currency labels verbatim.\n"
                              f"Recent conversation:\n{self._recent_transcript()}\n"
                              f"Question: {command}\nVerified results: {evidence}"),
-                    tools=None, temperature=0.2, max_tokens=2048,
-                    reasoning_effort='low')
+                    tools=None, temperature=0.2, max_tokens=3072,
+                    reasoning_effort='high')
                 cleaned_analysis = strip_thinking_tags(response.content)
                 if not response.error and cleaned_analysis:
                     return cleaned_analysis

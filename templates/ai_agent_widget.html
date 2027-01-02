@@ -480,7 +480,7 @@
     clearStateTimer();
     statePhaseTimer = setTimeout(() => {
       if (processing && agentState === 'thinking') setAgentState('executing', 'Executing…');
-    }, 1600);
+    }, 3500);
   }
   async function postAgentChatWithRetry(command) {
     const payload = JSON.stringify({command,mode:currentMode});

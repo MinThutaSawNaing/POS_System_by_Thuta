@@ -39,6 +39,9 @@ _FUNC_TAG_RE = re.compile(r"<function=([A-Za-z0-9_.-]+)>\s*(.*?)\s*</function>",
 _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\s*```", re.IGNORECASE | re.DOTALL)
 _TRANSIENT_HTTP_CODES = frozenset({429, 502, 503, 504})
 _PARAM_REJECT_HTTP_CODES = frozenset({400, 404, 422})
+_VALID_REASONING_EFFORTS = frozenset({"none", "low", "medium", "high"})
+DEFAULT_REASONING_EFFORT = "high"
+DEFAULT_REQUEST_TIMEOUT = 90
 
 
 def is_openrouter_endpoint(base_url: str) -> bool:
@@ -529,7 +532,7 @@ class AIAgent:
                 f"{self.base_url}/chat/completions",
                 headers=headers,
                 json=req_payload,
-                timeout=60
+                timeout=self._request_timeout()
             )
             response.raise_for_status()
             data = response.json()
@@ -710,15 +713,30 @@ class AIAgent:
             self.last_error = f"Unexpected error: {str(e)}"
             return ChatResponse(content="", error=self.last_error), []
 
+    @staticmethod
+    def _default_reasoning_effort() -> str:
+        """Default thinking effort for OpenRouter reasoning models (env overridable)."""
+        raw = str(os.environ.get("AI_REASONING_EFFORT") or DEFAULT_REASONING_EFFORT).strip().lower()
+        return raw if raw in _VALID_REASONING_EFFORTS else DEFAULT_REASONING_EFFORT
+
+    @staticmethod
+    def _request_timeout() -> int:
+        """HTTP timeout in seconds (higher default accommodates deeper thinking)."""
+        try:
+            val = int(str(os.environ.get("AI_REQUEST_TIMEOUT") or DEFAULT_REQUEST_TIMEOUT).strip())
+            return max(15, min(val, 240))
+        except (TypeError, ValueError):
+            return DEFAULT_REQUEST_TIMEOUT
+
     def _default_top_p(self) -> float:
         """Gemma 4 is officially tuned for top_p=0.95; other models keep 1."""
         return 0.95 if is_gemma4_model(self.model) else 1
 
     def _apply_gemma4_reasoning(self, payload: Dict[str, Any], effort: Optional[str]) -> None:
-        """Attach bounded OpenRouter reasoning config for Gemma 4 models."""
+        """Attach OpenRouter reasoning config for deeper thinking (auto-falls back if unsupported)."""
         if (effort
-                and is_openrouter_endpoint(self.base_url)
-                and is_gemma4_model(self.model)):
+                and effort != "none"
+                and is_openrouter_endpoint(self.base_url)):
             payload["reasoning"] = {"effort": effort, "exclude": True}
 
     def complete_stateless(
@@ -769,7 +787,7 @@ class AIAgent:
         return chat_response
         
     def chat(self, message: Optional[str] = None, temperature: float = 0.7, 
-             max_tokens: int = 2048, stream: bool = False, 
+             max_tokens: int = 4096, stream: bool = False, 
              tools_override: Optional[List[Dict]] = None,
              force_tool_call: bool = False,
              retry_count: int = 0, max_retries: int = 3,
@@ -824,7 +842,7 @@ class AIAgent:
             payload["tool_choice"] = "required" if force_tool_call else "auto"
             print(f"[AI Agent API] Sending {len(tools_to_send)} tools with request (tool_choice={payload['tool_choice']})")
 
-        effective_effort = reasoning_effort if reasoning_effort is not None else ("low" if tools_to_send else None)
+        effective_effort = reasoning_effort if reasoning_effort is not None else self._default_reasoning_effort()
         self._apply_gemma4_reasoning(payload, effective_effort)
 
         chat_response, normalized_raw = self._request_completion(

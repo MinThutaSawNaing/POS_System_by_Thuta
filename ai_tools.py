@@ -1436,6 +1436,272 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
             },
             "required": []
         }
+    },
+    "query_pos_records": {
+        "name": "query_pos_records",
+        "description": "Flexible branch-scoped query, filter, sort, and summary aggregation across any POS table (products, categories, units, suppliers, purchase_orders, warehouse_inventory, warehouse_transfers, sales, customers, debts, deliveries, promotions, coupons, returns, shifts, stock_movements).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entity": {
+                    "type": "string",
+                    "enum": [
+                        "products", "categories", "units", "suppliers", "purchase_orders",
+                        "warehouse_inventory", "warehouse_transfers", "sales", "customers",
+                        "debts", "deliveries", "promotions", "coupons", "returns",
+                        "shifts", "stock_movements"
+                    ],
+                    "description": "Which POS record collection to query."
+                },
+                "search": {"type": "string", "description": "Optional text search across name, code, SKU, barcode, phone, email, or reference."},
+                "status": {"type": "string", "description": "Optional status/stage/payment-method filter."},
+                "category": {"type": "string", "description": "Optional category name filter (for products/suppliers)."},
+                "min_value": {"type": "number", "description": "Optional minimum numeric value filter (price, total, balance, stock, etc.)."},
+                "max_value": {"type": "number", "description": "Optional maximum numeric value filter."},
+                "date_from": {"type": "string", "description": "Optional start date YYYY-MM-DD."},
+                "date_to": {"type": "string", "description": "Optional end date YYYY-MM-DD."},
+                "sort_by": {"type": "string", "description": "Optional field name to sort by (e.g. price, stock, total, name, created_at, balance)."},
+                "sort_dir": {"type": "string", "enum": ["asc", "desc"], "description": "Sort direction (default desc)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum rows to return (default 30)."}
+            },
+            "required": ["entity"]
+        }
+    },
+    "bulk_update_products": {
+        "name": "bulk_update_products",
+        "description": "Bulk update prices, costs, stock, MOQ, category, or unit across multiple active-branch products in one step. Target by product_ids, category, search term, or all_products=true.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "product_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "Explicit list of product IDs to update."},
+                "category": {"type": "string", "description": "Update products matching this category name."},
+                "search": {"type": "string", "description": "Update products whose name/SKU/code contains this text."},
+                "all_products": {"type": "boolean", "description": "Set true to target every product in the active branch."},
+                "price_set": {"type": "number", "minimum": 0, "description": "Set selling price to this exact value."},
+                "price_delta": {"type": "number", "description": "Add/subtract this fixed amount to each selling price (e.g. 500 or -200)."},
+                "price_percent_change": {"type": "number", "minimum": -99, "maximum": 1000, "description": "Change selling price by percentage (e.g. 10 for +10%, -5 for -5%)."},
+                "cost_set": {"type": "number", "minimum": 0, "description": "Set cost price to this exact value."},
+                "cost_delta": {"type": "number", "description": "Add/subtract this fixed amount to each cost price."},
+                "cost_percent_change": {"type": "number", "minimum": -99, "maximum": 1000, "description": "Change cost price by percentage."},
+                "stock_set": {"type": "integer", "minimum": 0, "description": "Set stock quantity to this exact integer."},
+                "stock_delta": {"type": "integer", "description": "Add/subtract this integer to each product's stock."},
+                "reorder_point": {"type": "integer", "minimum": 0, "description": "Set MOQ / reorder point for matched products."},
+                "reorder_enabled": {"type": "boolean", "description": "Enable or disable MOQ reminders for matched products."},
+                "new_category": {"type": "string", "description": "Move matched products to this category name."},
+                "new_unit": {"type": "string", "description": "Set unit label/symbol on matched products."},
+                "reason": {"type": "string", "description": "Audit reason for bulk update."}
+            },
+            "required": []
+        }
+    },
+    "set_product_moq": {
+        "name": "set_product_moq",
+        "description": "Set a product's MOQ (minimum stock threshold / reorder_point) and toggle MOQ low-stock reminder alerts.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "reorder_point": {"type": "integer", "minimum": 0, "description": "Minimum stock level (MOQ)."},
+                "product_id": {"type": "integer", "minimum": 1, "description": "Product ID (optional if sku, product_code, or product_name given)."},
+                "sku": {"type": "string", "description": "Exact branch SKU."},
+                "product_code": {"type": "string", "description": "Exact branch product code / number."},
+                "product_name": {"type": "string", "description": "Product name to match in active branch."},
+                "reorder_enabled": {"type": "boolean", "description": "Enable or disable MOQ alert (default true)."}
+            },
+            "required": ["reorder_point"]
+        }
+    },
+    "get_coupon_summary": {
+        "name": "get_coupon_summary",
+        "description": "List active-branch coupons filtered by status (active, inactive, expired, all) and optional search text.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "status": {"type": "string", "enum": ["active", "inactive", "expired", "all"], "description": "Filter status (default all)."},
+                "search": {"type": "string", "description": "Optional coupon code or name search."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Max coupons to return (default 50)."}
+            },
+            "required": []
+        }
+    },
+    "create_coupon": {
+        "name": "create_coupon",
+        "description": "Create a discount coupon code (percentage or fixed amount, time-based or usage-limited).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "code": {"type": "string", "description": "Unique coupon code (auto-uppercased)."},
+                "discount_type": {"type": "string", "enum": ["percent", "fixed"], "description": "Discount type: percent or fixed."},
+                "discount_value": {"type": "number", "minimum": 0.01, "description": "Discount percentage or fixed amount."},
+                "name": {"type": "string", "description": "Optional display name."},
+                "coupon_kind": {"type": "string", "enum": ["time_based", "usage_limited"], "description": "Coupon kind (default time_based)."},
+                "start_date": {"type": "string", "description": "Optional start date YYYY-MM-DD."},
+                "end_date": {"type": "string", "description": "Optional end date YYYY-MM-DD."},
+                "usage_limit": {"type": "integer", "minimum": 1, "description": "Optional max redemptions."},
+                "min_subtotal": {"type": "number", "minimum": 0, "description": "Minimum cart subtotal (default 0)."},
+                "is_active": {"type": "boolean", "description": "Whether coupon is active (default true)."}
+            },
+            "required": ["code", "discount_type", "discount_value"]
+        }
+    },
+    "update_coupon": {
+        "name": "update_coupon",
+        "description": "Update an existing coupon's discount, dates, usage limit, minimum subtotal, or active status.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "coupon_id": {"type": "integer", "minimum": 1, "description": "Coupon ID (or provide code)."},
+                "code": {"type": "string", "description": "Coupon code to find or rename."},
+                "name": {"type": "string", "description": "Updated display name."},
+                "discount_type": {"type": "string", "enum": ["percent", "fixed"], "description": "Updated discount type."},
+                "discount_value": {"type": "number", "minimum": 0.01, "description": "Updated discount value."},
+                "start_date": {"type": "string", "description": "Updated start date YYYY-MM-DD."},
+                "end_date": {"type": "string", "description": "Updated end date YYYY-MM-DD."},
+                "usage_limit": {"type": "integer", "minimum": 1, "description": "Updated max usage limit."},
+                "min_subtotal": {"type": "number", "minimum": 0, "description": "Updated minimum cart subtotal."},
+                "is_active": {"type": "boolean", "description": "Enable or disable coupon."}
+            },
+            "required": []
+        }
+    },
+    "delete_coupon": {
+        "name": "delete_coupon",
+        "description": "Delete a coupon permanently by coupon_id or code.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "coupon_id": {"type": "integer", "minimum": 1, "description": "Coupon ID."},
+                "code": {"type": "string", "description": "Coupon code."}
+            },
+            "required": []
+        }
+    },
+    "get_unit_list": {
+        "name": "get_unit_list",
+        "description": "List all configured measurement units with symbols, types, and conversion factors.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "include_inactive": {"type": "boolean", "description": "Include inactive units (default false)."}
+            },
+            "required": []
+        }
+    },
+    "create_unit": {
+        "name": "create_unit",
+        "description": "Create a new measurement unit (e.g. Box, Kilogram, Pack) with symbol and conversion factor.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Unit name (e.g. Box, Kilogram)."},
+                "symbol": {"type": "string", "description": "Short symbol (e.g. box, kg)."},
+                "unit_type": {"type": "string", "enum": ["count", "weight", "volume", "length", "area"], "description": "Measurement group (default count)."},
+                "base_unit_id": {"type": "integer", "minimum": 1, "description": "Optional base unit ID in the same group."},
+                "factor_to_base": {"type": "number", "minimum": 0.0001, "description": "Multiplier to base unit (default 1.0)."},
+                "is_active": {"type": "boolean", "description": "Active status (default true)."}
+            },
+            "required": ["name", "symbol"]
+        }
+    },
+    "update_unit": {
+        "name": "update_unit",
+        "description": "Update an existing measurement unit's name, symbol, conversion factor, or active flag.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "unit_id": {"type": "integer", "minimum": 1, "description": "Unit ID to update."},
+                "name": {"type": "string", "description": "Updated unit name."},
+                "symbol": {"type": "string", "description": "Updated unit symbol."},
+                "factor_to_base": {"type": "number", "minimum": 0.0001, "description": "Updated multiplier to base unit."},
+                "is_active": {"type": "boolean", "description": "Enable or disable unit."}
+            },
+            "required": ["unit_id"]
+        }
+    },
+    "delete_unit": {
+        "name": "delete_unit",
+        "description": "Delete a measurement unit if not referenced as a base unit (or deactivate if referenced).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "unit_id": {"type": "integer", "minimum": 1, "description": "Unit ID to delete."}
+            },
+            "required": ["unit_id"]
+        }
+    },
+    "set_supplier_price_agreement": {
+        "name": "set_supplier_price_agreement",
+        "description": "Create or update a negotiated supplier price agreement for a product.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "supplier_id": {"type": "integer", "minimum": 1, "description": "Supplier ID."},
+                "product_id": {"type": "integer", "minimum": 1, "description": "Product ID."},
+                "agreed_price": {"type": "number", "minimum": 0, "description": "Agreed supplier unit cost."},
+                "valid_from": {"type": "string", "description": "Optional start date YYYY-MM-DD."},
+                "valid_to": {"type": "string", "description": "Optional end date YYYY-MM-DD."},
+                "notes": {"type": "string", "description": "Optional agreement notes."}
+            },
+            "required": ["supplier_id", "product_id", "agreed_price"]
+        }
+    },
+    "log_supplier_communication": {
+        "name": "log_supplier_communication",
+        "description": "Log a call, email, meeting, or note with a supplier for procurement tracking.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "supplier_id": {"type": "integer", "minimum": 1, "description": "Supplier ID."},
+                "communication_type": {"type": "string", "enum": ["call", "email", "meeting", "other"], "description": "Interaction channel."},
+                "subject": {"type": "string", "description": "Short subject line."},
+                "content": {"type": "string", "description": "Detailed notes of the communication."}
+            },
+            "required": ["supplier_id", "communication_type", "subject", "content"]
+        }
+    },
+    "record_ledger_expense": {
+        "name": "record_ledger_expense",
+        "description": "Record a balanced double-entry expense voucher in the accrual accounting ledger (RENT, UTILITIES, SALARIES, or GENERAL_EXPENSE paid from CASH or BANK).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "account_code": {"type": "string", "enum": ["RENT", "UTILITIES", "SALARIES", "GENERAL_EXPENSE"], "description": "Expense account code."},
+                "amount": {"type": "number", "minimum": 0.01, "description": "Expense amount."},
+                "paid_from": {"type": "string", "enum": ["CASH", "BANK"], "description": "Payment source account (CASH or BANK)."},
+                "payee": {"type": "string", "description": "Who was paid (vendor, landlord, staff)."},
+                "description": {"type": "string", "description": "Expense description / memo."},
+                "date": {"type": "string", "description": "Optional date YYYY-MM-DD (defaults to today)."},
+                "job": {"type": "string", "description": "Optional accounting job / cost center tag."}
+            },
+            "required": ["account_code", "amount", "paid_from", "payee", "description"]
+        }
+    },
+    "create_ledger_journal": {
+        "name": "create_ledger_journal",
+        "description": "Post a balanced double-entry manual journal voucher (JV) to the accrual accounting ledger using non-control accounts (CASH, BANK, TAX_PAYABLE, CAPITAL, SALES, SALES_RETURNS, OTHER_INCOME, RENT, UTILITIES, SALARIES, GENERAL_EXPENSE).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "memo": {"type": "string", "description": "Journal voucher memo / explanation."},
+                "lines": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "account_code": {"type": "string", "description": "Non-control account code."},
+                            "debit": {"type": "number", "minimum": 0, "description": "Debit amount (0 if credit line)."},
+                            "credit": {"type": "number", "minimum": 0, "description": "Credit amount (0 if debit line)."},
+                            "reference": {"type": "string", "description": "Optional line reference."}
+                        },
+                        "required": ["account_code"]
+                    },
+                    "description": "Balanced debit and credit lines (total debits must equal total credits)."
+                },
+                "date": {"type": "string", "description": "Optional date YYYY-MM-DD (defaults to today)."},
+                "job": {"type": "string", "description": "Optional accounting job tag."}
+            },
+            "required": ["memo", "lines"]
+        }
     }
 }
 
@@ -1532,6 +1798,22 @@ _TOOL_META = {
     "get_receipt_profile":             ("system",      False,     "Read a branch's receipt customization profile, paper size, branding, and override status.", "small"),
     "get_label_profiles":              ("system",      False,     "Read a branch's barcode label printing profiles, dimensions, columns, and default profile.", "small"),
     "get_ledger_vouchers":         ("accounting",  False,     "Read recent double-entry accounting vouchers/journals with debit and credit lines.", "medium"),
+    # --- optimized bulk, universal query, coupons, units, MOQ, supplier & accounting writes ---
+    "query_pos_records":           ("system",      False,     "Flexible branch-scoped search, filter, sort, and summary query across any POS collection.", "medium"),
+    "bulk_update_products":        ("inventory",   True,      "Bulk update price, cost, stock, MOQ, category, or unit across multiple products in one step.", "medium"),
+    "set_product_moq":             ("inventory",   True,      "Set MOQ (reorder_point) and toggle low-stock reminder alerts for a product.", "small"),
+    "get_coupon_summary":          ("promotions",  False,     "List coupons filtered by status and search text.", "medium"),
+    "create_coupon":               ("promotions",  True,      "Create a percentage or fixed discount coupon code.", "small"),
+    "update_coupon":               ("promotions",  True,      "Update an existing coupon's discount, schedule, limit, or active flag.", "small"),
+    "delete_coupon":               ("promotions",  True,      "Delete a coupon by ID or code.", "small"),
+    "get_unit_list":               ("inventory",   False,     "List measurement units with symbols, types, and conversion factors.", "small"),
+    "create_unit":                 ("inventory",   True,      "Create a new measurement unit with symbol and conversion factor.", "small"),
+    "update_unit":                 ("inventory",   True,      "Update a measurement unit's name, symbol, factor, or active status.", "small"),
+    "delete_unit":                 ("inventory",   True,      "Delete or deactivate a measurement unit.", "small"),
+    "set_supplier_price_agreement": ("purchasing", True,      "Create or update a negotiated supplier unit price agreement for a product.", "small"),
+    "log_supplier_communication":  ("purchasing",  True,      "Log a call, email, meeting, or note with a supplier.", "small"),
+    "record_ledger_expense":       ("accounting",  True,      "Post a balanced double-entry expense voucher (EV) to the accrual ledger.", "small"),
+    "create_ledger_journal":       ("accounting",  True,      "Post a balanced double-entry manual journal voucher (JV) to the accrual ledger.", "small"),
 }
 
 def trusted_tool_context(context=None):
@@ -1683,6 +1965,12 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "branch_id, branch_name, default_profile_id, total_profiles, profiles[] {id, name, printer_reference, enabled, is_default, width_mm, height_mm, columns}",
     "get_ledger_vouchers":
         "currency, total_vouchers, vouchers[] {journal_id, voucher_ref, date, source_type, memo, total_debit, total_credit, lines[] {account_code, account_name, side, amount}}",
+    "query_pos_records":
+        "entity, total_matched, shown, summary {count, total_value, min_value, max_value, avg_value}, records[] {id, name, ...}",
+    "get_coupon_summary":
+        "total_coupons, coupons[] {id, code, name, discount_type, discount_value, coupon_kind, is_active, used_count, usage_limit, min_subtotal, start_date, end_date}",
+    "get_unit_list":
+        "total_units, units[] {id, name, symbol, unit_type, base_unit_id, factor_to_base, is_active}",
 }
 
 
@@ -5692,6 +5980,1215 @@ class AITools:
             "currency": config.currency,
             "total_vouchers": len(vouchers),
             "vouchers": vouchers,
+        })
+
+    # =========================================================================
+    # OPTIMIZED DATABASE TOOLS: UNIVERSAL QUERY, BULK UPDATES, COUPONS, UNITS,
+    # MOQ, SUPPLIER AGREEMENTS/COMMS, AND ACCOUNTING VOUCHER WRITES
+    # =========================================================================
+
+    def query_pos_records(
+        self,
+        entity: str,
+        search: Optional[str] = None,
+        status: Optional[str] = None,
+        category: Optional[str] = None,
+        min_value: Optional[float] = None,
+        max_value: Optional[float] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        sort_by: Optional[str] = None,
+        sort_dir: str = "desc",
+        limit: int = 30,
+    ) -> Dict[str, Any]:
+        """Flexible branch-scoped search, filter, sort, and summary across POS entities."""
+        ent = str(entity or "").strip().lower()
+        cap = max(1, min(int(limit or 30), 100))
+        term = str(search or "").strip().lower()
+        status_filter = str(status or "").strip().lower()
+        cat_filter = str(category or "").strip().lower()
+        reverse = str(sort_dir or "desc").strip().lower() != "asc"
+
+        start_dt = end_dt = None
+        if date_from and str(date_from).strip():
+            try:
+                start_dt = datetime.fromisoformat(str(date_from).strip())
+            except ValueError:
+                return {"error": "date_from must be YYYY-MM-DD."}
+        if date_to and str(date_to).strip():
+            try:
+                end_dt = datetime.fromisoformat(str(date_to).strip())
+                if len(str(date_to).strip()) == 10:
+                    end_dt = end_dt.replace(hour=23, minute=59, second=59)
+            except ValueError:
+                return {"error": "date_to must be YYYY-MM-DD."}
+
+        rows_out: List[Dict[str, Any]] = []
+        value_key = "value"
+
+        def _date_in_range(dt_val):
+            if dt_val is None:
+                return start_dt is None and end_dt is None
+            if hasattr(dt_val, "tzinfo") and dt_val.tzinfo is not None:
+                dt_cmp = dt_val.replace(tzinfo=None)
+            elif hasattr(dt_val, "year") and not hasattr(dt_val, "hour"):
+                dt_cmp = datetime(dt_val.year, dt_val.month, dt_val.day)
+            else:
+                dt_cmp = dt_val
+            if start_dt and dt_cmp < start_dt:
+                return False
+            if end_dt and dt_cmp > end_dt:
+                return False
+            return True
+
+        if ent == "products":
+            Model = self._get_model("Product")
+            if not Model:
+                return {"error": "Product model unavailable."}
+            items = self._branch_filter(Model.query, Model).all()
+            value_key = "price"
+            for p in items:
+                p_status = "out_of_stock" if (p.stock or 0) <= 0 else ("low_stock" if p.reorder_enabled and (p.stock or 0) <= (p.reorder_point or 0) else "ok")
+                hay = f"{p.name or ''} {p.sku or ''} {p.product_number or ''} {p.barcode or ''} {p.category or ''}".lower()
+                if term and term not in hay:
+                    continue
+                if status_filter and status_filter != p_status:
+                    continue
+                if cat_filter and cat_filter not in str(p.category or "").lower():
+                    continue
+                rows_out.append({
+                    "id": p.id, "product_id": p.id, "name": p.name, "sku": p.sku,
+                    "product_number": p.product_number, "barcode": p.barcode,
+                    "category": p.category, "unit": getattr(p, "unit", None),
+                    "stock": int(p.stock or 0), "price": float(p.price or 0),
+                    "cost": float(p.cost or 0), "reorder_point": int(p.reorder_point or 0),
+                    "reorder_enabled": bool(p.reorder_enabled), "status": p_status,
+                })
+        elif ent == "categories":
+            Model = self._get_model("Category")
+            if not Model:
+                return {"error": "Category model unavailable."}
+            items = self._branch_filter(Model.query, Model).all()
+            value_key = "id"
+            for c in items:
+                if term and term not in f"{c.name or ''} {getattr(c, 'description', '') or ''}".lower():
+                    continue
+                rows_out.append({"id": c.id, "name": c.name, "parent_id": getattr(c, "parent_id", None)})
+        elif ent == "units":
+            Model = self._get_model("Unit")
+            if not Model:
+                return {"error": "Unit model unavailable."}
+            value_key = "factor_to_base"
+            for u in Model.query.all():
+                u_status = "active" if u.is_active else "inactive"
+                if term and term not in f"{u.name or ''} {u.symbol or ''} {u.unit_type or ''}".lower():
+                    continue
+                if status_filter and status_filter != u_status:
+                    continue
+                rows_out.append({
+                    "id": u.id, "name": u.name, "symbol": u.symbol,
+                    "unit_type": u.unit_type, "factor_to_base": float(u.factor_to_base or 1.0),
+                    "is_active": bool(u.is_active), "status": u_status,
+                })
+        elif ent == "suppliers":
+            Model = self._get_model("Supplier")
+            if not Model:
+                return {"error": "Supplier model unavailable."}
+            value_key = "quality_rating"
+            for s in Model.query.all():
+                hay = f"{s.name or ''} {s.contact_person or ''} {s.phone or ''} {s.email or ''} {s.category or ''}".lower()
+                if term and term not in hay:
+                    continue
+                if cat_filter and cat_filter not in str(s.category or "").lower():
+                    continue
+                rows_out.append({
+                    "id": s.id, "supplier_id": s.id, "name": s.name,
+                    "contact_person": s.contact_person, "phone": s.phone, "email": s.email,
+                    "category": s.category, "quality_rating": float(getattr(s, "quality_rating", 0) or 0),
+                })
+        elif ent == "purchase_orders":
+            Model = self._get_model("PurchaseOrder")
+            if not Model:
+                return {"error": "PurchaseOrder model unavailable."}
+            value_key = "total"
+            for po in Model.query.all():
+                if not _date_in_range(po.order_date):
+                    continue
+                if status_filter and status_filter != str(po.status or "").lower():
+                    continue
+                hay = f"{po.po_number or ''} {po.notes or ''} {po.status or ''}".lower()
+                if term and term not in hay:
+                    continue
+                rows_out.append({
+                    "id": po.id, "po_id": po.id, "po_number": po.po_number,
+                    "supplier_id": po.supplier_id, "status": po.status,
+                    "total": float(po.total or 0),
+                    "created_at": po.order_date.isoformat() if po.order_date else None,
+                })
+        elif ent == "warehouse_inventory":
+            Model = self._get_model("WarehouseInventory")
+            Product = self._get_model("Product")
+            if not Model:
+                return {"error": "WarehouseInventory model unavailable."}
+            value_key = "quantity"
+            prod_map = {p.id: p.name for p in Product.query.all()} if Product else {}
+            for w in Model.query.all():
+                pname = prod_map.get(w.product_id, f"Product #{w.product_id}")
+                if term and term not in f"{pname} {w.batch_number or ''} {w.notes or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": w.id, "product_id": w.product_id, "product_name": pname,
+                    "quantity": int(w.quantity or 0), "batch_number": w.batch_number,
+                    "unit_cost": float(getattr(w, "unit_cost", 0) or 0),
+                    "created_at": w.received_date.isoformat() if getattr(w, "received_date", None) else None,
+                })
+        elif ent == "warehouse_transfers":
+            Model = self._get_model("WarehouseTransfer")
+            if not Model:
+                return {"error": "WarehouseTransfer model unavailable."}
+            value_key = "quantity"
+            for t in Model.query.all():
+                if not _date_in_range(t.created_at):
+                    continue
+                hay = f"{getattr(t, 'reference', '') or ''} {getattr(t, 'notes', '') or ''} {getattr(t, 'batch_number', '') or ''}".lower()
+                if term and term not in hay:
+                    continue
+                rows_out.append({
+                    "id": t.id, "product_id": t.product_id, "quantity": int(t.quantity or 0),
+                    "target_branch_id": getattr(t, "target_branch_id", None),
+                    "notes": getattr(t, "notes", None),
+                    "created_at": t.created_at.isoformat() if t.created_at else None,
+                })
+        elif ent == "sales":
+            Model = self._get_model("Sale")
+            if not Model:
+                return {"error": "Sale model unavailable."}
+            value_key = "total"
+            for s in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(s.date):
+                    continue
+                pm = str(getattr(s, "payment_method", "") or "").lower()
+                if status_filter and status_filter not in pm:
+                    continue
+                hay = f"{s.transaction_id or ''} {pm}".lower()
+                if term and term not in hay:
+                    continue
+                rows_out.append({
+                    "id": s.id, "transaction_id": s.transaction_id, "total": float(s.total or 0),
+                    "subtotal": float(getattr(s, "subtotal", 0) or 0),
+                    "discount": float(getattr(s, "discount", 0) or 0),
+                    "payment_method": getattr(s, "payment_method", None),
+                    "created_at": s.date.isoformat() if s.date else None,
+                })
+        elif ent == "customers":
+            Model = self._get_model("Customer")
+            if not Model:
+                return {"error": "Customer model unavailable."}
+            value_key = "id"
+            for c in self._branch_filter(Model.query, Model).all():
+                hay = f"{c.name or ''} {c.phone or ''} {c.email or ''} {c.address or ''}".lower()
+                if term and term not in hay:
+                    continue
+                rows_out.append({
+                    "id": c.id, "name": c.name, "phone": c.phone,
+                    "email": c.email, "address": c.address,
+                    "created_at": c.created_at.isoformat() if getattr(c, "created_at", None) else None,
+                })
+        elif ent == "debts":
+            Model = self._get_model("Debt")
+            if not Model:
+                return {"error": "Debt model unavailable."}
+            value_key = "balance"
+            for d in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(getattr(d, "date", None)):
+                    continue
+                if status_filter and status_filter != str(d.status or "").lower():
+                    continue
+                cname = d.customer.name if getattr(d, "customer", None) else ""
+                if term and term not in f"{cname} {d.notes or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": d.id, "customer_id": d.customer_id, "customer_name": cname,
+                    "amount": float(d.amount or 0), "balance": float(d.balance or 0),
+                    "status": d.status, "due_date": d.due_date.isoformat() if getattr(d, "due_date", None) else None,
+                    "created_at": d.date.isoformat() if getattr(d, "date", None) else None,
+                })
+        elif ent == "deliveries":
+            Model = self._get_model("Delivery")
+            if not Model:
+                return {"error": "Delivery model unavailable."}
+            value_key = "delivery_fee"
+            for d in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(getattr(d, "created_at", None)):
+                    continue
+                if status_filter and status_filter != str(d.stage or "").lower():
+                    continue
+                hay = f"{d.delivery_number or ''} {d.recipient_name or ''} {d.recipient_phone or ''} {d.stage or ''}".lower()
+                if term and term not in hay:
+                    continue
+                rows_out.append({
+                    "id": d.id, "delivery_number": d.delivery_number,
+                    "recipient_name": d.recipient_name, "stage": d.stage,
+                    "priority": getattr(d, "priority", None),
+                    "delivery_fee": float(getattr(d, "delivery_fee", 0) or 0),
+                    "created_at": d.created_at.isoformat() if getattr(d, "created_at", None) else None,
+                })
+        elif ent == "promotions":
+            Model = self._get_model("Promotion")
+            Product = self._get_model("Product")
+            if not Model:
+                return {"error": "Promotion model unavailable."}
+            value_key = "discount_value"
+            branch_pids = {p.id: p.name for p in self._branch_filter(Product.query, Product).all()} if Product else {}
+            for pr in Model.query.all():
+                if Product and pr.product_id not in branch_pids:
+                    continue
+                pname = branch_pids.get(pr.product_id, f"Product #{pr.product_id}")
+                if term and term not in f"{pname} {pr.discount_type or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": pr.id, "product_id": pr.product_id, "product_name": pname,
+                    "discount_type": pr.discount_type, "discount_value": float(pr.discount_value or 0),
+                    "start_date": pr.start_date.isoformat() if pr.start_date else None,
+                    "end_date": pr.end_date.isoformat() if pr.end_date else None,
+                })
+        elif ent == "coupons":
+            Model = self._get_model("Coupon")
+            if not Model:
+                return {"error": "Coupon model unavailable."}
+            value_key = "discount_value"
+            q = Model.query
+            bid = self._branch_id()
+            if bid is not None:
+                q = q.filter(or_(Model.branch_id == bid, Model.branch_id.is_(None)))
+            for cp in q.all():
+                c_status = "active" if cp.is_active else "inactive"
+                if status_filter and status_filter != c_status:
+                    continue
+                if term and term not in f"{cp.code or ''} {cp.name or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": cp.id, "code": cp.code, "name": cp.name,
+                    "discount_type": cp.discount_type, "discount_value": float(cp.discount_value or 0),
+                    "used_count": int(cp.used_count or 0), "usage_limit": cp.usage_limit,
+                    "is_active": bool(cp.is_active), "status": c_status,
+                    "created_at": cp.created_at.isoformat() if cp.created_at else None,
+                })
+        elif ent == "returns":
+            Model = self._get_model("ReturnExchange")
+            if not Model:
+                return {"error": "ReturnExchange model unavailable."}
+            value_key = "refund_amount"
+            for r in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(getattr(r, "created_at", None)):
+                    continue
+                if status_filter and status_filter != str(getattr(r, "mode", "") or "").lower():
+                    continue
+                if term and term not in f"{getattr(r, 'workflow_id', '') or ''} {getattr(r, 'reason', '') or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": r.id, "workflow_id": getattr(r, "workflow_id", None),
+                    "mode": getattr(r, "mode", None), "refund_amount": float(getattr(r, "refund_amount", 0) or 0),
+                    "reason": getattr(r, "reason", None),
+                    "created_at": r.created_at.isoformat() if getattr(r, "created_at", None) else None,
+                })
+        elif ent == "shifts":
+            Model = self._get_model("CashierShift")
+            if not Model:
+                return {"error": "CashierShift model unavailable."}
+            value_key = "opening_cash"
+            for sh in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(getattr(sh, "opened_at", None)):
+                    continue
+                if status_filter and status_filter != str(sh.status or "").lower():
+                    continue
+                if term and term not in f"{sh.shift_number or ''} {sh.notes or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": sh.id, "shift_number": sh.shift_number, "status": sh.status,
+                    "user_id": sh.user_id, "opening_cash": float(getattr(sh, "opening_cash", 0) or 0),
+                    "closing_cash": float(sh.closing_cash) if getattr(sh, "closing_cash", None) is not None else None,
+                    "created_at": sh.opened_at.isoformat() if getattr(sh, "opened_at", None) else None,
+                })
+        elif ent == "stock_movements":
+            Model = self._get_model("StockMovement")
+            if not Model:
+                return {"error": "StockMovement model unavailable."}
+            value_key = "quantity_change"
+            for sm in self._branch_filter(Model.query, Model).all():
+                if not _date_in_range(getattr(sm, "created_at", None)):
+                    continue
+                if status_filter and status_filter != str(getattr(sm, "movement_type", "") or "").lower():
+                    continue
+                if term and term not in f"{getattr(sm, 'movement_type', '') or ''} {getattr(sm, 'notes', '') or ''}".lower():
+                    continue
+                rows_out.append({
+                    "id": sm.id, "product_id": sm.product_id,
+                    "movement_type": getattr(sm, "movement_type", None),
+                    "quantity_change": int(getattr(sm, "quantity_change", 0) or 0),
+                    "notes": getattr(sm, "notes", None),
+                    "created_at": sm.created_at.isoformat() if getattr(sm, "created_at", None) else None,
+                })
+        else:
+            return {"error": f"Unsupported entity '{entity}'."}
+
+        # Apply numeric min/max value filters.
+        if min_value is not None or max_value is not None:
+            filtered = []
+            for row in rows_out:
+                val = row.get(value_key)
+                if val is None:
+                    continue
+                try:
+                    num = float(val)
+                except (TypeError, ValueError):
+                    continue
+                if min_value is not None and num < float(min_value):
+                    continue
+                if max_value is not None and num > float(max_value):
+                    continue
+                filtered.append(row)
+            rows_out = filtered
+
+        # Sort cleanly.
+        effective_sort = str(sort_by or "").strip()
+        if effective_sort and rows_out and effective_sort in rows_out[0]:
+            rows_out.sort(
+                key=lambda r: (r.get(effective_sort) is None, r.get(effective_sort) if not isinstance(r.get(effective_sort), str) else r.get(effective_sort).lower()),
+                reverse=reverse,
+            )
+        elif rows_out and "created_at" in rows_out[0]:
+            rows_out.sort(key=lambda r: r.get("created_at") or "", reverse=reverse)
+        else:
+            rows_out.sort(key=lambda r: r.get("id", 0), reverse=reverse)
+
+        nums = [float(r[value_key]) for r in rows_out if isinstance(r.get(value_key), (int, float))]
+        summary = {
+            "count": len(rows_out),
+            "metric": value_key,
+            "total_value": money_plain(sum(nums)) if nums else "0.00",
+            "min_value": money_plain(min(nums)) if nums else None,
+            "max_value": money_plain(max(nums)) if nums else None,
+            "avg_value": money_plain(sum(nums) / len(nums)) if nums else None,
+        }
+        return self._scope({
+            "entity": ent,
+            "total_matched": len(rows_out),
+            "shown": min(len(rows_out), cap),
+            "summary": summary,
+            "records": rows_out[:cap],
+        })
+
+    def bulk_update_products(
+        self,
+        product_ids: Optional[List[int]] = None,
+        category: Optional[str] = None,
+        search: Optional[str] = None,
+        all_products: bool = False,
+        price_set: Optional[float] = None,
+        price_delta: Optional[float] = None,
+        price_percent_change: Optional[float] = None,
+        cost_set: Optional[float] = None,
+        cost_delta: Optional[float] = None,
+        cost_percent_change: Optional[float] = None,
+        stock_set: Optional[int] = None,
+        stock_delta: Optional[int] = None,
+        reorder_point: Optional[int] = None,
+        reorder_enabled: Optional[bool] = None,
+        new_category: Optional[str] = None,
+        new_unit: Optional[str] = None,
+        reason: str = "Bulk update by AI assistant",
+    ) -> Dict[str, Any]:
+        """Bulk update prices, costs, stock, MOQ, category, or unit across matched branch products."""
+        Product = self._get_model("Product")
+        if not Product:
+            return {"error": "Product model unavailable."}
+        has_target = bool(product_ids or (category and str(category).strip()) or (search and str(search).strip()) or all_products)
+        if not has_target:
+            return {"error": "Specify product_ids, category, search, or all_products=true."}
+        has_change = any(v is not None for v in (
+            price_set, price_delta, price_percent_change,
+            cost_set, cost_delta, cost_percent_change,
+            stock_set, stock_delta, reorder_point, reorder_enabled,
+            new_category, new_unit,
+        ))
+        if not has_change:
+            return {"error": "Specify at least one field to update (price, cost, stock, MOQ, category, or unit)."}
+
+        q = self._branch_filter(Product.query, Product)
+        if product_ids:
+            q = q.filter(Product.id.in_([int(pid) for pid in product_ids]))
+        candidates = q.all()
+        if category and str(category).strip():
+            cat_l = str(category).strip().lower()
+            candidates = [p for p in candidates if cat_l in str(p.category or "").lower()]
+        if search and str(search).strip():
+            s_l = str(search).strip().lower()
+            candidates = [
+                p for p in candidates
+                if s_l in f"{p.name or ''} {p.sku or ''} {p.product_number or ''} {p.barcode or ''}".lower()
+            ]
+        if not candidates:
+            return {"error": "No matching products found in the active branch."}
+
+        stock_changes_requested = stock_set is not None or stock_delta is not None
+        accounting = getattr(self.db, "accounting", None)
+        accounting_active = False
+        if stock_changes_requested and accounting is not None:
+            try:
+                accounting.write_lock()
+                accounting_active = accounting.config() is not None
+            except AccountingError as exc:
+                self.db.session.rollback()
+                return {"error": str(exc)}
+            except OperationalError:
+                self.db.session.rollback()
+                return {"error": "Product changes are busy. Reload before retrying."}
+
+        updated_rows = []
+        changed_fields_set = set()
+        today_iso = datetime.now(pytz.timezone("Asia/Yangon")).date().isoformat()
+        try:
+            for p in candidates:
+                old_price = money_dec(p.price or 0)
+                old_cost = money_dec(p.cost or 0)
+                old_stock = int(p.stock or 0)
+
+                if price_set is not None:
+                    new_p = money_dec(price_set)
+                    if new_p < 0:
+                        raise ValueError("Selling price cannot be negative.")
+                    p.price = float(new_p)
+                    changed_fields_set.add("price")
+                elif price_delta is not None:
+                    new_p = old_price + money_dec(price_delta)
+                    if new_p < 0:
+                        raise ValueError(f"Price delta would make '{p.name}' negative.")
+                    p.price = float(new_p.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+                    changed_fields_set.add("price")
+                elif price_percent_change is not None:
+                    mult = Decimal("1") + (money_dec(price_percent_change) / Decimal("100"))
+                    new_p = (old_price * mult).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                    if new_p < 0:
+                        raise ValueError(f"Percent change would make '{p.name}' negative.")
+                    p.price = float(new_p)
+                    changed_fields_set.add("price")
+
+                if cost_set is not None:
+                    new_c = money_dec(cost_set)
+                    if new_c < 0:
+                        raise ValueError("Cost cannot be negative.")
+                    p.cost = float(new_c)
+                    changed_fields_set.add("cost")
+                elif cost_delta is not None:
+                    new_c = old_cost + money_dec(cost_delta)
+                    if new_c < 0:
+                        raise ValueError(f"Cost delta would make '{p.name}' negative.")
+                    p.cost = float(new_c.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP))
+                    changed_fields_set.add("cost")
+                elif cost_percent_change is not None:
+                    mult = Decimal("1") + (money_dec(cost_percent_change) / Decimal("100"))
+                    new_c = (old_cost * mult).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+                    if new_c < 0:
+                        raise ValueError(f"Cost percent change would make '{p.name}' negative.")
+                    p.cost = float(new_c)
+                    changed_fields_set.add("cost")
+
+                if stock_changes_requested:
+                    target_stock = int(stock_set) if stock_set is not None else (old_stock + int(stock_delta))
+                    if target_stock < 0:
+                        raise ValueError(f"Stock change would make '{p.name}' negative ({target_stock}).")
+                    delta_val = target_stock - old_stock
+                    if delta_val != 0:
+                        if accounting_active:
+                            accounting.adjust_inventory({
+                                "key": "ai-bulk-stock:" + uuid.uuid4().hex,
+                                "location_id": accounting.location(p.branch_id).id,
+                                "product_id": p.id,
+                                "quantity": delta_val,
+                                "unit_cost": str(p.cost) if delta_val > 0 else None,
+                                "date": today_iso,
+                                "reason": str(reason or "Bulk update by AI assistant")[:200],
+                            })
+                        else:
+                            p.stock = target_stock
+                        changed_fields_set.add("stock")
+
+                if reorder_point is not None:
+                    if int(reorder_point) < 0:
+                        raise ValueError("reorder_point must be >= 0.")
+                    p.reorder_point = int(reorder_point)
+                    changed_fields_set.add("reorder_point")
+                if reorder_enabled is not None:
+                    p.reorder_enabled = bool(reorder_enabled)
+                    changed_fields_set.add("reorder_enabled")
+                if new_category is not None and str(new_category).strip():
+                    p.category = str(new_category).strip()[:100]
+                    changed_fields_set.add("category")
+                if new_unit is not None and hasattr(p, "unit"):
+                    p.unit = str(new_unit).strip()[:30] or None
+                    changed_fields_set.add("unit")
+
+                updated_rows.append({
+                    "product_id": p.id,
+                    "name": p.name,
+                    "previous_price": money_plain(old_price),
+                    "new_price": money_plain(p.price or 0),
+                    "previous_stock": old_stock,
+                    "new_stock": int(p.stock or 0),
+                })
+
+            self.db.session.commit()
+        except (ValueError, AccountingError) as exc:
+            self.db.session.rollback()
+            return {"error": str(exc)}
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Bulk update failed: {exc}"}
+
+        return self._scope({
+            "success": True,
+            "updated_count": len(updated_rows),
+            "changed_fields": sorted(changed_fields_set),
+            "updated_products": updated_rows[:30],
+            "message": f"Updated {len(updated_rows)} product(s) ({', '.join(sorted(changed_fields_set))}).",
+        })
+
+    def set_product_moq(
+        self,
+        reorder_point: int,
+        product_id: Optional[int] = None,
+        sku: Optional[str] = None,
+        product_code: Optional[str] = None,
+        product_name: Optional[str] = None,
+        reorder_enabled: bool = True,
+    ) -> Dict[str, Any]:
+        """Set a product's MOQ (reorder_point) and toggle low-stock reminder alerts."""
+        Product = self._get_model("Product")
+        if not Product:
+            return {"error": "Product model unavailable."}
+        try:
+            moq = int(reorder_point)
+        except (TypeError, ValueError):
+            return {"error": "reorder_point must be a non-negative integer."}
+        if moq < 0:
+            return {"error": "reorder_point must be at least 0."}
+
+        q = self._branch_filter(Product.query, Product)
+        product = None
+        if product_id is not None:
+            product = q.filter_by(id=int(product_id)).first()
+        elif sku and str(sku).strip():
+            product = q.filter(Product.sku.ilike(str(sku).strip())).first()
+        elif product_code and str(product_code).strip():
+            product = q.filter(Product.product_number.ilike(str(product_code).strip())).first()
+        elif product_name and str(product_name).strip():
+            matches = q.filter(Product.name.ilike(f"%{str(product_name).strip()}%")).all()
+            if len(matches) == 1:
+                product = matches[0]
+            elif len(matches) > 1:
+                exact = [m for m in matches if m.name.lower() == str(product_name).strip().lower()]
+                if len(exact) == 1:
+                    product = exact[0]
+                else:
+                    return {"error": f"Multiple products matched '{product_name}'. Specify product_id or SKU."}
+        else:
+            return {"error": "Provide product_id, sku, product_code, or product_name."}
+
+        if not product:
+            return {"error": "Product not found in the active branch."}
+        try:
+            old_moq = int(product.reorder_point or 0)
+            product.reorder_point = moq
+            product.reorder_enabled = bool(reorder_enabled)
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to update MOQ: {exc}"}
+        return self._scope({
+            "success": True,
+            "product_id": product.id,
+            "product_name": product.name,
+            "previous_moq": old_moq,
+            "reorder_point": moq,
+            "reorder_enabled": bool(product.reorder_enabled),
+            "current_stock": int(product.stock or 0),
+        })
+
+    def get_coupon_summary(
+        self,
+        status: str = "all",
+        search: Optional[str] = None,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """List active-branch coupons filtered by status and search."""
+        Coupon = self._get_model("Coupon")
+        if not Coupon:
+            return {"error": "Coupon management is unavailable in this environment."}
+        q = Coupon.query
+        bid = self._branch_id()
+        if bid is not None:
+            q = q.filter(or_(Coupon.branch_id == bid, Coupon.branch_id.is_(None)))
+        now = datetime.now(pytz.timezone("Asia/Yangon")).replace(tzinfo=None)
+        st = str(status or "all").strip().lower()
+        term = str(search or "").strip().lower()
+        cap = max(1, min(int(limit or 50), 100))
+        out = []
+        for c in q.order_by(Coupon.id.desc()).all():
+            is_expired = bool(c.end_date and c.end_date < now)
+            limit_hit = bool(c.usage_limit is not None and (c.used_count or 0) >= c.usage_limit)
+            c_state = "expired" if (is_expired or limit_hit) else ("active" if c.is_active else "inactive")
+            if st != "all" and st != c_state:
+                continue
+            if term and term not in f"{c.code or ''} {c.name or ''}".lower():
+                continue
+            out.append({
+                "id": c.id,
+                "code": c.code,
+                "name": c.name,
+                "discount_type": c.discount_type,
+                "discount_value": money_plain(c.discount_value or 0),
+                "coupon_kind": c.coupon_kind,
+                "is_active": bool(c.is_active),
+                "status": c_state,
+                "used_count": int(c.used_count or 0),
+                "usage_limit": c.usage_limit,
+                "min_subtotal": money_plain(c.min_subtotal or 0),
+                "start_date": c.start_date.isoformat() if c.start_date else None,
+                "end_date": c.end_date.isoformat() if c.end_date else None,
+            })
+        return self._scope({"total_coupons": len(out), "coupons": out[:cap]})
+
+    def create_coupon(
+        self,
+        code: str,
+        discount_type: str,
+        discount_value: float,
+        name: Optional[str] = None,
+        coupon_kind: str = "time_based",
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        usage_limit: Optional[int] = None,
+        min_subtotal: float = 0.0,
+        is_active: bool = True,
+    ) -> Dict[str, Any]:
+        """Create a new coupon code."""
+        Coupon = self._get_model("Coupon")
+        if not Coupon:
+            return {"error": "Coupon management is unavailable in this environment."}
+        clean_code = str(code or "").strip().upper()[:40]
+        if not clean_code:
+            return {"error": "Coupon code is required."}
+        if Coupon.query.filter(Coupon.code.ilike(clean_code)).first():
+            return {"error": f"Coupon code '{clean_code}' already exists."}
+        dtype = str(discount_type or "").strip().lower()
+        if dtype not in ("percent", "fixed"):
+            return {"error": "discount_type must be 'percent' or 'fixed'."}
+        dval = money_dec(discount_value)
+        if dval <= 0 or (dtype == "percent" and dval > 100):
+            return {"error": "discount_value must be positive (and <= 100 for percent)."}
+        ckind = str(coupon_kind or "time_based").strip().lower()
+        if ckind not in ("time_based", "usage_limited"):
+            return {"error": "coupon_kind must be 'time_based' or 'usage_limited'."}
+        s_dt = e_dt = None
+        try:
+            if start_date and str(start_date).strip():
+                s_dt = datetime.fromisoformat(str(start_date).strip())
+            if end_date and str(end_date).strip():
+                e_dt = datetime.fromisoformat(str(end_date).strip())
+                if len(str(end_date).strip()) == 10:
+                    e_dt = e_dt.replace(hour=23, minute=59, second=59)
+        except ValueError:
+            return {"error": "start_date and end_date must be ISO YYYY-MM-DD."}
+        if s_dt and e_dt and e_dt < s_dt:
+            return {"error": "end_date cannot be before start_date."}
+        try:
+            coupon = Coupon(
+                code=clean_code,
+                name=str(name).strip()[:120] if name else clean_code,
+                discount_type=dtype,
+                discount_value=float(dval),
+                coupon_kind=ckind,
+                start_date=s_dt,
+                end_date=e_dt,
+                usage_limit=int(usage_limit) if usage_limit is not None else None,
+                min_subtotal=float(money_dec(min_subtotal or 0)),
+                is_active=bool(is_active),
+                branch_id=self._branch_id(),
+            )
+            self.db.session.add(coupon)
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to create coupon: {exc}"}
+        return self._scope({
+            "success": True,
+            "coupon_id": coupon.id,
+            "code": coupon.code,
+            "discount_type": coupon.discount_type,
+            "discount_value": money_plain(coupon.discount_value),
+            "is_active": bool(coupon.is_active),
+        })
+
+    def update_coupon(
+        self,
+        coupon_id: Optional[int] = None,
+        code: Optional[str] = None,
+        name: Optional[str] = None,
+        discount_type: Optional[str] = None,
+        discount_value: Optional[float] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        usage_limit: Optional[int] = None,
+        min_subtotal: Optional[float] = None,
+        is_active: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Update an existing coupon by ID or code."""
+        Coupon = self._get_model("Coupon")
+        if not Coupon:
+            return {"error": "Coupon management is unavailable in this environment."}
+        coupon = None
+        if coupon_id is not None:
+            coupon = self.db.session.get(Coupon, int(coupon_id))
+        elif code and str(code).strip():
+            coupon = Coupon.query.filter(Coupon.code.ilike(str(code).strip())).first()
+        else:
+            return {"error": "Provide coupon_id or code."}
+        if not coupon:
+            return {"error": "Coupon not found."}
+        changed = []
+        try:
+            if name is not None:
+                coupon.name = str(name).strip()[:120]
+                changed.append("name")
+            if discount_type is not None:
+                dt = str(discount_type).strip().lower()
+                if dt not in ("percent", "fixed"):
+                    return {"error": "discount_type must be 'percent' or 'fixed'."}
+                coupon.discount_type = dt
+                changed.append("discount_type")
+            if discount_value is not None:
+                dv = money_dec(discount_value)
+                if dv <= 0 or (coupon.discount_type == "percent" and dv > 100):
+                    return {"error": "discount_value must be positive (and <= 100 for percent)."}
+                coupon.discount_value = float(dv)
+                changed.append("discount_value")
+            if start_date is not None:
+                coupon.start_date = datetime.fromisoformat(str(start_date).strip()) if str(start_date).strip() else None
+                changed.append("start_date")
+            if end_date is not None:
+                if str(end_date).strip():
+                    e_dt = datetime.fromisoformat(str(end_date).strip())
+                    if len(str(end_date).strip()) == 10:
+                        e_dt = e_dt.replace(hour=23, minute=59, second=59)
+                    coupon.end_date = e_dt
+                else:
+                    coupon.end_date = None
+                changed.append("end_date")
+            if usage_limit is not None:
+                coupon.usage_limit = int(usage_limit)
+                changed.append("usage_limit")
+            if min_subtotal is not None:
+                coupon.min_subtotal = float(money_dec(min_subtotal))
+                changed.append("min_subtotal")
+            if is_active is not None:
+                coupon.is_active = bool(is_active)
+                changed.append("is_active")
+            self.db.session.commit()
+        except ValueError:
+            self.db.session.rollback()
+            return {"error": "Invalid date or numeric format."}
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to update coupon: {exc}"}
+        return self._scope({
+            "success": True,
+            "coupon_id": coupon.id,
+            "code": coupon.code,
+            "changed_fields": changed,
+            "is_active": bool(coupon.is_active),
+        })
+
+    def delete_coupon(self, coupon_id: Optional[int] = None, code: Optional[str] = None) -> Dict[str, Any]:
+        """Delete a coupon by ID or code."""
+        Coupon = self._get_model("Coupon")
+        if not Coupon:
+            return {"error": "Coupon management is unavailable in this environment."}
+        coupon = None
+        if coupon_id is not None:
+            coupon = self.db.session.get(Coupon, int(coupon_id))
+        elif code and str(code).strip():
+            coupon = Coupon.query.filter(Coupon.code.ilike(str(code).strip())).first()
+        else:
+            return {"error": "Provide coupon_id or code."}
+        if not coupon:
+            return {"error": "Coupon not found."}
+        deleted_code, deleted_id = coupon.code, coupon.id
+        try:
+            self.db.session.delete(coupon)
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to delete coupon: {exc}"}
+        return self._scope({"success": True, "coupon_id": deleted_id, "code": deleted_code, "message": f"Deleted coupon '{deleted_code}'."})
+
+    def get_unit_list(self, include_inactive: bool = False) -> Dict[str, Any]:
+        """List configured measurement units."""
+        Unit = self._get_model("Unit")
+        if not Unit:
+            return {"error": "Unit management is unavailable in this environment."}
+        q = Unit.query
+        if not include_inactive:
+            q = q.filter_by(is_active=True)
+        rows = q.order_by(Unit.unit_type.asc(), Unit.sort_order.asc(), Unit.id.asc()).all()
+        units = [{
+            "id": u.id, "name": u.name, "symbol": u.symbol,
+            "unit_type": u.unit_type, "base_unit_id": u.base_unit_id,
+            "factor_to_base": float(u.factor_to_base or 1.0),
+            "is_active": bool(u.is_active),
+        } for u in rows]
+        return {"total_units": len(units), "units": units}
+
+    def create_unit(
+        self,
+        name: str,
+        symbol: str,
+        unit_type: str = "count",
+        base_unit_id: Optional[int] = None,
+        factor_to_base: float = 1.0,
+        is_active: bool = True,
+    ) -> Dict[str, Any]:
+        """Create a new measurement unit."""
+        Unit = self._get_model("Unit")
+        if not Unit:
+            return {"error": "Unit management is unavailable in this environment."}
+        clean_name = str(name or "").strip()[:50]
+        clean_sym = str(symbol or "").strip()[:15]
+        utype = str(unit_type or "count").strip().lower()
+        if not clean_name or not clean_sym:
+            return {"error": "Unit name and symbol are required."}
+        if Unit.query.filter(or_(Unit.name.ilike(clean_name), Unit.symbol.ilike(clean_sym))).first():
+            return {"error": f"Unit '{clean_name}' or symbol '{clean_sym}' already exists."}
+        if base_unit_id is not None and not self.db.session.get(Unit, int(base_unit_id)):
+            return {"error": f"Base unit {base_unit_id} not found."}
+        try:
+            unit = Unit(
+                name=clean_name,
+                symbol=clean_sym,
+                unit_type=utype,
+                base_unit_id=int(base_unit_id) if base_unit_id is not None else None,
+                factor_to_base=float(factor_to_base or 1.0),
+                is_active=bool(is_active),
+            )
+            self.db.session.add(unit)
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to create unit: {exc}"}
+        return {"success": True, "unit_id": unit.id, "name": unit.name, "symbol": unit.symbol, "unit_type": unit.unit_type}
+
+    def update_unit(
+        self,
+        unit_id: int,
+        name: Optional[str] = None,
+        symbol: Optional[str] = None,
+        factor_to_base: Optional[float] = None,
+        is_active: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Update an existing measurement unit."""
+        Unit = self._get_model("Unit")
+        if not Unit:
+            return {"error": "Unit management is unavailable in this environment."}
+        unit = self.db.session.get(Unit, int(unit_id))
+        if not unit:
+            return {"error": f"Unit {unit_id} not found."}
+        changed = []
+        try:
+            if name is not None and str(name).strip():
+                unit.name = str(name).strip()[:50]
+                changed.append("name")
+            if symbol is not None and str(symbol).strip():
+                unit.symbol = str(symbol).strip()[:15]
+                changed.append("symbol")
+            if factor_to_base is not None:
+                unit.factor_to_base = float(factor_to_base)
+                changed.append("factor_to_base")
+            if is_active is not None:
+                unit.is_active = bool(is_active)
+                changed.append("is_active")
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to update unit: {exc}"}
+        return {"success": True, "unit_id": unit.id, "name": unit.name, "symbol": unit.symbol, "changed_fields": changed}
+
+    def delete_unit(self, unit_id: int) -> Dict[str, Any]:
+        """Delete a measurement unit (or deactivate if referenced by child units)."""
+        Unit = self._get_model("Unit")
+        if not Unit:
+            return {"error": "Unit management is unavailable in this environment."}
+        unit = self.db.session.get(Unit, int(unit_id))
+        if not unit:
+            return {"error": f"Unit {unit_id} not found."}
+        has_children = Unit.query.filter_by(base_unit_id=unit.id).first() is not None
+        try:
+            if has_children:
+                unit.is_active = False
+                self.db.session.commit()
+                return {"success": True, "unit_id": unit.id, "deactivated": True, "message": f"Unit '{unit.name}' has dependent units, so it was deactivated."}
+            uname = unit.name
+            self.db.session.delete(unit)
+            self.db.session.commit()
+            return {"success": True, "unit_id": int(unit_id), "deleted": True, "message": f"Deleted unit '{uname}'."}
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to delete unit: {exc}"}
+
+    def set_supplier_price_agreement(
+        self,
+        supplier_id: int,
+        product_id: int,
+        agreed_price: float,
+        valid_from: Optional[str] = None,
+        valid_to: Optional[str] = None,
+        notes: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Create or update a negotiated supplier unit price agreement."""
+        Supplier = self._get_model("Supplier")
+        Product = self._get_model("Product")
+        Agreement = self._get_model("SupplierPriceAgreement")
+        if not (Supplier and Product and Agreement):
+            return {"error": "Supplier price agreements are unavailable."}
+        supplier = self.db.session.get(Supplier, int(supplier_id))
+        product = self.db.session.get(Product, int(product_id))
+        if not supplier:
+            return {"error": f"Supplier {supplier_id} not found."}
+        if not product:
+            return {"error": f"Product {product_id} not found."}
+        price_val = money_dec(agreed_price)
+        if price_val < 0:
+            return {"error": "agreed_price must be non-negative."}
+        vf = vt = None
+        try:
+            if valid_from and str(valid_from).strip():
+                vf = datetime.fromisoformat(str(valid_from).strip())
+            if valid_to and str(valid_to).strip():
+                vt = datetime.fromisoformat(str(valid_to).strip())
+        except ValueError:
+            return {"error": "valid_from and valid_to must be YYYY-MM-DD."}
+        try:
+            existing = Agreement.query.filter_by(supplier_id=supplier.id, product_id=product.id).first()
+            if existing:
+                existing.agreed_price = float(price_val)
+                if vf is not None:
+                    existing.valid_from = vf
+                if vt is not None:
+                    existing.valid_to = vt
+                if notes is not None:
+                    existing.notes = str(notes).strip()[:200]
+                agreement = existing
+                action = "updated"
+            else:
+                agreement = Agreement(
+                    supplier_id=supplier.id,
+                    product_id=product.id,
+                    agreed_price=float(price_val),
+                    valid_from=vf or datetime.utcnow(),
+                    valid_to=vt,
+                    notes=str(notes).strip()[:200] if notes else None,
+                )
+                self.db.session.add(agreement)
+                action = "created"
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to save supplier price agreement: {exc}"}
+        return {
+            "success": True,
+            "action": action,
+            "agreement_id": agreement.id,
+            "supplier_id": supplier.id,
+            "supplier_name": supplier.name,
+            "product_id": product.id,
+            "product_name": product.name,
+            "agreed_price": money_plain(price_val),
+        }
+
+    def log_supplier_communication(
+        self,
+        supplier_id: int,
+        communication_type: str,
+        subject: str,
+        content: str,
+    ) -> Dict[str, Any]:
+        """Log a communication entry (call/email/meeting/other) for a supplier."""
+        Supplier = self._get_model("Supplier")
+        Comm = self._get_model("SupplierCommunication")
+        if not (Supplier and Comm):
+            return {"error": "Supplier communication log is unavailable."}
+        supplier = self.db.session.get(Supplier, int(supplier_id))
+        if not supplier:
+            return {"error": f"Supplier {supplier_id} not found."}
+        ctype = str(communication_type or "other").strip().lower()
+        if ctype not in ("call", "email", "meeting", "other"):
+            return {"error": "communication_type must be call, email, meeting, or other."}
+        try:
+            entry = Comm(
+                supplier_id=supplier.id,
+                communication_type=ctype,
+                subject=str(subject or "").strip()[:200],
+                content=str(content or "").strip(),
+                created_by=self.context.get("user_id"),
+            )
+            self.db.session.add(entry)
+            self.db.session.commit()
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to log communication: {exc}"}
+        return {
+            "success": True,
+            "communication_id": entry.id,
+            "supplier_id": supplier.id,
+            "supplier_name": supplier.name,
+            "communication_type": ctype,
+            "subject": entry.subject,
+        }
+
+    def record_ledger_expense(
+        self,
+        account_code: str,
+        amount: float,
+        paid_from: str,
+        payee: str,
+        description: str,
+        date: Optional[str] = None,
+        job: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Record a balanced double-entry expense voucher (EV) via the accrual ledger."""
+        acct = self._get_model("accounting")
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable."}
+        code = str(account_code or "").strip().upper()
+        cash = str(paid_from or "").strip().upper()
+        if code not in ("RENT", "UTILITIES", "SALARIES", "GENERAL_EXPENSE"):
+            return {"error": "account_code must be RENT, UTILITIES, SALARIES, or GENERAL_EXPENSE."}
+        if cash not in ("CASH", "BANK"):
+            return {"error": "paid_from must be CASH or BANK."}
+        amt_dec = money_dec(amount)
+        if amt_dec <= 0:
+            return {"error": "amount must be positive."}
+        minor = int((amt_dec * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+        post_date = str(date).strip() if (date and str(date).strip()) else datetime.now(pytz.timezone("Asia/Yangon")).date().isoformat()
+        payee_clean = str(payee or "").strip()[:160]
+        desc_clean = str(description or "").strip()[:600]
+        if not payee_clean or not desc_clean:
+            return {"error": "payee and description are required."}
+        try:
+            acct.write_lock()
+            config = acct.config()
+            if config is None:
+                self.db.session.rollback()
+                return {"error": "Accrual accounting is not activated yet. Activate opening balances in the Accounting tab first."}
+            loc = acct.location(self._branch_id())
+            journal = acct.post(
+                "expense:ai-" + uuid.uuid4().hex,
+                "expense",
+                post_date,
+                f"{payee_clean}: {desc_clean}",
+                [
+                    {"location_id": loc.id, "account_code": code, "amount_minor": minor, "reference": payee_clean},
+                    {"location_id": loc.id, "account_code": cash, "amount_minor": -minor, "reference": payee_clean},
+                ],
+                actor_id=self.context.get("user_id"),
+                job=str(job).strip()[:200] if job else None,
+            )
+            self.db.session.commit()
+        except AccountingError as exc:
+            self.db.session.rollback()
+            return {"error": str(exc)}
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to record accounting expense: {exc}"}
+        return self._scope({
+            "success": True,
+            "journal_id": journal.id,
+            "voucher_ref": f"EV-{journal.id:06d}",
+            "date": journal.date.isoformat() if journal.date else post_date,
+            "account_code": code,
+            "paid_from": cash,
+            "amount": money_plain(amt_dec),
+            "payee": payee_clean,
+            "memo": journal.memo,
+        })
+
+    def create_ledger_journal(
+        self,
+        memo: str,
+        lines: List[Dict[str, Any]],
+        date: Optional[str] = None,
+        job: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Post a balanced double-entry manual journal voucher (JV) via the accrual ledger."""
+        acct = self._get_model("accounting")
+        if not acct:
+            return {"error": "Accrual accounting service is unavailable."}
+        from accounting import ACCOUNTS
+        if not isinstance(lines, list) or len(lines) < 2:
+            return {"error": "A manual journal requires at least 2 balanced lines."}
+        post_date = str(date).strip() if (date and str(date).strip()) else datetime.now(pytz.timezone("Asia/Yangon")).date().isoformat()
+        clean_memo = str(memo or "").strip()[:1000]
+        if not clean_memo:
+            return {"error": "memo is required."}
+        try:
+            acct.write_lock()
+            config = acct.config()
+            if config is None:
+                self.db.session.rollback()
+                return {"error": "Accrual accounting is not activated yet. Activate opening balances in the Accounting tab first."}
+            loc = acct.location(self._branch_id())
+            posted_lines = []
+            total_minor = 0
+            for idx, row in enumerate(lines, start=1):
+                code = str(row.get("account_code") or "").strip().upper()
+                if code not in ACCOUNTS or ACCOUNTS[code]["control"]:
+                    raise AccountingError(f"Line {idx}: '{code}' is not an allowed non-control account.")
+                debit = money_dec(row.get("debit") or 0)
+                credit = money_dec(row.get("credit") or 0)
+                if debit < 0 or credit < 0 or (debit > 0 and credit > 0) or (debit == 0 and credit == 0):
+                    raise AccountingError(f"Line {idx}: specify either a positive debit OR a positive credit.")
+                minor = int(((debit - credit) * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                total_minor += minor
+                posted_lines.append({
+                    "location_id": loc.id,
+                    "account_code": code,
+                    "amount_minor": minor,
+                    "reference": str(row.get("reference") or "").strip()[:200] or None,
+                })
+            if total_minor != 0:
+                raise AccountingError("Journal lines do not balance (total debits must equal total credits).")
+            journal = acct.post(
+                "manual:ai-" + uuid.uuid4().hex,
+                "manual",
+                post_date,
+                clean_memo,
+                posted_lines,
+                actor_id=self.context.get("user_id"),
+                job=str(job).strip()[:200] if job else None,
+            )
+            self.db.session.commit()
+        except AccountingError as exc:
+            self.db.session.rollback()
+            return {"error": str(exc)}
+        except Exception as exc:
+            self.db.session.rollback()
+            return {"error": f"Failed to post manual journal: {exc}"}
+        return self._scope({
+            "success": True,
+            "journal_id": journal.id,
+            "voucher_ref": f"JV-{journal.id:06d}",
+            "date": journal.date.isoformat() if journal.date else post_date,
+            "memo": journal.memo,
+            "line_count": len(posted_lines),
         })
 
 

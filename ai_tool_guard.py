@@ -39,10 +39,34 @@ def delivery_tool_policy_error(name, arguments, context):
         return 'Explicit approval required: preview deletion with confirm=false and a reason, then obtain a later user confirmation.'
     return None
 
-# Currency words and symbols a model copies from a tool result along with an
-# amount ("5,350,000 MMK"). They are stripped before a numeric string is
-# accepted for a number parameter.
-_CURRENCY_NOISE = ('mmk', 'usd', 'thb', 'kyat', '$', '\u20ac', '\u00a3', '\u00a5')
+# Currency words, percent signs and symbols a model copies from a tool result
+# along with an amount ("5,350,000 MMK", "10%"). They are stripped before a
+# numeric string is accepted for a number parameter.
+_CURRENCY_NOISE = ('mmk', 'usd', 'thb', 'kyat', 'ks', '$', '\u20ac', '\u00a3', '\u00a5', '%')
+
+# Identifier/text fields where LLMs frequently pass a bare JSON integer
+# (e.g. barcode: 885123456, phone: 9591234567, sku: 1001).
+_INT_TO_STR_FIELDS = frozenset({
+    'barcode', 'sku', 'product_number', 'product_code', 'code', 'phone',
+    'po_number', 'delivery_number', 'transaction_id', 'supplier_reference',
+    'query', 'search', 'reference', 'tracking_code', 'payee',
+})
+
+# Harmless parameter-name synonyms models frequently produce. Mapped ONLY when
+# the synonym is absent from the tool's declared properties AND the canonical
+# target IS declared and not already provided.
+_PARAM_ALIASES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ('product_code', ('product_number',)),
+    ('product_number', ('product_code',)),
+    ('qty', ('quantity',)),
+    ('selling_price', ('price',)),
+    ('buying_price', ('cost',)),
+    ('cost_price', ('cost',)),
+    ('moq', ('reorder_point',)),
+    ('min_stock', ('reorder_point',)),
+    ('coupon_code', ('code',)),
+    ('search_query', ('query', 'search')),
+)
 
 
 def coerce_number(value: Any) -> Optional[Any]:
@@ -151,6 +175,21 @@ def _validate_value(value: Any, spec: Mapping[str, Any], path: str) -> tuple:
         coerced = coerce_number(value)
         if coerced is not None and ('number' in types or isinstance(coerced, int)):
             value = coerced
+    # Accept whole-number JSON floats (e.g. 10.0) when an integer is expected.
+    if isinstance(value, float) and 'integer' in types and 'number' not in types and value.is_integer():
+        value = int(value)
+    # Accept bare integers for known identifier/code string fields (e.g. barcode: 885001).
+    leaf = path.rsplit('.', 1)[-1].split('[', 1)[0]
+    if type(value) is int and 'string' in types and leaf in _INT_TO_STR_FIELDS:
+        value = str(value)
+    # Trim and case-normalize string enums before checking membership.
+    if isinstance(value, str) and 'enum' in spec and value not in spec['enum']:
+        stripped = value.strip()
+        lowered = stripped.lower()
+        for option in spec['enum']:
+            if isinstance(option, str) and option.lower() == lowered:
+                value = option
+                break
     matches = {
         'integer': type(value) is int,
         'number': type(value) in (int, float),
@@ -175,17 +214,20 @@ def _validate_value(value: Any, spec: Mapping[str, Any], path: str) -> tuple:
         additional = spec.get('additionalProperties')
         if isinstance(properties, Mapping):
             allowed = set(properties)
+            required_set = set(spec.get('required', ()))
+            # Strip null values on optional nested fields (common with LLMs).
+            raw_map = {k: v for k, v in value.items() if not (v is None and k in allowed and k not in required_set)}
             missing = [key for key in spec.get('required', ())
-                       if key not in value or value[key] is None
-                       or (isinstance(value[key], str) and not value[key].strip())]
+                       if key not in raw_map or raw_map[key] is None
+                       or (isinstance(raw_map[key], str) and not raw_map[key].strip())]
             if missing:
                 return None, f"{path} is missing required field(s): {', '.join(missing)}"
-            unknown = sorted(str(key) for key in value if key not in allowed)
+            unknown = sorted(str(key) for key in raw_map if key not in allowed)
             if unknown and additional is not True and not isinstance(additional, Mapping):
                 return None, (f"{path} has undocumented field(s): {', '.join(unknown)}. "
                               f"Allowed fields: {', '.join(sorted(allowed)) or 'none'}")
             cleaned = {}
-            for key, item in value.items():
+            for key, item in raw_map.items():
                 if key in properties:
                     result, error = _validate_value(item, properties[key], f"{path}.{key}")
                 elif isinstance(additional, Mapping):
@@ -281,6 +323,19 @@ def guard_tool_call(
         properties = schema.get("properties")
         if isinstance(properties, Mapping):
             allowed = set(properties)
+            required_set = set(schema.get('required', ()))
+            # Normalize well-known harmless parameter synonyms so management
+            # commands don't fail on minor naming differences (e.g. qty -> quantity).
+            for alias, targets in _PARAM_ALIASES:
+                if alias in cleaned and alias not in allowed:
+                    for target in targets:
+                        if target in allowed and target not in cleaned:
+                            cleaned[target] = cleaned.pop(alias)
+                            break
+            # Drop optional null values LLMs frequently emit for omitted params.
+            for key in list(cleaned):
+                if cleaned[key] is None and key in allowed and key not in required_set:
+                    cleaned.pop(key, None)
             dropped = tuple(sorted(str(key) for key in cleaned if key not in allowed))
             if dropped:
                 return GuardedToolCall(name, {}, (
