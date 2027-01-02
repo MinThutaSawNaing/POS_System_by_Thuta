@@ -9,6 +9,7 @@ DASHBOARD = Path('templates/dashboard.html').read_text(encoding='utf-8')
 def test_each_independent_configuration_card_has_a_save_button():
     expected = {
         'save-general-settings-btn': 'saveSettings()',
+        'save-rounding-settings-btn': 'saveRoundingSettings()',
         'save-automated-offline-fetch-btn': 'saveAutomatedOfflineFetch()',
         'save-receipt-customization-btn': 'saveReceiptCustomization()',
         'save-mmqr-btn': 'saveMMQRConfiguration()',

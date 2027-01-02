@@ -64,10 +64,14 @@
   function totals() {
     const deliveryRow = doc.getElementById("pos-delivery-fee-row");
     const deliveryShown = !!deliveryRow && deliveryRow.style.display !== "none";
+    const roundingRow = doc.getElementById("pos-rounding-row");
+    const roundingShown = !!roundingRow && roundingRow.style.display !== "none";
+    const roundingText = roundingShown ? text("pos-rounding-amount") : "";
     return {
       subtotal: text("subtotal"),
       tax: text("tax"),
       deliveryFee: deliveryShown ? text("pos-delivery-fee-total") : null,
+      rounding: roundingText || null,
       total: text("total"),
     };
   }

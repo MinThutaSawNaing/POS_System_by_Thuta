@@ -3709,6 +3709,10 @@
                   <span id="pos-delivery-fee-label">Delivery fee</span>
                   <span id="pos-delivery-fee-total">$0.00</span>
                 </div>
+                <div class="d-flex justify-content-between small mb-1 pos-money-rounding text-muted" id="pos-rounding-row" style="display: none">
+                  <span>Rounding</span>
+                  <span id="pos-rounding-amount">$0.00</span>
+                </div>
                 <div class="d-flex justify-content-between fw-bold mb-2 pos-total-row">
                   <span>Total</span>
                   <span id="total">$0.00</span>
@@ -6070,6 +6074,63 @@
           </div>
         </div>
 
+        <div class="card settings-card">
+          <div class="card-header">
+            <span class="settings-icon-chip"><i class="bi bi-calculator"></i></span>
+            <div class="settings-card-header-title">
+              <h5>Currency &amp; Tax Rounding</h5>
+              <span class="settings-card-subtitle">Round decimal tax or totals to match physical banknotes (e.g. 50 or 100 MMK)</span>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" for="settings-rounding-increment">Rounding Increment</label>
+                <select class="form-select" id="settings-rounding-increment" onchange="updateRoundingSettingsPreview()">
+                  <option value="0">Off (keep exact decimals)</option>
+                  <option value="1">1 (whole unit, no decimals)</option>
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                  <option value="50">50 (e.g. 50 MMK note)</option>
+                  <option value="100">100 (e.g. 100 MMK note)</option>
+                  <option value="500">500</option>
+                  <option value="1000">1,000</option>
+                </select>
+                <div class="form-text">Choose the smallest banknote denomination your cashiers give as change.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="settings-rounding-mode">Rounding Rule</label>
+                <select class="form-select" id="settings-rounding-mode" onchange="updateRoundingSettingsPreview()">
+                  <option value="nearest">Nearest (Half Up)</option>
+                  <option value="up">Always Round Up</option>
+                  <option value="down">Always Round Down</option>
+                </select>
+                <div class="form-text">Half Up rounds 25 kyat up to 50 and 23.5 kyat down to 0 (for 50 kyat step).</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="settings-rounding-target">Apply Rounding To</label>
+                <select class="form-select" id="settings-rounding-target" onchange="updateRoundingSettingsPreview()">
+                  <option value="total">Final Sale Total (keeps exact tax, shows Rounding line)</option>
+                  <option value="tax">Tax Amount (rounds tax directly; Subtotal + Tax = Total)</option>
+                </select>
+                <div class="form-text">Final Sale Total also catches decimals from coupons and promotions.</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="settings-rounding-apply-to">Payment Methods</label>
+                <select class="form-select" id="settings-rounding-apply-to" onchange="updateRoundingSettingsPreview()">
+                  <option value="all">All payment methods (Cash, Card, MMQR, Split, Credit)</option>
+                  <option value="cash_only">Cash payments only</option>
+                </select>
+                <div class="form-text">Cash only keeps exact decimals for Card, MMQR, Split, and Credit sales.</div>
+              </div>
+            </div>
+            <div class="alert alert-light border mt-3 mb-3 small" id="rounding-settings-preview" aria-live="polite"></div>
+            <button type="button" class="btn btn-primary w-100 w-sm-auto" id="save-rounding-settings-btn" onclick="saveRoundingSettings()">
+              <i class="bi bi-save"></i> Save Rounding Settings
+            </button>
+          </div>
+        </div>
+
         <!-- Branch Management (moved here from the bottom of the old stack) -->
         <div class="card settings-card">
           <div class="card-header">
@@ -8280,7 +8341,7 @@
             <div class="row mt-3 g-3">
               <div class="col-md-4">
                 <label class="form-label">Settlement Method</label>
-                <select class="form-select" id="return-exchange-settlement-method">
+                <select class="form-select" id="return-exchange-settlement-method" onchange="refreshReturnExchangeSummary()">
                   <option value="cash">Cash</option>
                   <option value="credit_card">Credit Card</option>
                   <option value="debit_card">Debit Card</option>
@@ -11155,6 +11216,7 @@
         posName: "{{ pos_name }}",
         currencyCode: "{{ currency_code }}",
         currencySuffix: "{{ currency_suffix }}",
+        rounding: {{ (rounding_settings or {'increment': 0, 'mode': 'nearest', 'target': 'total', 'apply_to': 'all'}) | tojson }},
         mmqrUrl: null,
         receiptPaperSize: "THERMAL_80MM",
         labelGeometry: {
@@ -11224,6 +11286,144 @@
       }
       function formatMoney(cents) {
         return centsToNumber(cents).toFixed(2);
+      }
+
+      const VALID_ROUNDING_INCREMENTS = [0, 1, 5, 10, 50, 100, 500, 1000];
+      const VALID_ROUNDING_MODES = ["nearest", "up", "down"];
+      const VALID_ROUNDING_TARGETS = ["total", "tax"];
+      const VALID_ROUNDING_APPLY_TO = ["all", "cash_only"];
+
+      function normalizeRoundingSettings(raw) {
+        const src = raw && typeof raw === "object" ? raw : {};
+        const parsedInc = Number(src.increment);
+        const increment = VALID_ROUNDING_INCREMENTS.includes(parsedInc) ? parsedInc : 0;
+        const mode = VALID_ROUNDING_MODES.includes(String(src.mode || "").toLowerCase())
+          ? String(src.mode).toLowerCase()
+          : "nearest";
+        const target = VALID_ROUNDING_TARGETS.includes(String(src.target || "").toLowerCase())
+          ? String(src.target).toLowerCase()
+          : "total";
+        const apply_to = VALID_ROUNDING_APPLY_TO.includes(String(src.apply_to || "").toLowerCase())
+          ? String(src.apply_to).toLowerCase()
+          : "all";
+        return { increment, mode, target, apply_to };
+      }
+
+      function getActiveRoundingSettings() {
+        return normalizeRoundingSettings(
+          typeof APP_SETTINGS !== "undefined" ? APP_SETTINGS.rounding : null
+        );
+      }
+
+      function shouldApplyRounding(settings, paymentMethod = "cash") {
+        const cfg = normalizeRoundingSettings(settings);
+        if (cfg.increment <= 0) return false;
+        if (cfg.apply_to === "cash_only") {
+          return String(paymentMethod || "").trim().toLowerCase() === "cash";
+        }
+        return true;
+      }
+
+      function roundCentsToIncrement(cents, increment, mode = "nearest") {
+        const step = Number(increment) || 0;
+        const n = Math.round(Number(cents) || 0);
+        if (step <= 0 || !Number.isFinite(n) || n === 0) return n;
+        const stepCents = Math.round(step * 100);
+        const sign = n < 0 ? -1 : 1;
+        const mag = Math.abs(n);
+        const rem = mag % stepCents;
+        if (rem === 0) return sign * mag;
+        if (mode === "up") return sign * (mag + (stepCents - rem));
+        if (mode === "down") return sign * (mag - rem);
+        return sign * (rem * 2 >= stepCents ? mag + (stepCents - rem) : mag - rem);
+      }
+
+      function allocateRoundedTaxCents(roundedTaxCents, rawItemTaxCents) {
+        const target = Math.max(0, Math.round(Number(roundedTaxCents) || 0));
+        const weights = (rawItemTaxCents || []).map((v) => Math.max(0, Math.round(Number(v) || 0)));
+        const weightSum = weights.reduce((a, b) => a + b, 0);
+        if (!weights.length) return [];
+        if (target === 0 || weightSum === 0) return weights.map(() => 0);
+        const parts = weights.map((w) => Math.floor((target * w) / weightSum));
+        let remainder = target - parts.reduce((a, b) => a + b, 0);
+        if (remainder > 0) {
+          const order = weights
+            .map((w, i) => ({ i, w, mod: (target * w) % weightSum }))
+            .filter((entry) => entry.w > 0)
+            .sort((a, b) => (b.mod - a.mod) || (a.i - b.i));
+          for (let k = 0; k < remainder && k < order.length; k++) {
+            parts[order[k].i] += 1;
+          }
+        }
+        return parts;
+      }
+
+      function computeSaleRoundingCents({
+        subtotalCents = 0,
+        rawTaxCents = 0,
+        deliveryFeeCents = 0,
+        couponDiscountCents = 0,
+        paymentMethod = "cash",
+        settings = null,
+        itemTaxCents = null,
+      }) {
+        const cfg = normalizeRoundingSettings(settings || getActiveRoundingSettings());
+        const sub = Math.round(Number(subtotalCents) || 0);
+        const rawTax = Math.round(Number(rawTaxCents) || 0);
+        const deliv = Math.max(0, Math.round(Number(deliveryFeeCents) || 0));
+        const rawCoupon = Math.max(0, Math.round(Number(couponDiscountCents) || 0));
+        const active = shouldApplyRounding(cfg, paymentMethod);
+
+        if (active && cfg.target === "tax") {
+          const taxCents = roundCentsToIncrement(rawTax, cfg.increment, cfg.mode);
+          const allocated = Array.isArray(itemTaxCents)
+            ? allocateRoundedTaxCents(taxCents, itemTaxCents)
+            : null;
+          const preCoupon = sub + taxCents + deliv;
+          const effectiveCoupon = Math.min(rawCoupon, preCoupon);
+          const totalCents = Math.max(0, preCoupon - effectiveCoupon);
+          return {
+            applied: true,
+            target: "tax",
+            rawTaxCents: rawTax,
+            taxCents,
+            itemTaxCents: allocated,
+            couponDiscountCents: effectiveCoupon,
+            unroundedTotalCents: totalCents,
+            totalCents,
+            roundingAdjustmentCents: 0,
+          };
+        }
+
+        const taxCents = rawTax;
+        const preCoupon = sub + taxCents + deliv;
+        const effectiveCoupon = Math.min(rawCoupon, preCoupon);
+        const unroundedTotalCents = Math.max(0, preCoupon - effectiveCoupon);
+        let totalCents = unroundedTotalCents;
+        let roundingAdjustmentCents = 0;
+        if (active && cfg.target === "total") {
+          totalCents = roundCentsToIncrement(unroundedTotalCents, cfg.increment, cfg.mode);
+          roundingAdjustmentCents = totalCents - unroundedTotalCents;
+        }
+        return {
+          applied: active,
+          target: cfg.target,
+          rawTaxCents: rawTax,
+          taxCents,
+          itemTaxCents: Array.isArray(itemTaxCents) ? itemTaxCents.map((v) => Math.round(Number(v) || 0)) : null,
+          couponDiscountCents: effectiveCoupon,
+          unroundedTotalCents,
+          totalCents,
+          roundingAdjustmentCents,
+        };
+      }
+
+      function formatSignedCurrency(cents, symbol = null) {
+        const n = Math.round(Number(cents) || 0);
+        const sym = symbol || (typeof APP_SETTINGS !== "undefined" ? APP_SETTINGS.currencySuffix : "$");
+        if (n > 0) return "+" + formatCurrencyWithSymbol(n / 100, sym);
+        if (n < 0) return "-" + formatCurrencyWithSymbol(Math.abs(n) / 100, sym);
+        return formatCurrencyWithSymbol(0, sym);
       }
       // -----------------------------------------------------------
 
@@ -11437,6 +11637,32 @@
         }
         const generalSaveButton = document.getElementById("save-general-settings-btn");
         if (generalSaveButton) generalSaveButton.disabled = !hasManagerAccess();
+        const roundingCfg = typeof getActiveRoundingSettings === "function"
+          ? getActiveRoundingSettings()
+          : { increment: 0, mode: "nearest", target: "total", apply_to: "all" };
+        const roundingIncSelect = document.getElementById("settings-rounding-increment");
+        const roundingModeSelect = document.getElementById("settings-rounding-mode");
+        const roundingTargetSelect = document.getElementById("settings-rounding-target");
+        const roundingApplySelect = document.getElementById("settings-rounding-apply-to");
+        if (roundingIncSelect) {
+          roundingIncSelect.value = String(roundingCfg.increment);
+          roundingIncSelect.disabled = !hasManagerAccess();
+        }
+        if (roundingModeSelect) {
+          roundingModeSelect.value = roundingCfg.mode;
+          roundingModeSelect.disabled = !hasManagerAccess() || roundingCfg.increment <= 0;
+        }
+        if (roundingTargetSelect) {
+          roundingTargetSelect.value = roundingCfg.target;
+          roundingTargetSelect.disabled = !hasManagerAccess() || roundingCfg.increment <= 0;
+        }
+        if (roundingApplySelect) {
+          roundingApplySelect.value = roundingCfg.apply_to;
+          roundingApplySelect.disabled = !hasManagerAccess() || roundingCfg.increment <= 0;
+        }
+        const roundingSaveButton = document.getElementById("save-rounding-settings-btn");
+        if (roundingSaveButton) roundingSaveButton.disabled = !hasManagerAccess();
+        if (typeof updateRoundingSettingsPreview === "function") updateRoundingSettingsPreview();
         const autoFetchSelect = document.getElementById("settings-automated-offline-fetch");
         if (autoFetchSelect) {
           autoFetchSelect.value = APP_SETTINGS.automatedOfflineFetch ? "on" : "off";
@@ -11536,6 +11762,9 @@
             APP_SETTINGS.posName = data.pos_name || APP_SETTINGS.posName;
             APP_SETTINGS.currencyCode = data.currency_code || APP_SETTINGS.currencyCode;
             APP_SETTINGS.currencySuffix = data.currency_suffix || currencySuffixFromCode(APP_SETTINGS.currencyCode);
+            if (data.rounding && typeof data.rounding === "object") {
+              APP_SETTINGS.rounding = normalizeRoundingSettings(data.rounding);
+            }
             APP_SETTINGS.receiptPaperSize = data.receipt_paper_size || APP_SETTINGS.receiptPaperSize;
             APP_SETTINGS.labelGeometry = {
               ...APP_SETTINGS.labelGeometry,
@@ -11598,6 +11827,9 @@
               APP_SETTINGS.posName = data.pos_name || APP_SETTINGS.posName;
               APP_SETTINGS.currencyCode = data.currency_code || APP_SETTINGS.currencyCode;
               APP_SETTINGS.currencySuffix = data.currency_suffix || currencySuffixFromCode(APP_SETTINGS.currencyCode);
+              if (data.rounding && typeof data.rounding === "object") {
+                APP_SETTINGS.rounding = normalizeRoundingSettings(data.rounding);
+              }
               APP_SETTINGS.receiptPaperSize = data.receipt_paper_size || APP_SETTINGS.receiptPaperSize;
               APP_SETTINGS.labelGeometry = {
                 ...APP_SETTINGS.labelGeometry,
@@ -11672,6 +11904,11 @@
               if (data.currency_code) {
                 APP_SETTINGS.currencyCode = data.currency_code;
                 APP_SETTINGS.currencySuffix = data.currency_suffix || (typeof currencySuffixFromCode === "function" ? currencySuffixFromCode(data.currency_code) : APP_SETTINGS.currencySuffix);
+              }
+              if (data.rounding && typeof data.rounding === "object") {
+                APP_SETTINGS.rounding = typeof normalizeRoundingSettings === "function"
+                  ? normalizeRoundingSettings(data.rounding)
+                  : { ...data.rounding };
               }
               if (Object.prototype.hasOwnProperty.call(data, "mmqr_url")) {
                 APP_SETTINGS.mmqrUrl = data.mmqr_url || null;
@@ -14544,6 +14781,62 @@
             APP_SETTINGS.currencyCode = data.currency_code;
             APP_SETTINGS.currencySuffix = data.currency_suffix || currencySuffixFromCode(data.currency_code);
             changeLanguage(language, { silent: true });
+            if (typeof updateRoundingSettingsPreview === "function") updateRoundingSettingsPreview();
+          }
+        );
+      }
+
+      function getRoundingFormValues() {
+        return normalizeRoundingSettings({
+          increment: Number(document.getElementById("settings-rounding-increment")?.value ?? 0),
+          mode: document.getElementById("settings-rounding-mode")?.value || "nearest",
+          target: document.getElementById("settings-rounding-target")?.value || "total",
+          apply_to: document.getElementById("settings-rounding-apply-to")?.value || "all",
+        });
+      }
+
+      function updateRoundingSettingsPreview() {
+        const preview = document.getElementById("rounding-settings-preview");
+        const cfg = getRoundingFormValues();
+        const isOff = cfg.increment <= 0;
+        for (const id of ["settings-rounding-mode", "settings-rounding-target", "settings-rounding-apply-to"]) {
+          const el = document.getElementById(id);
+          if (el) el.disabled = !hasManagerAccess() || isOff;
+        }
+        if (!preview) return;
+        const sampleSubCents = 16647000; // 166,470.00
+        const sampleRawTaxCents = 832350; // 5% = 8,323.50
+        const calc = computeSaleRoundingCents({
+          subtotalCents: sampleSubCents,
+          rawTaxCents: sampleRawTaxCents,
+          paymentMethod: "cash",
+          settings: cfg,
+        });
+        if (isOff) {
+          preview.innerHTML =
+            `<strong>Preview (Off):</strong> Subtotal ${formatCurrency(sampleSubCents / 100)} + 5% Tax ${formatCurrency(sampleRawTaxCents / 100)} = <strong>${formatCurrency(calc.totalCents / 100)}</strong> (exact decimals).`;
+          return;
+        }
+        const scopeLabel = cfg.apply_to === "cash_only" ? "Cash sales only" : "All payment methods";
+        if (cfg.target === "tax") {
+          preview.innerHTML =
+            `<strong>Preview (${scopeLabel}):</strong> Subtotal ${formatCurrency(sampleSubCents / 100)} + 5% Tax <s>${formatCurrency(sampleRawTaxCents / 100)}</s> &rarr; <strong>${formatCurrency(calc.taxCents / 100)}</strong> = <strong>${formatCurrency(calc.totalCents / 100)}</strong>.`;
+        } else {
+          preview.innerHTML =
+            `<strong>Preview (${scopeLabel}):</strong> Subtotal ${formatCurrency(sampleSubCents / 100)} + 5% Tax ${formatCurrency(calc.taxCents / 100)} (Raw ${formatCurrency(calc.unroundedTotalCents / 100)}) &rarr; Rounding <strong>${formatSignedCurrency(calc.roundingAdjustmentCents)}</strong> = <strong>${formatCurrency(calc.totalCents / 100)}</strong>.`;
+        }
+      }
+
+      function saveRoundingSettings() {
+        const rounding = getRoundingFormValues();
+        return saveSettingsPayload(
+          { rounding },
+          "save-rounding-settings-btn",
+          "Rounding settings saved",
+          (data) => {
+            APP_SETTINGS.rounding = normalizeRoundingSettings(data.rounding || rounding);
+            updateRoundingSettingsPreview();
+            if (Array.isArray(cart) && cart.length > 0) updateCartDisplay();
           }
         );
       }
@@ -15431,8 +15724,15 @@
           showBranchField && !showBranchField.disabled &&
           showBranchField.checked !== (receipt.show_branch_name !== false)
         );
+        const savedRounding = typeof getActiveRoundingSettings === "function"
+          ? getActiveRoundingSettings()
+          : { increment: 0, mode: "nearest", target: "total", apply_to: "all" };
         const settingsChanged = differs("settings-currency-code", APP_SETTINGS.currencyCode) ||
           differs("settings-language", currentLanguage) ||
+          differs("settings-rounding-increment", String(savedRounding.increment)) ||
+          differs("settings-rounding-mode", savedRounding.mode) ||
+          differs("settings-rounding-target", savedRounding.target) ||
+          differs("settings-rounding-apply-to", savedRounding.apply_to) ||
           differs("receipt-brand-name", receipt.brand_name) || differs("receipt-email", receipt.email) ||
           differs("receipt-phone", receipt.phone) || differs("receipt-address", receipt.address) ||
           differs("receipt-tagline", receipt.tagline) || differs("receipt-tax-id", receipt.tax_id) ||
@@ -19881,7 +20181,8 @@
               <div class="row"><span>Subtotal</span><span>${money(receipt.subtotal)}</span></div>
               <div class="row"><span>Tax</span><span>${money(receipt.tax)}</span></div>${Number(receipt.deliveryFee) ? `
               <div class="row"><span>Delivery fee</span><span>${money(receipt.deliveryFee)}</span></div>` : ""}${Number(receipt.couponDiscount) ? `
-              <div class="row"><span>Coupon${receipt.couponCode ? " (" + escape(receipt.couponCode) + ")" : ""}</span><span>-${money(receipt.couponDiscount)}</span></div>` : ""}<hr>
+              <div class="row"><span>Coupon${receipt.couponCode ? " (" + escape(receipt.couponCode) + ")" : ""}</span><span>-${money(receipt.couponDiscount)}</span></div>` : ""}${Number(receipt.roundingAdjustment) ? `
+              <div class="row"><span>Rounding</span><span>${Number(receipt.roundingAdjustment) > 0 ? "+" : "-"}${money(Math.abs(Number(receipt.roundingAdjustment)))}</span></div>` : ""}<hr>
               <div class="row grand"><span>TOTAL</span><span>${money(receipt.total)}</span></div>${cashRows}${splitRows}
               <hr><footer class="center footer">${footerLinesHtml}</footer>
             </main>
@@ -21940,6 +22241,8 @@
           document.getElementById("total").textContent = formatCurrency(0);
           const emptyFeeRow = document.getElementById("pos-delivery-fee-row");
           if (emptyFeeRow) emptyFeeRow.style.display = "none";
+          const emptyRoundingRow = document.getElementById("pos-rounding-row");
+          if (emptyRoundingRow) emptyRoundingRow.style.display = "none";
           if (typeof updateCouponUi === "function") updateCouponUi();
           bootstrap.Modal.getInstance(document.getElementById("mmqrPaymentModal"))?.hide();
           if (typeof CustomerDisplay !== "undefined") CustomerDisplay.publishCart();
@@ -21998,15 +22301,35 @@
           typeof computeCouponDiscountCents === "function"
             ? computeCouponDiscountCents(subtotalCents)
             : 0;
-        const totalCents = Math.max(
-          0,
-          subtotalCents + taxCents + deliveryPreview.chargeCents - couponDiscountCents
-        );
+        const currentPaymentMethod = document.getElementById("payment-method")?.value || "cash";
+        const roundingSummary = typeof computeSaleRoundingCents === "function"
+          ? computeSaleRoundingCents({
+              subtotalCents,
+              rawTaxCents: taxCents,
+              deliveryFeeCents: deliveryPreview.chargeCents,
+              couponDiscountCents,
+              paymentMethod: currentPaymentMethod,
+            })
+          : {
+              taxCents,
+              roundingAdjustmentCents: 0,
+              totalCents: Math.max(0, subtotalCents + taxCents + deliveryPreview.chargeCents - couponDiscountCents),
+            };
         document.getElementById("subtotal").textContent = formatCurrency(subtotalCents / 100);
-        document.getElementById("tax").textContent = formatCurrency(taxCents / 100);
+        document.getElementById("tax").textContent = formatCurrency(roundingSummary.taxCents / 100);
         if (typeof updateCouponUi === "function") updateCouponUi();
-        document.getElementById("total").textContent = formatCurrency(totalCents / 100);
+        const roundingRow = document.getElementById("pos-rounding-row");
+        const roundingAmountEl = document.getElementById("pos-rounding-amount");
+        if (roundingRow && roundingAmountEl) {
+          const showRounding = roundingSummary.roundingAdjustmentCents !== 0;
+          roundingRow.style.display = showRounding ? "flex" : "none";
+          if (showRounding) {
+            roundingAmountEl.textContent = formatSignedCurrency(roundingSummary.roundingAdjustmentCents);
+          }
+        }
+        document.getElementById("total").textContent = formatCurrency(roundingSummary.totalCents / 100);
         updateCashRefundDisplay();
+        if (typeof updateSplitPaymentDisplay === "function") updateSplitPaymentDisplay();
         // Customer-facing screen: mirror the same totals the cashier can see.
         if (typeof CustomerDisplay !== "undefined") CustomerDisplay.publishCart();
         // Cart redraws are not checkout actions. In particular, Mobile Payment
@@ -22019,22 +22342,23 @@
         // Must match updateCartDisplay() and the backend (app.py create_sale):
         // per-item tax = ROUND_HALF_UP(item_total_cents * tax_rate / 100), plus
         // the delivery fee only when it is charged with the sale (already paid),
-        // minus the coupon discount (computed on the pre-tax subtotal).
+        // minus the coupon discount (computed on the pre-tax subtotal), then
+        // apply configured currency/tax rounding.
         let itemsSubtotalCents = 0;
-        let itemsTotalCents = 0;
+        let itemsTaxCents = 0;
         cart.forEach((item) => {
           const itemTotalCents = mulMoney(item.price, item.quantity);
           const itemTaxCents = Math.round(
             (itemTotalCents * Number(item.tax_rate || 0)) / 100
           );
           itemsSubtotalCents += itemTotalCents;
-          // Both values are already integer cents; converting them again would
-          // inflate the cart total by 100 and break the cash-change calculation.
-          itemsTotalCents += itemTotalCents + itemTaxCents;
+          itemsTaxCents += itemTaxCents;
         });
         let deliveryChargeCents = 0;
+        let paymentMethod = "cash";
         // Guarded so money helpers can run outside a browser (unit tests).
         if (typeof document !== "undefined") {
+          paymentMethod = document.getElementById("payment-method")?.value || "cash";
           const deliveryEnabled = document.getElementById("pos-enable-delivery")?.checked;
           const alreadyPaid = document.getElementById("pos-delivery-payment-status")?.value === "paid";
           if (deliveryEnabled && alreadyPaid) {
@@ -22057,7 +22381,16 @@
           }
           couponDiscountCents = Math.max(0, Math.min(couponDiscountCents, itemsSubtotalCents));
         }
-        return Math.max(0, itemsTotalCents + deliveryChargeCents - couponDiscountCents) / 100;
+        if (typeof computeSaleRoundingCents === "function") {
+          return computeSaleRoundingCents({
+            subtotalCents: itemsSubtotalCents,
+            rawTaxCents: itemsTaxCents,
+            deliveryFeeCents: deliveryChargeCents,
+            couponDiscountCents,
+            paymentMethod,
+          }).totalCents / 100;
+        }
+        return Math.max(0, itemsSubtotalCents + itemsTaxCents + deliveryChargeCents - couponDiscountCents) / 100;
       }
 
       function toggleCashPaymentFields() {
@@ -22073,7 +22406,11 @@
         const select = document.getElementById("payment-method");
         if (select?.value === "debt" && !hasCapability("debts")) select.value = "cash";
         toggleCashPaymentFields();
-        updateCashRefundDisplay();
+        if (Array.isArray(cart) && cart.length > 0) {
+          updateCartDisplay();
+        } else {
+          updateCashRefundDisplay();
+        }
         // The QR is created only when Complete Sale is pressed, never by choosing
         // a method, so delivery details and the whole cart can still be edited.
         bootstrap.Modal.getInstance(document.getElementById("mmqrPaymentModal"))?.hide();
@@ -22859,6 +23196,7 @@
       function buildOfflineReceiptSnapshot(saleData) {
         let subtotalCents = 0;
         let taxCents = 0;
+        const rawItemTaxCents = [];
         const items = cart.map((item) => {
           const quantity = Number(item.quantity) || 0;
           const unitPriceCents = toCents(item.price);
@@ -22868,6 +23206,7 @@
           );
           subtotalCents += lineSubtotalCents;
           taxCents += taxAmountCents;
+          rawItemTaxCents.push(taxAmountCents);
           return {
             name: item.name || `Product #${item.product_id}`,
             quantity: quantity,
@@ -22877,7 +23216,6 @@
             taxAmount: centsToNumber(taxAmountCents),
           };
         });
-        const totalCents = subtotalCents + taxCents;
         // An already-paid delivery fee is charged with the sale and must be in
         // the offline receipt total exactly like the server-side receipt.
         const delivery = saleData.delivery && saleData.delivery.enabled ? saleData.delivery : null;
@@ -22896,11 +23234,35 @@
           }
           couponDiscountCents = Math.max(0, Math.min(couponDiscountCents, subtotalCents));
         }
-        const grandTotalCents = Math.max(
-          0,
-          totalCents + (deliveryFeeCharged ? deliveryFeeCents : 0) - couponDiscountCents
-        );
         const paymentMethod = saleData.payment_method || "cash";
+        const roundingSummary = typeof computeSaleRoundingCents === "function"
+          ? computeSaleRoundingCents({
+              subtotalCents,
+              rawTaxCents: taxCents,
+              deliveryFeeCents: deliveryFeeCharged ? deliveryFeeCents : 0,
+              couponDiscountCents,
+              paymentMethod,
+              itemTaxCents: rawItemTaxCents,
+            })
+          : {
+              taxCents,
+              itemTaxCents: null,
+              couponDiscountCents,
+              roundingAdjustmentCents: 0,
+              totalCents: Math.max(
+                0,
+                subtotalCents + taxCents + (deliveryFeeCharged ? deliveryFeeCents : 0) - couponDiscountCents
+              ),
+            };
+        if (Array.isArray(roundingSummary.itemTaxCents)) {
+          roundingSummary.itemTaxCents.forEach((allocated, idx) => {
+            if (items[idx]) items[idx].taxAmount = centsToNumber(allocated);
+          });
+        }
+        const finalTaxCents = roundingSummary.taxCents;
+        const finalCouponDiscountCents = roundingSummary.couponDiscountCents;
+        const roundingAdjustmentCents = roundingSummary.roundingAdjustmentCents;
+        const grandTotalCents = roundingSummary.totalCents;
         const paymentBreakdown = saleData.payment_breakdown || null;
         const cashReceived = paymentMethod === "cash"
           ? centsToNumber(toCents(saleData.cash_received))
@@ -22940,11 +23302,12 @@
           change: centsToNumber(Math.max(0, toCents(cashReceived) - grandTotalCents)),
           items: items,
           subtotal: centsToNumber(subtotalCents),
-          tax: centsToNumber(taxCents),
+          tax: centsToNumber(finalTaxCents),
           deliveryFee: centsToNumber(deliveryFeeCharged ? deliveryFeeCents : 0),
           deliveryPaymentStatus: delivery ? (delivery.payment_status || "cash_on_delivery") : null,
           couponCode: saleData.coupon_code || null,
-          couponDiscount: centsToNumber(couponDiscountCents),
+          couponDiscount: centsToNumber(finalCouponDiscountCents),
+          roundingAdjustment: centsToNumber(roundingAdjustmentCents),
           total: centsToNumber(grandTotalCents),
         };
       }
@@ -26094,6 +26457,124 @@
         showSection("returns");
       }
 
+      function buildSaleRoundingHistoryHtml(sale, subtotal, deliveryFeeCharged, couponDiscount) {
+        const rd = sale.rounding_details;
+        const fallbackAdj = Number(sale.rounding_adjustment || 0);
+        if (!rd && fallbackAdj === 0) return "";
+        const increment = Number(rd?.increment || 0);
+        const applied = Boolean(rd?.applied || fallbackAdj !== 0);
+        if (!applied && increment <= 0) return "";
+
+        const modeLabels = {
+          nearest: "Nearest (Half Up)",
+          up: "Always Round Up",
+          down: "Always Round Down",
+        };
+        const targetLabels = {
+          total: "Final Sale Total",
+          tax: "Tax Amount",
+        };
+        const scopeLabels = {
+          all: "All payment methods",
+          cash_only: "Cash payments only",
+        };
+        const modeLabel = modeLabels[rd?.mode] || "Nearest (Half Up)";
+        const target = rd?.target === "tax" ? "tax" : "total";
+        const targetLabel = targetLabels[target];
+        const scopeLabel = scopeLabels[rd?.apply_to] || "All payment methods";
+        const stepLabel = increment > 0 ? formatCurrency(increment) : "Custom / legacy";
+        const paymentLabel = String(rd?.payment_method || sale.payment_method || "cash")
+          .replaceAll("_", " ")
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+
+        const rawTax = Number(rd?.raw_tax ?? sale.tax ?? 0);
+        const finalTax = Number(rd?.final_tax ?? sale.tax ?? 0);
+        const taxDeltaCents = toCents(rd?.tax_rounding_delta ?? (finalTax - rawTax));
+        const roundingAdjCents = toCents(rd?.rounding_adjustment ?? fallbackAdj);
+        const finalTotal = Number(rd?.final_total ?? sale.total ?? 0);
+        const unroundedTotal = Number(rd?.unrounded_total ?? (finalTotal - (roundingAdjCents / 100)));
+
+        let badgeClass = "bg-secondary";
+        let badgeText = "Skipped";
+        let bodyHtml = "";
+
+        if (!applied) {
+          badgeClass = "bg-secondary";
+          badgeText = "Not Applied";
+          bodyHtml = `
+            <div class="small text-muted mb-1">
+              <strong>Rule active at sale time:</strong> ${escapeHtml(modeLabel)} to ${escapeHtml(stepLabel)} &middot; ${escapeHtml(targetLabel)} &middot; ${escapeHtml(scopeLabel)}
+            </div>
+            <div class="small">
+              Not applied because rounding was limited to <strong>${escapeHtml(scopeLabel)}</strong> and this sale was paid by <strong>${escapeHtml(paymentLabel)}</strong>.
+              Exact total charged: <strong>${formatCurrency(finalTotal)}</strong>.
+            </div>
+          `;
+        } else if (target === "tax") {
+          badgeClass = taxDeltaCents !== 0 ? "bg-primary" : "bg-secondary";
+          badgeText = taxDeltaCents !== 0 ? "Tax Rounded" : "Applied (Exact Match)";
+          bodyHtml = `
+            <div class="small text-muted mb-2">
+              <strong>Rule used:</strong> ${escapeHtml(modeLabel)} to ${escapeHtml(stepLabel)} &middot; ${escapeHtml(targetLabel)} &middot; ${escapeHtml(scopeLabel)}
+            </div>
+            <div class="small">
+              <div class="d-flex justify-content-between"><span>Subtotal</span><span>${formatCurrency(subtotal)}</span></div>
+              <div class="d-flex justify-content-between"><span>Exact tax before rounding</span><span>${formatCurrency(rawTax)}</span></div>
+              <div class="d-flex justify-content-between ${taxDeltaCents !== 0 ? "fw-semibold" : "text-muted"}">
+                <span>Tax rounding adjustment</span>
+                <span>${taxDeltaCents !== 0 ? formatSignedCurrency(taxDeltaCents) : formatCurrency(0) + " (no change)"}</span>
+              </div>
+              <div class="d-flex justify-content-between fw-semibold"><span>Charged tax (after rounding)</span><span>${formatCurrency(finalTax)}</span></div>
+              ${deliveryFeeCharged ? `<div class="d-flex justify-content-between"><span>Delivery fee</span><span>+${formatCurrency(deliveryFeeCharged)}</span></div>` : ""}
+              ${couponDiscount > 0 ? `<div class="d-flex justify-content-between"><span>Coupon discount</span><span>-${formatCurrency(couponDiscount)}</span></div>` : ""}
+              <div class="d-flex justify-content-between border-top pt-1 mt-1 fw-bold">
+                <span>Final total charged</span>
+                <span>${formatCurrency(finalTotal)}</span>
+              </div>
+              ${taxDeltaCents !== 0 ? `<div class="text-muted mt-1" style="font-size: 0.8rem">Unrounded total would have been ${formatCurrency(unroundedTotal)}.</div>` : ""}
+            </div>
+          `;
+        } else {
+          badgeClass = roundingAdjCents !== 0 ? "bg-primary" : "bg-secondary";
+          badgeText = roundingAdjCents !== 0 ? "Total Rounded" : "Applied (Exact Match)";
+          bodyHtml = `
+            <div class="small text-muted mb-2">
+              <strong>Rule used:</strong> ${escapeHtml(modeLabel)} to ${escapeHtml(stepLabel)} &middot; ${escapeHtml(targetLabel)} &middot; ${escapeHtml(scopeLabel)}
+            </div>
+            <div class="small">
+              <div class="d-flex justify-content-between"><span>Subtotal</span><span>${formatCurrency(subtotal)}</span></div>
+              <div class="d-flex justify-content-between"><span>Exact tax</span><span>+${formatCurrency(finalTax)}</span></div>
+              ${deliveryFeeCharged ? `<div class="d-flex justify-content-between"><span>Delivery fee</span><span>+${formatCurrency(deliveryFeeCharged)}</span></div>` : ""}
+              ${couponDiscount > 0 ? `<div class="d-flex justify-content-between"><span>Coupon discount</span><span>-${formatCurrency(couponDiscount)}</span></div>` : ""}
+              <div class="d-flex justify-content-between border-top pt-1 mt-1"><span>Total before rounding</span><span>${formatCurrency(unroundedTotal)}</span></div>
+              <div class="d-flex justify-content-between ${roundingAdjCents !== 0 ? "fw-semibold" : "text-muted"}">
+                <span>Rounding adjustment</span>
+                <span>${roundingAdjCents !== 0 ? formatSignedCurrency(roundingAdjCents) : formatCurrency(0) + " (no change)"}</span>
+              </div>
+              <div class="d-flex justify-content-between border-top pt-1 mt-1 fw-bold">
+                <span>Final total charged</span>
+                <span>${formatCurrency(finalTotal)}</span>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="card border mt-3" id="sale-rounding-history-card">
+            <div class="card-header py-2 d-flex justify-content-between align-items-center bg-light">
+              <span class="fw-semibold small"><i class="bi bi-calculator me-1"></i>Calculation &amp; Rounding History</span>
+              <span class="badge ${badgeClass}">${badgeText}</span>
+            </div>
+            <div class="card-body py-2">
+              ${bodyHtml}
+              <div class="text-muted mt-2" style="font-size: 0.78rem">
+                <i class="bi bi-clock-history me-1"></i>Recorded at checkout &mdash; preserved for review even if rounding settings change later.
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
       function viewSaleDetails(transactionId) {
         const modal = new bootstrap.Modal(
           document.getElementById("saleDetailsModal")
@@ -26120,24 +26601,35 @@
             sale.items.forEach((item) => {
               const itemTotal = item.price * item.quantity;
               subtotal += itemTotal;
+              const itemTaxAmt = Number(item.tax || 0);
 
               itemsHtml += `
                                   <tr>
-                                      <td>${item.name}</td>
-                                      <td>$${item.price.toFixed(2)}</td>
+                                      <td>${escapeHtml(item.name)}</td>
+                                      <td>${formatCurrency(item.price)}</td>
                                       <td>${item.quantity}</td>
-                                      <td>${item.tax_rate}%</td>
-                                      <td>$${itemTotal.toFixed(2)}</td>
+                                      <td>${item.tax_rate}%${itemTaxAmt ? ` <small class="text-muted">(${formatCurrency(itemTaxAmt)})</small>` : ""}</td>
+                                      <td>${formatCurrency(itemTotal)}</td>
                                   </tr>
                               `;
             });
 
             const tax = sale.tax || 0;
-            const total = sale.total || subtotal + tax;
+            const total = sale.total ?? (subtotal + tax);
+            const couponDiscount = Number(sale.coupon_discount || 0);
+            const roundingAdjustment = Number(sale.rounding_adjustment || 0);
             // Only a fee charged with this sale belongs in this receipt's math.
             const deliveryFeeCharged = sale.delivery && sale.delivery.fee_included_in_sale
               ? Number(sale.delivery.delivery_fee || 0)
               : 0;
+            const roundingHistoryHtml = typeof buildSaleRoundingHistoryHtml === "function"
+              ? buildSaleRoundingHistoryHtml(
+                  sale,
+                  subtotal,
+                  deliveryFeeCharged,
+                  couponDiscount
+                )
+              : "";
             const returnHistoryHtml = (sale.return_exchange_history || []).length
               ? `
                   <h6 class="mt-4">Return / Exchange History</h6>
@@ -26213,23 +26705,32 @@
                                       <tfoot>
                                           <tr>
                                               <th colspan="4" class="text-end">Subtotal:</th>
-                                              <th>$${subtotal.toFixed(2)}</th>
+                                              <th>${formatCurrency(subtotal)}</th>
                                           </tr>
                                           <tr>
                                               <th colspan="4" class="text-end">Tax:</th>
-                                              <th>$${tax.toFixed(2)}</th>
+                                              <th>${formatCurrency(tax)}</th>
                                           </tr>
                                           ${deliveryFeeCharged ? `<tr>
                                               <th colspan="4" class="text-end">Delivery fee:</th>
                                               <th>${formatCurrency(deliveryFeeCharged)}</th>
                                           </tr>` : ""}
+                                          ${couponDiscount > 0 ? `<tr>
+                                              <th colspan="4" class="text-end">Coupon${sale.coupon_code ? " (" + escapeHtml(sale.coupon_code) + ")" : ""}:</th>
+                                              <th>-${formatCurrency(couponDiscount)}</th>
+                                          </tr>` : ""}
+                                          ${roundingAdjustment !== 0 ? `<tr>
+                                              <th colspan="4" class="text-end">Rounding:</th>
+                                              <th>${formatSignedCurrency(toCents(roundingAdjustment))}</th>
+                                          </tr>` : ""}
                                           <tr class="table-active">
                                               <th colspan="4" class="text-end">Total:</th>
-                                              <th>$${total.toFixed(2)}</th>
+                                              <th>${formatCurrency(total)}</th>
                                           </tr>
                                       </tfoot>
                                   </table>
                               </div>
+                              ${roundingHistoryHtml}
 
                               <div class="row mt-4">
                                   <div class="col-md-6">
@@ -26239,17 +26740,17 @@
                                   </div>
                                   <div class="col-md-6">
                                       <h6>Processed By</h6>
-                                      <p>User ID: ${sale.username}</p>
+                                      <p>User ID: ${escapeHtml(sale.username)}</p>
                                   </div>
                               </div>
                               <div class="row mt-2">
                                   <div class="col-md-6">
                                       <h6>Cash Received</h6>
-                                      <p>$${(sale.cash_received || 0).toFixed(2)}</p>
+                                      <p>${formatCurrency(sale.cash_received || 0)}</p>
                                   </div>
                                   <div class="col-md-6">
                                       <h6>Refund Given</h6>
-                                      <p>$${(sale.refund_amount || 0).toFixed(2)}</p>
+                                      <p>${formatCurrency(sale.refund_amount || 0)}</p>
                                   </div>
                               </div>
                               ${deliveryInfoHtml}
@@ -26511,22 +27012,51 @@
         const saleItemMap = new Map((returnExchangeSaleData.items || []).map((x) => [x.sale_item_id, x]));
 
         let returnTotalCents = 0;
-        returnItems.forEach((r) => {
-          const item = saleItemMap.get(r.sale_item_id);
-          if (!item) return;
-          const baseCents = mulMoney(item.price, r.quantity);
-          const taxCents = Math.round((baseCents * Number(item.tax_rate || 0)) / 100);
-          returnTotalCents += baseCents + taxCents;
+        let isFullOriginalReturn = (returnExchangeSaleData.items || []).length > 0;
+        const returnedMap = new Map(returnItems.map((r) => [r.sale_item_id, r.quantity]));
+        (returnExchangeSaleData.items || []).forEach((item) => {
+          if (
+            Number(item.already_returned_quantity || 0) !== 0 ||
+            Number(returnedMap.get(item.sale_item_id) || 0) !== Number(item.quantity || 0)
+          ) {
+            isFullOriginalReturn = false;
+          }
         });
+        if (isFullOriginalReturn) {
+          const delivFee = returnExchangeSaleData.delivery && returnExchangeSaleData.delivery.fee_included_in_sale
+            ? toCents(returnExchangeSaleData.delivery.delivery_fee || 0)
+            : 0;
+          returnTotalCents = Math.max(0, toCents(returnExchangeSaleData.total || 0) - delivFee);
+        } else {
+          returnItems.forEach((r) => {
+            const item = saleItemMap.get(r.sale_item_id);
+            if (!item) return;
+            const baseCents = mulMoney(item.price, r.quantity);
+            const taxCents = Math.round((baseCents * Number(item.tax_rate || 0)) / 100);
+            returnTotalCents += baseCents + taxCents;
+          });
+        }
 
-        let exchangeTotalCents = 0;
+        let exchangeSubtotalCents = 0;
+        let exchangeRawTaxCents = 0;
         exchangeItems.forEach((e) => {
           const selectedOption = Array.from(document.querySelectorAll('.exchange-item-select')).flatMap((sel) => Array.from(sel.selectedOptions)).find((opt) => Number(opt.value) === Number(e.product_id));
           const taxRate = Number(selectedOption?.dataset?.taxRate || 0);
           const baseCents = mulMoney(e.price, e.quantity);
           const taxCents = Math.round((baseCents * taxRate) / 100);
-          exchangeTotalCents += baseCents + taxCents;
+          exchangeSubtotalCents += baseCents;
+          exchangeRawTaxCents += taxCents;
         });
+        const settlementMethod = document.getElementById("return-exchange-settlement-method")?.value || "cash";
+        const exchangeTotalCents = exchangeItems.length
+          ? (typeof computeSaleRoundingCents === "function"
+              ? computeSaleRoundingCents({
+                  subtotalCents: exchangeSubtotalCents,
+                  rawTaxCents: exchangeRawTaxCents,
+                  paymentMethod: settlementMethod,
+                }).totalCents
+              : exchangeSubtotalCents + exchangeRawTaxCents)
+          : 0;
 
         const netCents = exchangeTotalCents - returnTotalCents;
         document.getElementById("summary-return-total").textContent = formatCurrency(formatMoney(returnTotalCents));

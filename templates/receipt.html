@@ -108,6 +108,9 @@
         {% if receipt.has_coupon_discount %}
           <div class="total-row"><span>Coupon{% if receipt.coupon_code %} ({{ receipt.coupon_code }}){% endif %}</span><span>-{{ receipt.coupon_discount_display }}</span></div>
         {% endif %}
+        {% if receipt.has_rounding_adjustment %}
+          <div class="total-row"><span>Rounding</span><span>{{ receipt.rounding_display }}</span></div>
+        {% endif %}
         <hr class="rule strong" />
         <div class="total-row grand"><span>TOTAL</span><span>{{ receipt.total_display }}</span></div>
         {% if receipt.is_cash %}

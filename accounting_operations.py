@@ -535,10 +535,15 @@ def install_operations(service):
         db.session.flush()
         location = service.location(sale.branch_id)
         total, tax = stored_money(sale.total), stored_money(sale.tax)
+        rounding = stored_money(getattr(sale, 'rounding_adjustment', 0) or 0, allow_negative=True)
+        unrounded_total = total - rounding
         # Coupons can reduce a taxed sale below its pre-coupon tax; never book negative sales or uncollected tax.
-        effective_tax = min(tax, total)
+        effective_tax = min(tax, max(unrounded_total, 0))
+        sales_net = max(unrounded_total - effective_tax, 0)
+        effective_rounding = total - sales_net - effective_tax
         cost = sale_cost(sale)
-        entries = [line(location.id, 'SALES', -(total - effective_tax)), line(location.id, 'TAX_PAYABLE', -effective_tax),
+        entries = [line(location.id, 'SALES', -sales_net), line(location.id, 'TAX_PAYABLE', -effective_tax),
+                   line(location.id, 'ROUNDING', -effective_rounding),
                    line(location.id, 'COGS', cost), line(location.id, 'INVENTORY', -cost)]
         if sale.payment_method == 'debt':
             debts = Debt.query.filter_by(sale_id=sale.id).all()
@@ -609,10 +614,16 @@ def install_operations(service):
         replacement = db.session.get(Sale, workflow.adjustment_sale_id) if workflow.adjustment_sale_id else None
         replacement_total = stored_money(workflow.exchange_total)
         replacement_tax = stored_money(replacement.tax) if replacement else 0
+        replacement_rounding = (
+            stored_money(getattr(replacement, 'rounding_adjustment', 0) or 0, allow_negative=True)
+            if replacement else 0
+        )
+        replacement_sales = replacement_total - replacement_tax - replacement_rounding
         replacement_cost = sale_cost(replacement) if replacement else 0
         entries = [line(location.id, 'SALES_RETURNS', returned - returned_tax),
                    line(location.id, 'TAX_PAYABLE', returned_tax - replacement_tax),
-                   line(location.id, 'SALES', -(replacement_total - replacement_tax)),
+                   line(location.id, 'SALES', -replacement_sales),
+                   line(location.id, 'ROUNDING', -replacement_rounding),
                    line(location.id, 'INVENTORY', recovered - replacement_cost),
                    line(location.id, 'COGS', replacement_cost - recovered)]
         credits = getattr(workflow, '_accounting_debt_credits', [])

@@ -147,6 +147,9 @@
     const deliveryRow = el("cd-delivery-row");
     if (deliveryRow) deliveryRow.hidden = !next.deliveryFee;
     if (next.deliveryFee && el("cd-delivery")) el("cd-delivery").textContent = value(next.deliveryFee);
+    const roundingRow = el("cd-rounding-row");
+    if (roundingRow) roundingRow.hidden = !next.rounding;
+    if (next.rounding && el("cd-rounding")) el("cd-rounding").textContent = value(next.rounding);
     if (el("cd-total")) el("cd-total").textContent = value(next.total);
     if (el("cd-count")) {
       const count = Number(next.count) || 0;

@@ -32,6 +32,16 @@ from catalog_differences import (
 )
 import shift_operations
 from shift_operations import ShiftError
+from rounding_utils import (
+    DEFAULT_ROUNDING_SETTINGS,
+    ROUNDING_APPLY_TO,
+    ROUNDING_INCREMENTS,
+    ROUNDING_MODES,
+    ROUNDING_TARGETS,
+    build_rounding_details,
+    compute_sale_rounding,
+    normalize_rounding_settings,
+)
 from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 from reportlab.lib.styles import getSampleStyleSheet
@@ -850,6 +860,15 @@ def get_currency_code():
 def get_currency_suffix(currency_code=None):
     code = currency_code or get_currency_code()
     return CURRENCY_OPTIONS.get(code, '$')
+
+
+def get_rounding_settings():
+    return normalize_rounding_settings({
+        'increment': get_setting('rounding_increment', DEFAULT_ROUNDING_SETTINGS['increment']),
+        'mode': get_setting('rounding_mode', DEFAULT_ROUNDING_SETTINGS['mode']),
+        'target': get_setting('rounding_target', DEFAULT_ROUNDING_SETTINGS['target']),
+        'apply_to': get_setting('rounding_apply_to', DEFAULT_ROUNDING_SETTINGS['apply_to']),
+    }, strict=False)
 
 RECEIPT_SETTING_KEYS = (
     'receipt_brand_name',
@@ -2928,6 +2947,7 @@ class Sale(db.Model):
     shift_id = db.Column(db.Integer, db.ForeignKey('cashier_shift.id'), nullable=True, index=True)
     coupon_code = db.Column(db.String(40))
     coupon_discount = db.Column(db.Float, default=0.0)
+    rounding_adjustment = db.Column(db.Float, default=0.0)
     user = db.relationship('User', backref='sales')
     shift = db.relationship('CashierShift', backref='sales')
 
@@ -4093,6 +4113,9 @@ with app.app_context():
         if 'coupon_discount' not in sale_columns:
             db.session.execute(text('ALTER TABLE sale ADD COLUMN coupon_discount FLOAT DEFAULT 0.0'))
             db.session.commit()
+        if 'rounding_adjustment' not in sale_columns:
+            db.session.execute(text('ALTER TABLE sale ADD COLUMN rounding_adjustment FLOAT DEFAULT 0.0'))
+            db.session.commit()
         db.session.execute(text(
             'CREATE INDEX IF NOT EXISTS idx_sale_customer_date ON sale (customer_id, date)'
         ))
@@ -4982,7 +5005,8 @@ def dashboard():
         'dashboard.html',
         pos_name='Parrot POS',
         currency_code=get_currency_code(),
-        currency_suffix=get_currency_suffix()
+        currency_suffix=get_currency_suffix(),
+        rounding_settings=get_rounding_settings()
     )
 
 @app.route('/api/settings', methods=['GET', 'PUT'])
@@ -5002,6 +5026,7 @@ def api_settings():
             'branch_id': branch_id,
             'currency_code': get_currency_code(),
             'currency_suffix': get_currency_suffix(),
+            'rounding': get_rounding_settings(),
             'automated_offline_fetch': get_automated_offline_fetch(),
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': resolve_profile(label_document)['geometry'],
@@ -5037,6 +5062,16 @@ def api_settings():
         if currency_code not in CURRENCY_OPTIONS:
             return jsonify({'success': False, 'message': 'Invalid currency code'}), 400
         updated_settings['currency_code'] = currency_code
+
+    if 'rounding' in data:
+        try:
+            normalized_rounding = normalize_rounding_settings(data.get('rounding'), strict=True)
+        except ValueError as error:
+            return jsonify({'success': False, 'message': str(error)}), 400
+        updated_settings['rounding_increment'] = str(normalized_rounding['increment'])
+        updated_settings['rounding_mode'] = normalized_rounding['mode']
+        updated_settings['rounding_target'] = normalized_rounding['target']
+        updated_settings['rounding_apply_to'] = normalized_rounding['apply_to']
 
     receipt_paper_size = data.get('receipt_paper_size')
     if receipt_paper_size is not None:
@@ -5159,6 +5194,7 @@ def api_settings():
             'branch_id': branch_id,
             'currency_code': effective_currency,
             'currency_suffix': get_currency_suffix(effective_currency),
+            'rounding': get_rounding_settings(),
             'automated_offline_fetch': get_automated_offline_fetch(),
             'receipt_paper_size': get_receipt_paper_size(branch),
             'label_geometry': resolve_profile(label_document)['geometry'],
@@ -9178,11 +9214,6 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
                 'tax': item_tax
             })
 
-        total = subtotal + tax_total
-        if delivery_fee_included:
-            # Already-paid delivery: the fee is charged now and stored in sale.total.
-            total += delivery_fee_amount
-
         coupon_code = str(data.get('coupon_code') or '').strip().upper()
         coupon_discount = Decimal('0.00')
         applied_coupon = None
@@ -9210,10 +9241,25 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
                 coupon_discount = (subtotal * to_decimal(applied_coupon.discount_value or 0) / Decimal('100')).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
             else:
                 coupon_discount = to_decimal(applied_coupon.discount_value or 0).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
-            if coupon_discount > total:
-                coupon_discount = total
-            total = total - coupon_discount
 
+        rounding_settings = get_rounding_settings()
+        rounding_result = compute_sale_rounding(
+            subtotal=subtotal,
+            raw_tax=tax_total,
+            delivery_fee=delivery_fee_amount if delivery_fee_included else Decimal('0.00'),
+            coupon_discount=coupon_discount,
+            payment_method=payment_method,
+            settings=rounding_settings,
+            item_taxes=[item['tax'] for item in items],
+        )
+        rounding_details = build_rounding_details(rounding_result, rounding_settings, payment_method)
+        tax_total = rounding_result['tax']
+        if rounding_result['item_taxes'] is not None:
+            for item, allocated_tax in zip(items, rounding_result['item_taxes']):
+                item['tax'] = allocated_tax
+        coupon_discount = rounding_result['coupon_discount']
+        rounding_adjustment = rounding_result['rounding_adjustment']
+        total = rounding_result['total']
         total_rounded = round_money(total)
         if context and finite_amount(context['expected_total'], 'Expected total') != total_rounded:
             return jsonify(success=False, code='checkout_conflict',
@@ -9300,7 +9346,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             branch_id=sale_branch_id,
             shift_id=active_shift.id if active_shift else None,
             coupon_code=applied_coupon.code if applied_coupon else None,
-            coupon_discount=round_money(coupon_discount)
+            coupon_discount=round_money(coupon_discount),
+            rounding_adjustment=round_money(rounding_adjustment)
         )
         db.session.add(sale)
         db.session.flush()  # To get the sale.id before commit
@@ -9438,6 +9485,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
                 delivery_fee=delivery_fee_amount if delivery_fee_included else Decimal('0.00'),
                 coupon_code=applied_coupon.code if applied_coupon else None,
                 coupon_discount=coupon_discount,
+                rounding_adjustment=rounding_adjustment,
+                rounding_details=rounding_details,
                 receipt_identity=get_receipt_identity(receipt_branch)
             ),
             ensure_ascii=False,
@@ -9452,6 +9501,8 @@ def _create_sale_transaction(data, quote_only=False, verified_payment_id=None,
             # Match that representation on initial acceptance and every replay.
             'created_at': sale.date.replace(tzinfo=None).isoformat(),
             'total': money_float(sale.total),
+            'tax': money_float(sale.tax),
+            'rounding_adjustment': money_float(sale.rounding_adjustment or 0),
             'refund_amount': money_float(sale.refund_amount),
             'payment_method': sale.payment_method,
             'payment_breakdown': get_sale_payment_breakdown(sale),
@@ -9573,6 +9624,7 @@ def api_sales():
             'date': s.date.isoformat() if s.date else None,
             'total': s.total,
             'tax': s.tax,
+            'rounding_adjustment': money_float(getattr(s, 'rounding_adjustment', 0) or 0),
             'payment_method': s.payment_method,
             'payment_breakdown': get_sale_payment_breakdown(s),
             'user_id': s.user_id,
@@ -9585,6 +9637,52 @@ def api_sales():
         'total': pagination.total,
         'total_pages': pagination.pages
     })
+
+def _extract_sale_rounding_details(sale):
+    """Return immutable historical rounding calculation details for a sale."""
+    raw_details = None
+    if getattr(sale, 'receipt_snapshot', None):
+        try:
+            snap = json.loads(sale.receipt_snapshot)
+            if isinstance(snap, dict) and isinstance(snap.get('rounding_details'), dict):
+                raw_details = snap['rounding_details']
+        except (TypeError, ValueError):
+            raw_details = None
+    if raw_details is not None:
+        return {
+            'applied': bool(raw_details.get('applied')),
+            'increment': int(raw_details.get('increment') or 0),
+            'mode': str(raw_details.get('mode') or 'nearest'),
+            'target': str(raw_details.get('target') or 'total'),
+            'apply_to': str(raw_details.get('apply_to') or 'all'),
+            'payment_method': str(raw_details.get('payment_method') or sale.payment_method or 'cash'),
+            'raw_tax': money_float(raw_details.get('raw_tax')),
+            'final_tax': money_float(raw_details.get('final_tax')),
+            'tax_rounding_delta': money_float(raw_details.get('tax_rounding_delta')),
+            'unrounded_total': money_float(raw_details.get('unrounded_total')),
+            'rounding_adjustment': money_float(raw_details.get('rounding_adjustment')),
+            'final_total': money_float(raw_details.get('final_total')),
+        }
+    adj = safe_to_decimal(getattr(sale, 'rounding_adjustment', 0) or 0)
+    if adj != Decimal('0'):
+        total_dec = safe_to_decimal(sale.total)
+        tax_dec = safe_to_decimal(sale.tax)
+        return {
+            'applied': True,
+            'increment': 0,
+            'mode': 'nearest',
+            'target': 'total',
+            'apply_to': 'all',
+            'payment_method': str(sale.payment_method or 'cash'),
+            'raw_tax': money_float(tax_dec),
+            'final_tax': money_float(tax_dec),
+            'tax_rounding_delta': 0.0,
+            'unrounded_total': money_float(total_dec - adj),
+            'rounding_adjustment': money_float(adj),
+            'final_total': money_float(total_dec),
+        }
+    return None
+
 
 # --- Get Single Sale with Items ---
 @app.route('/api/sales/<string:transaction_id>', methods=['GET'])
@@ -9605,6 +9703,10 @@ def api_single_sale(transaction_id):
         'date': sale.date.isoformat(),
         'total': sale.total,
         'tax': sale.tax,
+        'coupon_code': sale.coupon_code,
+        'coupon_discount': money_float(getattr(sale, 'coupon_discount', 0) or 0),
+        'rounding_adjustment': money_float(getattr(sale, 'rounding_adjustment', 0) or 0),
+        'rounding_details': _extract_sale_rounding_details(sale),
         'cash_received': sale.cash_received,
         'refund_amount': sale.refund_amount or 0,
         'payment_method': sale.payment_method,
@@ -9811,6 +9913,10 @@ def api_single_return_exchange(workflow_id):
         'adjustment_transaction_id': workflow.adjustment_sale.transaction_id if workflow.adjustment_sale else None,
         'return_total': workflow.return_total,
         'exchange_total': workflow.exchange_total,
+        'exchange_rounding_adjustment': (
+            getattr(workflow.adjustment_sale, 'rounding_adjustment', 0) or 0
+            if workflow.adjustment_sale else 0
+        ),
         'net_total': workflow.net_total,
         'refund_amount': workflow.refund_amount,
         'collected_amount': workflow.collected_amount,
@@ -9929,6 +10035,10 @@ def print_return_exchange_receipt(workflow_id):
         'exchange_items': movement_lines('exchange'),
         'return_total': workflow.return_total,
         'exchange_total': workflow.exchange_total,
+        'exchange_rounding_adjustment': (
+            getattr(workflow.adjustment_sale, 'rounding_adjustment', 0) or 0
+            if workflow.adjustment_sale else 0
+        ),
         'net_total': workflow.net_total,
         'refund_amount': workflow.refund_amount,
         'collected_amount': workflow.collected_amount,
@@ -10459,6 +10569,9 @@ def print_receipt(transaction_id):
             subtotal=subtotal,
             tax=sale.tax,
             total=sale.total,
+            coupon_code=sale.coupon_code,
+            coupon_discount=getattr(sale, 'coupon_discount', 0) or 0,
+            rounding_adjustment=getattr(sale, 'rounding_adjustment', 0) or 0,
             receipt_identity=get_receipt_identity(branch)
         )
 
@@ -10977,6 +11090,7 @@ def api_report_sales():
                     'date': s.date.isoformat(),
                     'total': money_float(s.total),
                     'tax': money_float(s.tax),
+                    'rounding_adjustment': money_float(getattr(s, 'rounding_adjustment', 0) or 0),
                     'cash_received': money_float(s.cash_received),
                     'refund_amount': money_float(s.refund_amount or 0),
                     'coupon_code': s.coupon_code,

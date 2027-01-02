@@ -177,6 +177,8 @@ def build_receipt_snapshot(
     delivery_fee: Any = 0,
     coupon_code: Any = None,
     coupon_discount: Any = 0,
+    rounding_adjustment: Any = 0,
+    rounding_details: Mapping[str, Any] | None = None,
     receipt_identity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     snapshot_items = []
@@ -202,6 +204,23 @@ def build_receipt_snapshot(
         receipt_identity or {"brand_name": pos_name},
         branch,
     )
+    snapshot_rounding_details = None
+    if isinstance(rounding_details, Mapping):
+        snapshot_rounding_details = {
+            "applied": bool(rounding_details.get("applied")),
+            "increment": int(rounding_details.get("increment") or 0),
+            "mode": str(rounding_details.get("mode") or "nearest"),
+            "target": str(rounding_details.get("target") or "total"),
+            "apply_to": str(rounding_details.get("apply_to") or "all"),
+            "payment_method": str(rounding_details.get("payment_method") or payment_method or "cash"),
+            "raw_tax": _money(rounding_details.get("raw_tax")),
+            "final_tax": _money(rounding_details.get("final_tax")),
+            "tax_rounding_delta": _money(rounding_details.get("tax_rounding_delta")),
+            "unrounded_total": _money(rounding_details.get("unrounded_total")),
+            "rounding_adjustment": _money(rounding_details.get("rounding_adjustment")),
+            "final_total": _money(rounding_details.get("final_total")),
+        }
+
     return {
         "version": RECEIPT_SNAPSHOT_VERSION,
         "transaction_id": str(transaction_id),
@@ -233,6 +252,8 @@ def build_receipt_snapshot(
         "delivery_fee": _money(delivery_fee),
         "coupon_code": str(coupon_code) if coupon_code else None,
         "coupon_discount": _money(coupon_discount),
+        "rounding_adjustment": _money(rounding_adjustment),
+        **({"rounding_details": snapshot_rounding_details} if snapshot_rounding_details is not None else {}),
         "total": _money(total),
     }
 
@@ -433,6 +454,17 @@ def build_receipt_view(snapshot: Mapping[str, Any], paper_size: Any) -> dict[str
         "coupon_discount": _money(snapshot.get("coupon_discount")),
         "coupon_discount_display": format_receipt_money(snapshot.get("coupon_discount"), suffix),
         "has_coupon_discount": _money(snapshot.get("coupon_discount")) > 0,
+        "rounding_adjustment": _money(snapshot.get("rounding_adjustment")),
+        "rounding_display": (
+            f"+{format_receipt_money(_money(snapshot.get('rounding_adjustment')), suffix)}"
+            if _money(snapshot.get("rounding_adjustment")) > 0
+            else (
+                f"-{format_receipt_money(-_money(snapshot.get('rounding_adjustment')), suffix)}"
+                if _money(snapshot.get("rounding_adjustment")) < 0
+                else format_receipt_money(Decimal("0.00"), suffix)
+            )
+        ),
+        "has_rounding_adjustment": _money(snapshot.get("rounding_adjustment")) != Decimal("0.00"),
         "total_display": format_receipt_money(snapshot.get("total"), suffix),
         "cash_received_display": format_receipt_money(payment.get("cash_received"), suffix),
         "change_display": format_receipt_money(payment.get("change_given"), suffix),
@@ -498,6 +530,16 @@ def build_return_exchange_view(record: Mapping[str, Any], paper_size: Any) -> di
     net_total = _money(record.get("net_total"))
     refund_amount = _money(record.get("refund_amount"))
     collected_amount = _money(record.get("collected_amount"))
+    exchange_rounding = _money(record.get("exchange_rounding_adjustment"))
+    exchange_rounding_display = (
+        f"+{format_receipt_money(exchange_rounding, suffix)}"
+        if exchange_rounding > 0
+        else (
+            f"-{format_receipt_money(-exchange_rounding, suffix)}"
+            if exchange_rounding < 0
+            else format_receipt_money(Decimal("0.00"), suffix)
+        )
+    )
 
     settlement = str(record.get("settlement_method") or "").strip().replace("_", " ")
     settlement_label = settlement.title() if settlement else ""
@@ -537,6 +579,8 @@ def build_return_exchange_view(record: Mapping[str, Any], paper_size: Any) -> di
         "exchange_items": exchange_items,
         "return_total_display": format_receipt_money(record.get("return_total"), suffix),
         "exchange_total_display": format_receipt_money(record.get("exchange_total"), suffix),
+        "has_exchange_rounding": exchange_rounding != Decimal("0.00"),
+        "exchange_rounding_display": exchange_rounding_display,
         "net_total": net_total,
         "net_total_display": format_receipt_money(net_total, suffix),
         "refund_amount": refund_amount,

@@ -51,6 +51,7 @@ ACCOUNTS = {
         ('DEPRECIATION', 'Depreciation', 'expense', True),
         ('INVENTORY_ADJUSTMENT', 'Inventory adjustment', 'expense', True),
         ('ASSET_DISPOSAL', 'Asset disposal gain / loss', 'expense', True),
+        ('ROUNDING', 'Rounding adjustments', 'expense', True),
     )
 }
 MAX_MINOR = 99_999_999_999_999

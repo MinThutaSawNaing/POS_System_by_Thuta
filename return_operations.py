@@ -16,6 +16,8 @@ import pytz
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from rounding_utils import build_rounding_details, compute_sale_rounding
+
 
 CENT = Decimal('0.01')
 MAX_MONEY = Decimal('999999999999.99')
@@ -67,6 +69,20 @@ def _money(value, label):
 
 def _minor(value, label):
     return int(_money(value, label) * 100)
+
+
+def _signed_minor(value, label):
+    if value is None or value == '':
+        return 0
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        raise _Failure(f'{label} must be a finite amount')
+    try:
+        amount = Decimal(str(value))
+        if not amount.is_finite() or abs(amount) > MAX_MONEY:
+            raise _Failure(f'{label} is out of range')
+        return int(amount.quantize(CENT, rounding=ROUND_HALF_UP) * 100)
+    except (InvalidOperation, ValueError):
+        raise _Failure(f'{label} must be a finite amount') from None
 
 
 def _amount(minor):
@@ -206,10 +222,14 @@ def _refundable_lines(db, models, sale, items):
         taxes = _allocate(sale_tax, taxes if sum(taxes) else bases)
     gross = [base + tax for base, tax in zip(bases, taxes)]
     paid = max(_minor(sale.total, 'Original total') - delivery_fee, 0)
-    refundable = min(paid, sum(gross))
-    if 'coupon_discount' in snapshot:
-        refundable = min(refundable, max(sum(gross) - _minor(
-            snapshot['coupon_discount'], 'Original coupon discount'), 0))
+    raw_rounding = getattr(sale, 'rounding_adjustment', None)
+    if raw_rounding is None and 'rounding_adjustment' in snapshot:
+        raw_rounding = snapshot['rounding_adjustment']
+    sale_rounding = _signed_minor(raw_rounding or 0, 'Original rounding adjustment')
+    coupon_minor = (_minor(snapshot['coupon_discount'], 'Original coupon discount')
+                    if 'coupon_discount' in snapshot else 0)
+    expected_goods_paid = max(sum(gross) - coupon_minor + sale_rounding, 0)
+    refundable = min(paid, expected_goods_paid)
     # Equivalently allocate the discount by original gross weights. Keep original
     # tax unless the discounted credit itself is smaller (coupons can cover tax).
     credits = _allocate(refundable, gross)
@@ -243,7 +263,7 @@ def _promotion_prices(models, product):
     return prices
 
 
-def _receipt_snapshot(models, sale, lines, actor, branch):
+def _receipt_snapshot(models, sale, lines, actor, branch, rounding_details=None):
     builder = models.get('build_receipt_snapshot')
     if not callable(builder):
         return
@@ -262,6 +282,8 @@ def _receipt_snapshot(models, sale, lines, actor, branch):
             'tax_rate': line['tax_rate'], 'tax_amount': _amount(line['tax']),
         } for line in lines], subtotal=_amount(sum(line['base'] for line in lines)),
         tax=sale.tax, total=sale.total,
+        rounding_adjustment=getattr(sale, 'rounding_adjustment', 0) or 0,
+        rounding_details=rounding_details,
         receipt_identity=identity(branch) if callable(identity) else None)
     sale.receipt_snapshot = json.dumps(snapshot, ensure_ascii=False, default=str, allow_nan=False)
 
@@ -366,7 +388,30 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
             exchange_lines.append(dict(product=product, quantity=quantity, unit_price=float(price),
                                        tax_rate=float(tax_rate), base=base, tax=tax))
         return_total = sum(line['base'] + line['tax'] for line in return_lines)
-        exchange_total = sum(line['base'] + line['tax'] for line in exchange_lines)
+        exchange_base_total = sum(line['base'] for line in exchange_lines)
+        exchange_raw_tax_total = sum(line['tax'] for line in exchange_lines)
+        exchange_rounding_minor = 0
+        exchange_rounding_details = None
+        if exchange_lines:
+            rounding_helper = models.get('get_rounding_settings')
+            rounding_settings = rounding_helper() if callable(rounding_helper) else None
+            ex_round = compute_sale_rounding(
+                subtotal=Decimal(exchange_base_total) / 100,
+                raw_tax=Decimal(exchange_raw_tax_total) / 100,
+                payment_method=method,
+                settings=rounding_settings,
+                item_taxes=[Decimal(line['tax']) / 100 for line in exchange_lines],
+            )
+            exchange_rounding_details = build_rounding_details(ex_round, rounding_settings, method)
+            if ex_round['item_taxes'] is not None:
+                for line, allocated_tax in zip(exchange_lines, ex_round['item_taxes']):
+                    line['tax'] = _minor(allocated_tax, 'Exchange line tax')
+            exchange_tax_total = _minor(ex_round['tax'], 'Exchange tax')
+            exchange_total = _minor(ex_round['total'], 'Exchange total')
+            exchange_rounding_minor = _signed_minor(ex_round['rounding_adjustment'], 'Exchange rounding adjustment')
+        else:
+            exchange_tax_total = 0
+            exchange_total = 0
         _money(Decimal(exchange_total) / 100, 'Exchange total')
         debt_credits = []
         available_credit = return_total
@@ -407,7 +452,8 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
         adjustment = None
         if exchange_lines:
             adjustment = Sale(transaction_id=str(uuid4()), date=datetime.now(pytz.timezone('Asia/Yangon')),
-                total=_amount(exchange_total), tax=_amount(sum(line['tax'] for line in exchange_lines)),
+                total=_amount(exchange_total), tax=_amount(exchange_tax_total),
+                rounding_adjustment=_amount(exchange_rounding_minor),
                 cash_received=_amount(collected) if collected else None, refund_amount=0.0,
                 payment_method='exchange', user_id=actor_id, branch_id=sale.branch_id,
                 customer_id=getattr(sale, 'customer_id', None), shift_id=active_shift_id)
@@ -417,7 +463,8 @@ def process_return_exchange(db, models, data, *, actor_id, branch_id, role):
                 db.session.add(SaleItem(sale_id=adjustment.id, product_id=line['product'].id,
                     quantity=line['quantity'], price=line['unit_price'], tax=_amount(line['tax'])))
                 line['product'].stock -= line['quantity']
-            _receipt_snapshot(models, adjustment, exchange_lines, actor, branch)
+            _receipt_snapshot(models, adjustment, exchange_lines, actor, branch,
+                              rounding_details=exchange_rounding_details)
         workflow = Workflow(workflow_id=str(uuid4()), mode='exchange' if exchange_lines else 'return',
             original_sale_id=sale.id, adjustment_sale_id=adjustment.id if adjustment else None,
             return_total=_amount(return_total), exchange_total=_amount(exchange_total),

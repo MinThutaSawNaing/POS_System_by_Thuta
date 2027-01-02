@@ -112,6 +112,7 @@
               {% if item.tax_amount %}<div class="item-detail"><span>Tax {{ item.tax_rate_display }}</span><span>{{ item.tax_amount_display }}</span></div>{% endif %}
             </section>
           {% endfor %}
+          {% if exchange.has_exchange_rounding %}<div class="total-row"><span>Rounding</span><span>{{ exchange.exchange_rounding_display }}</span></div>{% endif %}
           <div class="total-row"><span>Exchanged total</span><span>{{ exchange.exchange_total_display }}</span></div>
         {% endif %}
 
