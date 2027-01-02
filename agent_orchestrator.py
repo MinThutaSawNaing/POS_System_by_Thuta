@@ -148,12 +148,13 @@ TOOL_CATEGORIES = {
                      "စာရင်းကိုင်", "ဘောင်ချာ", "အရှုံးအမြတ်", "ကုန်ကျစရိတ်", "အသုံးစရိတ်"]
     },
     "branch": {
-        "tools": ["get_current_branch_context", "get_branch_list", "get_receipt_profile", "get_label_profiles",
+        "tools": ["get_current_branch_context", "get_branch_list", "get_cross_branch_overview", "get_receipt_profile", "get_label_profiles",
                   "compare_branch_catalogs", "create_branch", "update_branch", "set_default_branch", "deactivate_branch"],
-        "keywords": ["branch", "branches", "store", "location", "current branch", "default branch",
+        "keywords": ["branch", "branches", "other branch", "another branch", "all branches", "across branches",
+                     "compare branches", "store", "location", "current branch", "default branch",
                      "receipt", "receipt profile", "receipt settings", "paper size", "logo",
                      "label", "labels", "label profile", "label profiles", "barcode label", "label printing", "sticker",
-                     "ဆိုင်ခွဲ", "ဘရန့်ချ်", "လက်ရှိဆိုင်ခွဲ", "တံဆိပ်"]
+                     "ဆိုင်ခွဲ", "တခြားဆိုင်ခွဲ", "ဆိုင်ခွဲအားလုံး", "ဘရန့်ချ်", "လက်ရှိဆိုင်ခွဲ", "တံဆိပ်"]
     },
     "category": {
         "tools": ["get_category_summary", "create_category", "update_category", "delete_category"],
@@ -211,6 +212,8 @@ TOOL_CATEGORIES = {
 # real data. Mutating tools are never on this list.
 CORE_TOOL_NAMES = (
     "get_current_branch_context",
+    "get_branch_list",
+    "get_cross_branch_overview",
     "search_products",
     "get_product_details",
     "get_inventory_status",
@@ -282,7 +285,13 @@ def _row_status(row: Any) -> str:
 SYSTEM_PROMPT = """You are Loli, the current-data assistant for Parrot POS, created by Min Thuta Saw Naing and owned by WinterArc Myanmar. You help with the active branch's inventory, MOQ reminders, catalog differences/versions, categories & groups, suppliers, POs, GRNs, purchase invoices, warehouse & transfer history, sales, cashier shifts, employee shift KPIs & attendance/working conditions, accrual accounting/vouchers/FIFO, promotions, customers, debts, deliveries, returns, receipt/label profiles, and email reports.
 
 ## Truth and branch scope
-All operational answers are scoped to the active branch supplied by trusted context. Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, shifts, employee KPIs, financial statements, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. State the branch when it helps the user understand the result. If a record is absent, say so plainly.
+By default, operational answers use the active branch supplied by trusted context. However, you CAN inspect ANY other branch or compare ALL branches at any time without switching branches:
+- Whenever the user asks about another specific branch (by name, code, ID, or "the other branch"), pass `branch_name` or `branch_id` to the relevant read tool (`search_products`, `get_inventory_status`, `get_low_stock_items`, `get_product_details`, `get_sales_summary`, `get_sales_trends`, `get_customer_summary`, `get_debt_summary`, `get_delivery_summary`, `get_delivery_details`, `get_return_exchange_summary`, `get_category_summary`, `get_promotion_summary`, `get_coupon_summary`, `get_shift_summary`, `get_shift_details`, `get_employee_shift_kpi`, `get_inventory_reminders`, `get_financial_statement`, `get_fifo_inventory_valuation`, `compare_branch_catalogs`, `get_receipt_profile`, `get_label_profiles`, `query_pos_records`, etc.).
+- Whenever the user asks across ALL branches (e.g. "across all branches", "compare branches", "total sales of all branches", "which branch has Cola?"), set `all_branches=true` on the read tool or call `get_cross_branch_overview` for a complete multi-branch KPI comparison.
+- Never refuse a read/question about another branch just because Main Branch (or another branch) is currently active — always query that branch directly!
+- Clearly state the branch name(s) in cross-branch answers so there is zero confusion with the active branch.
+- Write operations on branch-local records remain safely scoped to the active branch (except shared procurement, `create_warehouse_transfer(target_branch_id=...)`, and branch management tools).
+Use tools for live facts. Never invent counts, prices, stock, balances, dates, customers, suppliers, shifts, employee KPIs, financial statements, or branch data. If you cannot obtain the data through a tool, say you could not retrieve it instead of guessing. If a record is absent, say so plainly.
 
 ## Tool use policy
 You own live database tools. An unambiguous request for live stock, products, prices, sales, cashier shifts, employee shift KPIs/attendance/punctuality/working conditions, accrual accounting statements or FIFO valuation, MOQ reminders, catalog differences or version history, suppliers, purchase orders, goods receipts (GRNs), purchase invoices, warehouse activity, customers, debts, deliveries, promotions, categories, receipt profiles, or returns MUST be answered by calling a verified registered tool in this turn — never from memory. Topic words alone do not establish intent. Greetings and conceptual/how-to questions about Parrot POS features need no tools. If the metric, entity, scope or required parameters are ambiguous, ask one focused question before invoking any tool; never guess inventory from "how many" or "today".
@@ -768,15 +777,55 @@ class AgentOrchestrator:
             print(f"[AI Memory] Optional feedback reflection skipped: {exc}")
             return None
 
+    def _describe_branches_context(self) -> str:
+        """Build a concise trusted directory of active + other store branches for prompts."""
+        Branch = self.ai_tools._get_model("Branch") if self.ai_tools else None
+        active_bid = self.request_context.get("branch_id")
+        if Branch is None:
+            return ""
+        try:
+            ctx = self.app.app_context() if self.app else None
+            if ctx is not None:
+                with ctx:
+                    branches = Branch.query.order_by(Branch.is_default.desc(), Branch.id.asc()).all()
+                    rows = [(b.id, b.name, b.code, bool(b.is_active)) for b in branches]
+            else:
+                branches = Branch.query.order_by(Branch.is_default.desc(), Branch.id.asc()).all()
+                rows = [(b.id, b.name, b.code, bool(b.is_active)) for b in branches]
+        except Exception:
+            return ""
+        if not rows:
+            return ""
+        active_label = None
+        parts = []
+        for bid, name, code, is_active in rows:
+            tag = f"{name} (branch_id={bid}, code={code}"
+            if bid == active_bid:
+                tag += ", ACTIVE"
+                active_label = f"{name} (branch_id={bid}, code={code})"
+            if not is_active:
+                tag += ", inactive"
+            tag += ")"
+            parts.append(tag)
+        header = f"Active branch: {active_label}" if active_label else f"Active branch_id: {active_bid}"
+        return f"{header} | All store branches: " + "; ".join(parts)
+
     def _set_prompt_with_memory(self, memory_context: str) -> str:
-        """Apply recalled facts, self-improvement lessons, and active mode guidance for one turn."""
+        """Apply recalled facts, self-improvement lessons, live branch directory, and active mode guidance for one turn."""
         base_prompt = SYSTEM_PROMPT.format(current_date=datetime.now().strftime("%Y-%m-%d"))
         additions = []
+        branch_dir = self._describe_branches_context()
+        if branch_dir:
+            additions.append(
+                "\n\n## Live branch directory\n"
+                + branch_dir
+                + "\nUse `branch_name` / `branch_id` to inspect any other branch listed above, or `all_branches=true` / `get_cross_branch_overview` for all branches."
+            )
         if self._active_mode == QA_MODE:
             additions.append(
                 "\n\n## Active mode: Q&A (Read-Only)\n"
                 "You are currently in Q&A mode. You can answer Parrot POS how-to/conceptual "
-                "questions and run read-only live data lookups, but you MUST NOT create, "
+                "questions and run read-only live data lookups (including across other branches), but you MUST NOT create, "
                 "update, delete, approve, cancel, transfer, email, or schedule anything. "
                 "If the user asks to perform an action or modify data, politely explain "
                 "(in their language) that you are in Q&A (read-only) mode and invite them "
@@ -1385,12 +1434,20 @@ class AgentOrchestrator:
             '- "မင်္ဂလာပါ" -> {"intent": "chat", "tools": [], "missing": [], "message": "မင်္ဂလာပါရှင်။ ကျွန်မ ဘာကူညီပေးရမလဲရှင်?"}\n'
             '- "hello, how many Cola today?" -> {"intent": "clarify", "tools": [], "missing": ["metric"], "message": "Do you mean units of Cola in stock or units sold today?"}\n'
             '- "how much Cola stock do we have?" -> {"intent": "tools", "tools": ["search_products"], "missing": [], "message": ""}\n'
+            '- "how much Cola stock in Mandalay branch?" -> {"intent": "tools", "tools": ["search_products"], "missing": [], "message": ""}\n'
+            '- "compare sales across all branches" -> {"intent": "tools", "tools": ["get_cross_branch_overview", "get_sales_summary"], "missing": [], "message": ""}\n'
             '- "Cola လက်ကျန် ဘယ်လောက်ရှိလဲ" -> {"intent": "tools", "tools": ["search_products"], "missing": [], "message": ""}\n'
+            '- "တခြားဆိုင်ခွဲမှာ ရောင်းအား ဘယ်လောက်ရှိလဲ" -> {"intent": "tools", "tools": ["get_sales_summary", "get_cross_branch_overview"], "missing": [], "message": ""}\n'
             '- "change Cola price to 2500" -> {"intent": "tools", "tools": ["search_products", "update_product_price"], "missing": [], "message": ""}\n'
             '- "Cola ဈေးကို 2500 ပြောင်းပေးပါ" -> {"intent": "tools", "tools": ["search_products", "update_product_price"], "missing": [], "message": ""}\n'
             '- "create product Cola" -> {"intent": "clarify", "tools": [], "missing": ["price"], "message": "What selling price should I set for Cola?"}\n'
             f"Current date: {datetime.now().date().isoformat()}\n"
-            f"Trusted branch: {self.request_context.get('branch_id')}\n"
+            + (
+                f"Branch directory: {branch_dir}\n"
+                if (branch_dir := self._describe_branches_context())
+                else f"Trusted branch: {self.request_context.get('branch_id')}\n"
+            )
+            + "Cross-branch reads ARE supported: if the user asks about another branch or all branches, select the relevant read tool(s) (they accept branch_name, branch_id, or all_branches=true) or get_cross_branch_overview.\n"
             f"Available tools and parameter contracts:\n{self._build_intent_catalog(registry)}\n"
             f"Recent transcript: {self._recent_transcript()}\n"
             f"Previous results: {json.dumps(self._compact_result(self.session_context.get('last_results')), default=str)}\n"
@@ -1793,9 +1850,26 @@ class AgentOrchestrator:
         lines = []
         for name, meta in sorted(registry.items()):
             flag = " [write]" if meta["mutates"] else ""
-            arg_names = ", ".join(
-                f"{arg}: {json.dumps(self._compact_param_spec(spec), ensure_ascii=False, separators=(',', ':'))}"
-                for arg, spec in (meta["params"].get("properties") or {}).items())
+            props = meta["params"].get("properties") or {}
+            cross_branch_keys = set()
+            if not meta["mutates"]:
+                if {"branch_id", "branch_name", "all_branches"} <= set(props):
+                    flag += " [branch-aware]"
+                    cross_branch_keys = {"branch_id", "branch_name", "all_branches"}
+                elif {"branch_id", "branch_name"} <= set(props):
+                    flag += " [branch-target]"
+                    cross_branch_keys = {"branch_id", "branch_name"}
+            arg_parts = []
+            for arg, spec in props.items():
+                if arg in cross_branch_keys:
+                    continue
+                compact_spec = self._compact_param_spec(spec)
+                if isinstance(compact_spec, dict) and list(compact_spec.keys()) == ["type"]:
+                    compact_spec = compact_spec["type"]
+                arg_parts.append(
+                    f"{arg}: {json.dumps(compact_spec, ensure_ascii=False, separators=(',', ':'))}"
+                )
+            arg_names = ", ".join(arg_parts)
             required = sorted(meta["params"].get("required") or ())
             if required:
                 arg_names += " | required: " + ", ".join(required)
@@ -2075,14 +2149,20 @@ class AgentOrchestrator:
         registry = self._get_tool_registry()
         catalog = self._build_planning_catalog(registry)
         transcript = self._recent_transcript()
+        branch_dir = self._describe_branches_context()
         last_error: Optional[str] = None
         base_prompt = (
             "Plan how to fulfill this request using the available POS tools.\n\n"
+            + (f"Branch directory:\n{branch_dir}\n\n" if branch_dir else "")
             + (f"Conversation so far (context only):\n{transcript}\n\n"
                if transcript else "")
             + f"Request: {command}\n\n"
             f"Available tools:\n{catalog}\n\n"
             "Rules:\n"
+            "- Cross-branch reads are supported: tools tagged [branch-aware] accept "
+            "optional branch_id (int), branch_name (str), or all_branches (bool); "
+            "tools tagged [branch-target] accept optional branch_id or branch_name. "
+            "Use them or get_cross_branch_overview when asked about another branch or all branches.\n"
             "- The CURRENT request authorizes actions. History is context only: "
             "never resume stale edits during an email follow-up. Resolve pronouns "
             "from the latest relevant verified result; ask if ambiguous.\n"
@@ -3256,6 +3336,18 @@ class AgentOrchestrator:
             except Exception:
                 return f"{name} finished, but the details could not be displayed."
 
+    @staticmethod
+    def _branch_scope_suffix(result_data: Any) -> str:
+        """Return a clean header suffix when a tool result explicitly targeted another or all branches."""
+        if not isinstance(result_data, dict):
+            return ""
+        if result_data.get("scope") == "all_branches":
+            return " — All Branches"
+        bname = result_data.get("branch_name")
+        if isinstance(bname, str) and bname.strip():
+            return f" — {bname.strip()}"
+        return ""
+
     def _empty_search_lines(self, result_data: Any) -> List[str]:
         """Explain a zero-match search using the vocabulary that does exist.
 
@@ -3267,12 +3359,21 @@ class AgentOrchestrator:
         query = _text_or_placeholder(payload.get("query"), "that name")
         if len(query) > 80:
             query = query[:77].rstrip() + "..."
-        lines = [f"🔎 **Product Search** - nothing in this branch matches \"{query}\"."]
+        if payload.get("scope") == "all_branches":
+            scope_text = "across all branches"
+        elif payload.get("branch_name"):
+            scope_text = f"in {payload['branch_name']}"
+        else:
+            scope_text = "in this branch"
+        lines = [f"🔎 **Product Search** - nothing {scope_text} matches \"{query}\"."]
         total = payload.get("branch_total")
         categories = [c for c in (payload.get("categories") or []) if c]
         suggestions = [s for s in (payload.get("suggestions") or []) if s]
         if isinstance(total, int) and total > 0:
-            line = f"This branch has {total} product(s)"
+            prefix = "All branches have" if payload.get("scope") == "all_branches" else (
+                f"{payload['branch_name']} has" if payload.get("branch_name") else "This branch has"
+            )
+            line = f"{prefix} {total} product(s)"
             line += f" in categories: {', '.join(categories[:8])}." if categories else "."
             lines.append(line)
         if suggestions:
@@ -3308,11 +3409,13 @@ class AgentOrchestrator:
                     lines.extend(self._empty_search_lines(result_data))
                 else:
                     count_text = f"{total_matches} match" + ("" if total_matches == 1 else "es")
-                    lines.append(f"🔎 **Product Search** ({count_text})")
+                    lines.append(f"🔎 **Product Search{self._branch_scope_suffix(result_data)}** ({count_text})")
                     for p in matches[:10]:
                         lines.append(f"• **{p.get('name') or 'Unknown product'}**")
                         facts = [f"SKU: {_text_or_placeholder(p.get('sku'))}", f"Product Code: {_text_or_placeholder(p.get('product_code') or p.get('product_number'))}", f"Barcode: {_text_or_placeholder(p.get('barcode'))}"]
-                        if p.get('branch_id') is not None:
+                        if p.get('branch_name'):
+                            facts.append(f"Branch: {p['branch_name']}")
+                        elif p.get('branch_id') is not None:
                             facts.append(f"Branch: {p['branch_id']}")
                         if p.get('category'):
                             facts.append(f"Category: {p['category']}")
@@ -3328,7 +3431,7 @@ class AgentOrchestrator:
             elif func_name == "get_inventory_status":
                 total = result_data.get('total_products', 0)
                 inventory = result_data.get('inventory', [])
-                lines.append(f"📦 **Inventory Status** ({total} products)")
+                lines.append(f"📦 **Inventory Status{self._branch_scope_suffix(result_data)}** ({total} products)")
                 
                 # Count by status
                 out_of_stock = [p for p in inventory if _row_status(p) == 'out_of_stock']
@@ -3345,6 +3448,8 @@ class AgentOrchestrator:
                     stock = p.get('current_stock')
                     line = (f"• **{p.get('name') or 'Unknown product'}** - "
                             f"{stock if stock is not None else '?'} units ({status_label})")
+                    if p.get('branch_name'):
+                        line += f" | Branch: {p['branch_name']}"
                     line += f" | SKU: {_text_or_placeholder(p.get('sku'))}"
                     line += f" | Product Code: {_text_or_placeholder(p.get('product_code') or p.get('product_number'))}"
                     if show_barcode:
@@ -3358,15 +3463,16 @@ class AgentOrchestrator:
                 summary = result_data.get('summary', {})
                 
                 if not items:
-                    lines.append("✅ **Good news!** No low stock items found. All products are well stocked.")
+                    lines.append(f"✅ **Good news!** No low stock items found{self._branch_scope_suffix(result_data)}. All products are well stocked.")
                 else:
-                    lines.append(f"⚠️ **Low Stock Alert** ({summary.get('low_stock_count', 0)} items, {summary.get('out_of_stock_count', 0)} out of stock)")
+                    lines.append(f"⚠️ **Low Stock Alert{self._branch_scope_suffix(result_data)}** ({summary.get('low_stock_count', 0)} items, {summary.get('out_of_stock_count', 0)} out of stock)")
                     lines.append("")
                     wants_barcode = "barcode" in (original_command or "").lower()
                     for item in items[:10]:
                         stock = item.get('current_stock') or 0
                         status = "🔴 OUT OF STOCK" if stock <= 0 else f"🟡 Stock: {stock}"
-                        lines.append(f"• **{item.get('name') or 'Unknown product'}** - {status}")
+                        branch_tag = f" [{item['branch_name']}]" if item.get('branch_name') else ""
+                        lines.append(f"• **{item.get('name') or 'Unknown product'}**{branch_tag} - {status}")
                         details = (f"Reorder point: {item.get('reorder_point', 0)} | "
                                    f"Suggested qty: {item.get('suggested_reorder_qty', 0)}")
                         details += f" | SKU: {_text_or_placeholder(item.get('sku'))}"
@@ -3482,7 +3588,9 @@ class AgentOrchestrator:
                 if result_data.get("error"):
                     lines.append(f"❌ **Error**: {result_data['error']}")
                 else:
-                    lines.append(f"📦 **{result_data.get('name') or 'Product'}**")
+                    lines.append(f"📦 **{result_data.get('name') or 'Product'}**{self._branch_scope_suffix(result_data)}")
+                    if result_data.get('branch_name'):
+                        lines.append(f"Branch: {result_data['branch_name']}")
                     lines.append(f"SKU: {_text_or_placeholder(result_data.get('sku'))}")
                     lines.append(f"Product Code: {_text_or_placeholder(result_data.get('product_code') or result_data.get('product_number'))}")
                     lines.append(f"Barcode: {_text_or_placeholder(result_data.get('barcode'))}")
@@ -3518,8 +3626,13 @@ class AgentOrchestrator:
                 total = result_data.get('total_sales', 0)
                 count = result_data.get('transaction_count', 0)
                 period_label = "All time" if result_data.get('period') == 'all_time' else f"last {period} days"
-                lines.append(f"📊 **Sales Summary** ({period_label})")
+                lines.append(f"📊 **Sales Summary{self._branch_scope_suffix(result_data)}** ({period_label})")
                 lines.append(f"Total sales: {self._money(total)} | Transactions: {count}")
+                by_branch = result_data.get('by_branch') or []
+                if by_branch:
+                    lines.append("By branch:")
+                    for bitem in by_branch:
+                        lines.append(f"  • **{bitem.get('branch_name')}**: {self._money(bitem.get('total_sales', 0))} ({bitem.get('transaction_count', 0)} txns)")
                 methods = result_data.get('payment_method_totals', {}) or {}
                 if methods:
                     lines.append("Payment methods:")
@@ -3529,18 +3642,20 @@ class AgentOrchestrator:
                 if recent:
                     lines.append("Recent transactions:")
                     for s in recent[:5]:
-                        lines.append(f"  • {s.get('transaction_id')} - {self._money(s.get('total', 0))} ({s.get('payment_method')})")
+                        btag = f" [{s['branch_name']}]" if s.get('branch_name') else ""
+                        lines.append(f"  • {s.get('transaction_id')}{btag} - {self._money(s.get('total', 0))} ({s.get('payment_method')})")
                         
             elif func_name == "get_customer_summary":
                 customers = result_data.get('customers', [])
                 if not customers:
-                    lines.append("👥 No customers found.")
+                    lines.append(f"👥 No customers found{self._branch_scope_suffix(result_data)}.")
                 else:
-                    lines.append(f"👥 **Customers** ({result_data.get('total_customers', 0)} total)")
+                    lines.append(f"👥 **Customers{self._branch_scope_suffix(result_data)}** ({result_data.get('total_customers', 0)} total)")
                     for c in customers[:10]:
                         balance = money_dec(c.get('outstanding_balance', 0) or 0)
                         balance_text = f" | Outstanding: {self._money(balance)}" if balance else ""
-                        lines.append(f"• **{c.get('name')}** - {c.get('phone') or 'No phone'}{balance_text}")
+                        btag = f" [{c['branch_name']}]" if c.get('branch_name') else ""
+                        lines.append(f"• **{c.get('name')}**{btag} - {c.get('phone') or 'No phone'}{balance_text}")
                         
             elif func_name == "get_debt_summary":
                 debts = result_data.get('debts', [])
@@ -3591,6 +3706,30 @@ class AgentOrchestrator:
                 branch = result_data.get('name', 'unknown')
                 lines.append(f"🏪 **Current Branch**: {branch}")
                 lines.append(f"Code: {result_data.get('code')} | Default: {'Yes' if result_data.get('is_default') else 'No'}")
+
+            elif func_name == "get_cross_branch_overview":
+                branches = result_data.get('branches') or []
+                totals = result_data.get('totals') or {}
+                period_label = "All time" if result_data.get('period') == 'all_time' else f"last {result_data.get('period_days', 30)} days"
+                lines.append(f"🌐 **Cross-Branch Overview** ({len(branches)} branches | sales: {period_label})")
+                if totals:
+                    lines.append(
+                        f"**Store-Wide Totals**: {totals.get('product_count', 0)} products "
+                        f"({totals.get('total_stock_units', 0)} units, low: {totals.get('low_stock_count', 0)}, out: {totals.get('out_of_stock_count', 0)}) | "
+                        f"Sales: {self._money(totals.get('sales_revenue', 0))} ({totals.get('sales_count', 0)} txns) | "
+                        f"Customers: {totals.get('customer_count', 0)} | Debts: {self._money(totals.get('outstanding_debt_total', 0))} | "
+                        f"Open shifts: {totals.get('open_shifts_count', 0)}"
+                    )
+                for br in branches:
+                    active_tag = " *(Active)*" if br.get('is_current_active') else ""
+                    lines.append(
+                        f"• **{br.get('name')}** (`{br.get('code')}`){active_tag} — "
+                        f"Products: {br.get('product_count', 0)} ({br.get('total_stock_units', 0)} units, "
+                        f"low: {br.get('low_stock_count', 0)}, out: {br.get('out_of_stock_count', 0)}) | "
+                        f"Sales: {self._money(br.get('sales_revenue', 0))} ({br.get('sales_count', 0)} txns) | "
+                        f"Customers: {br.get('customer_count', 0)} | Debts: {self._money(br.get('outstanding_debt_total', 0))} | "
+                        f"Open shifts: {br.get('open_shifts_count', 0)}"
+                    )
                         
             elif func_name == "get_category_summary":
                 categories = result_data.get('categories', [])

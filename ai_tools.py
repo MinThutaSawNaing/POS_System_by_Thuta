@@ -38,7 +38,7 @@ import re
 import uuid
 from contextlib import nullcontext
 from datetime import datetime, timedelta
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Tuple
 from decimal import Decimal, ROUND_HALF_UP
 
 import pytz
@@ -1070,6 +1070,33 @@ _BASE_TOOL_PARAMETER_SCHEMAS: Dict[str, Dict] = {
         "description": "List all branches with active/default status.",
         "parameters": {"type": "object", "properties": {}}
     },
+    "get_cross_branch_overview": {
+        "name": "get_cross_branch_overview",
+        "description": "Compare all POS branches side-by-side in one call: product counts, total stock units, low/out-of-stock counts, inventory retail value, sales count & revenue for the period, customer counts, outstanding debt totals, and open shifts, plus company-wide totals.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650,
+                    "default": 30,
+                    "description": "Rolling days for sales metrics (default 30; ignored when all_time=true)."
+                },
+                "all_time": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "If true, compute all-time sales totals per branch instead of rolling days."
+                },
+                "include_inactive": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Include deactivated branches when true (default false)."
+                }
+            },
+            "required": []
+        }
+    },
     "create_branch": {
         "name": "create_branch",
         "description": "Create a new branch with a unique code.",
@@ -1770,6 +1797,7 @@ _TOOL_META = {
     "cancel_promotion":                ("promotions",  True, "Cancel (delete) a promotion entirely.", "small"),
     "create_delivery":                 ("deliveries",  True, "Create a delivery record for a sale with recipient and courier details.", "small"),
     "get_branch_list":                 ("system",      False,      "List all branches with active/default status.", "small"),
+    "get_cross_branch_overview":       ("system",      False,      "Compare KPIs across all branches side-by-side (stock, low stock, sales, customers, debts, open shifts).", "medium"),
     "create_branch":                   ("system",      True, "Create a new branch with a unique code.", "small"),
     "update_branch":                   ("system",      True, "Update a branch's details or active status.", "small"),
     "set_default_branch":              ("system",      True, "Make a branch the company-wide default.", "small"),
@@ -1858,6 +1886,66 @@ for _name, (_mutates, _description, _properties) in _DELIVERY_TOOL_SPECS.items()
             'delivery_id': {'type': 'integer', 'minimum': 1}, **_properties}, 'required': _required}}
     _TOOL_META[_name] = ('deliveries', _mutates, _description, 'medium' if not _mutates else 'small')
 
+_CROSS_BRANCH_PARAMS: Dict[str, Dict[str, Any]] = {
+    "branch_id": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Target branch ID.",
+    },
+    "branch_name": {
+        "type": "string",
+        "description": "Target branch name or code.",
+    },
+    "all_branches": {
+        "type": "boolean",
+        "default": False,
+        "description": "Query all branches.",
+    },
+}
+_SINGLE_BRANCH_PARAMS: Dict[str, Dict[str, Any]] = {
+    "branch_id": _CROSS_BRANCH_PARAMS["branch_id"],
+    "branch_name": _CROSS_BRANCH_PARAMS["branch_name"],
+}
+_MULTI_BRANCH_READ_TOOLS = frozenset({
+    "get_inventory_status",
+    "get_low_stock_items",
+    "search_products",
+    "suggest_reorder_quantities",
+    "get_sales_trends",
+    "get_sales_summary",
+    "get_category_summary",
+    "get_promotion_summary",
+    "get_customer_summary",
+    "get_debt_summary",
+    "get_delivery_summary",
+    "get_return_exchange_summary",
+    "get_shift_summary",
+    "get_employee_shift_kpi",
+    "get_inventory_reminders",
+    "get_coupon_summary",
+    "query_pos_records",
+})
+_SINGLE_BRANCH_READ_TOOLS = frozenset({
+    "get_product_details",
+    "get_delivery_details",
+    "get_shift_details",
+    "get_financial_statement",
+    "get_fifo_inventory_valuation",
+    "compare_branch_catalogs",
+    "get_catalog_version_history",
+    "get_receipt_profile",
+    "get_label_profiles",
+    "get_warehouse_transfer_history",
+})
+for _btool in _MULTI_BRANCH_READ_TOOLS:
+    _bprops = _BASE_TOOL_PARAMETER_SCHEMAS[_btool]["parameters"].setdefault("properties", {})
+    for _bpk, _bpv in _CROSS_BRANCH_PARAMS.items():
+        _bprops.setdefault(_bpk, _bpv)
+for _btool in _SINGLE_BRANCH_READ_TOOLS:
+    _bprops = _BASE_TOOL_PARAMETER_SCHEMAS[_btool]["parameters"].setdefault("properties", {})
+    for _bpk, _bpv in _SINGLE_BRANCH_PARAMS.items():
+        _bprops.setdefault(_bpk, _bpv)
+
 TOOL_METADATA: Dict[str, Dict[str, Any]] = {}
 for _name, _schema in _BASE_TOOL_PARAMETER_SCHEMAS.items():
     _category, _mutates, _one_line, _size = _TOOL_META[_name]
@@ -1933,6 +2021,8 @@ TOOL_OUTPUT_HINTS: Dict[str, str] = {
         "total_workflows, workflows[] {workflow_id, mode, refund_amount}",
     "get_branch_list":
         "total_branches, branches[] {branch_id, name, code}",
+    "get_cross_branch_overview":
+        "total_branches, period, period_days, totals {product_count, total_stock_units, low_stock_count, out_of_stock_count, inventory_retail_value, sales_count, sales_revenue, customer_count, outstanding_debt_total, open_shifts_count}, branches[] {branch_id, name, code, product_count, total_stock_units, low_stock_count, out_of_stock_count, inventory_retail_value, sales_count, sales_revenue, customer_count, outstanding_debt_total, open_shifts_count}",
     "get_current_branch_context":
         "branch_id, name, code, is_default",
     "list_scheduled_reports":
@@ -1995,13 +2085,153 @@ class AITools:
         branch_id = self._branch_id()
         return query.filter(model.branch_id == branch_id) if branch_id is not None else query
 
+    def _branch_name_map(self) -> Dict[int, str]:
+        """Return {branch_id: branch_name} for labeling cross-branch results."""
+        Branch = self._get_model('Branch')
+        if not Branch:
+            return {}
+        try:
+            return {b.id: b.name for b in Branch.query.all()}
+        except Exception:
+            return {}
+
+    def _resolve_read_branch(
+        self,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Tuple[Optional[int], bool, Optional[str], Optional[Dict[str, Any]]]:
+        """Resolve optional cross-branch read scope without weakening default active-branch isolation.
+
+        Returns ``(target_branch_id, is_all_branches, resolved_branch_name, error_dict)``.
+        """
+        if all_branches:
+            return None, True, None, None
+
+        active_id = self._branch_id()
+        if branch_id is None and not (branch_name and str(branch_name).strip()):
+            return active_id, False, None, None
+
+        Branch = self._get_model('Branch')
+        if branch_id is not None:
+            try:
+                bid = int(branch_id)
+            except (TypeError, ValueError):
+                return None, False, None, {"error": f"Invalid branch_id: {branch_id}"}
+            if bid < 1:
+                return None, False, None, {"error": "branch_id must be a positive integer."}
+            if Branch is not None:
+                branch = self.db.session.get(Branch, bid) if self.db is not None else Branch.query.filter_by(id=bid).first()
+                if not branch:
+                    choices = [{"branch_id": b.id, "name": b.name, "code": b.code}
+                               for b in Branch.query.order_by(Branch.id.asc()).all()]
+                    return None, False, None, {
+                        "error": f"Branch with ID {bid} not found.",
+                        "available_branches": choices,
+                    }
+                return branch.id, False, branch.name, None
+            return bid, False, None, None
+
+        raw_name = str(branch_name or '').strip()
+        if not raw_name:
+            return active_id, False, None, None
+        lower = raw_name.lower()
+        if lower in ('all', 'all branches', 'every branch', 'company', 'company-wide', 'store-wide'):
+            return None, True, None, None
+        if Branch is None:
+            if raw_name.isdigit():
+                return int(raw_name), False, None, None
+            return None, False, None, {"error": "Branch directory is unavailable in this environment."}
+
+        all_rows = Branch.query.order_by(Branch.is_default.desc(), Branch.id.asc()).all()
+        if raw_name.isdigit():
+            bid = int(raw_name)
+            match = next((b for b in all_rows if b.id == bid), None)
+            if match:
+                return match.id, False, match.name, None
+
+        # 1. Exact case-insensitive match on code or name
+        exact = [b for b in all_rows if (b.code or '').strip().lower() == lower or (b.name or '').strip().lower() == lower]
+        if len(exact) == 1:
+            return exact[0].id, False, exact[0].name, None
+
+        # 2. Strip generic suffix "branch" / "store" and try exact match (e.g. "Mandalay branch" -> "Mandalay")
+        stripped = re.sub(r'\b(?:branch|store|shop|location)\b', '', lower).strip()
+        if stripped and stripped != lower:
+            exact_stripped = [
+                b for b in all_rows
+                if (b.code or '').strip().lower() == stripped
+                or (b.name or '').strip().lower() == stripped
+                or re.sub(r'\b(?:branch|store|shop|location)\b', '', (b.name or '').strip().lower()).strip() == stripped
+            ]
+            if len(exact_stripped) == 1:
+                return exact_stripped[0].id, False, exact_stripped[0].name, None
+
+        # 3. Substring match on name or code
+        needle = stripped or lower
+        partial = [
+            b for b in all_rows
+            if needle in (b.name or '').lower() or needle in (b.code or '').lower()
+        ]
+        if len(partial) == 1:
+            return partial[0].id, False, partial[0].name, None
+        if len(partial) > 1:
+            active_partial = [b for b in partial if getattr(b, 'is_active', True)]
+            if len(active_partial) == 1:
+                return active_partial[0].id, False, active_partial[0].name, None
+            return None, False, None, {
+                "error": f"Branch name '{raw_name}' matched multiple branches; specify branch_id or full branch_name.",
+                "available_branches": [{"branch_id": b.id, "name": b.name, "code": b.code} for b in partial],
+            }
+
+        # 4. Convenience: "other branch" when the store has exactly 2 active branches
+        if lower in ('other', 'other branch', 'another branch', 'second branch'):
+            others = [b for b in all_rows if b.id != active_id and getattr(b, 'is_active', True)]
+            if len(others) == 1:
+                return others[0].id, False, others[0].name, None
+            if len(others) > 1:
+                return None, False, None, {
+                    "error": "There are multiple other branches; specify branch_name, branch_id, or all_branches=true.",
+                    "available_branches": [{"branch_id": b.id, "name": b.name, "code": b.code} for b in others],
+                }
+
+        return None, False, None, {
+            "error": f"Branch '{raw_name}' not found.",
+            "available_branches": [{"branch_id": b.id, "name": b.name, "code": b.code} for b in all_rows],
+        }
+
+    def _apply_read_branch_filter(self, query, model, target_branch_id: Optional[int], is_all: bool):
+        """Filter a read query to active branch (via _branch_filter), target branch, or all branches."""
+        if is_all:
+            return query
+        if target_branch_id == self._branch_id():
+            return self._branch_filter(query, model)
+        return query.filter(model.branch_id == target_branch_id) if target_branch_id is not None else query
+
     def _limit(self, limit, default=20):
         try:
             return max(1, min(int(limit or default), 100))
         except (TypeError, ValueError):
             return default
 
-    def _scope(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _scope(
+        self,
+        payload: Dict[str, Any],
+        branch_id: Optional[int] = None,
+        *,
+        all_branches: bool = False,
+        branch_name: Optional[str] = None,
+        explicit_branch: bool = False,
+    ) -> Dict[str, Any]:
+        if all_branches:
+            payload['branch_id'] = None
+            payload['scope'] = 'all_branches'
+            return payload
+        if explicit_branch:
+            payload['branch_id'] = branch_id
+            if branch_name:
+                payload['branch_name'] = branch_name
+            return payload
         payload['branch_id'] = self._branch_id()
         return payload
         
@@ -2093,32 +2323,45 @@ class AITools:
                                                 "branch_id": c.branch_id} for c in records]}
         return records[0], None
         
-    def get_inventory_status(self, product_id: int = None, category: str = None, 
-                            low_stock_only: bool = False) -> Dict[str, Any]:
-        """Get current inventory status"""
+    def get_inventory_status(
+        self,
+        product_id: int = None,
+        category: str = None,
+        low_stock_only: bool = False,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Get current inventory status (active branch by default, or any/all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Product = self._get_model('Product')
-        query = self._branch_filter(Product.query, Product)
-        
+        query = self._apply_read_branch_filter(Product.query, Product, target_bid, is_all)
+
         if product_id:
             query = query.filter_by(id=product_id)
         if category:
             query = query.filter_by(category=category)
-            
+
         products = query.all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         result = []
-        
+
         for product in products:
             current_stock = int(product.stock or 0)
             reorder_point = max(int(product.reorder_point or 0), 0)
             reorder_enabled = bool(product.reorder_enabled)
-            
+
             is_low = reorder_enabled and current_stock <= reorder_point
             is_out = current_stock <= 0
-            
+
             if low_stock_only and not (is_low or is_out):
                 continue
-                
-            result.append({
+
+            p_bid = getattr(product, "branch_id", None)
+            row = {
                 "product_id": product.id,
                 "name": product.name,
                 "sku": getattr(product, "sku", None),
@@ -2133,32 +2376,50 @@ class AITools:
                 "status": "out_of_stock" if is_out else ("low_stock" if is_low else "ok"),
                 "price": money_str(product.price or 0),
                 "cost": money_str(product.cost or 0)
-            })
-            
+            }
+            if is_all or explicit:
+                row["branch_id"] = p_bid
+                if p_bid in bmap:
+                    row["branch_name"] = bmap[p_bid]
+            result.append(row)
+
         return self._scope({
             "total_products": len(result),
             "inventory": result
-        })
-        
-    def get_low_stock_items(self) -> Dict[str, Any]:
-        """Get all low stock items with suggested reorder quantities"""
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
+
+    def get_low_stock_items(
+        self,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Get all low stock items with suggested reorder quantities (active, target, or all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Product = self._get_model('Product')
-        products = self._branch_filter(Product.query.filter_by(reorder_enabled=True), Product).all()
-        
+        products = self._apply_read_branch_filter(
+            Product.query.filter_by(reorder_enabled=True), Product, target_bid, is_all
+        ).all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
+
         low_stock_items = []
         out_of_stock_count = 0
-        
+
         for product in products:
             current_stock = int(product.stock or 0)
             reorder_point = max(int(product.reorder_point or 0), 0)
             reorder_quantity = max(int(product.reorder_quantity or 0), 0)
-            
+
             if current_stock <= 0:
                 out_of_stock_count += 1
-                
+
             if current_stock <= reorder_point:
                 suggested_qty = reorder_quantity if reorder_quantity > 0 else max(reorder_point - current_stock, 1)
-                low_stock_items.append({
+                p_bid = getattr(product, "branch_id", None)
+                item = {
                     "product_id": product.id,
                     "name": product.name,
                     "sku": getattr(product, "sku", None),
@@ -2171,15 +2432,20 @@ class AITools:
                     "suggested_reorder_qty": suggested_qty,
                     "unit_cost": money_str(product.cost or 0),
                     "estimated_cost": money_str(suggested_qty * money_dec(product.cost or 0))
-                })
-                
+                }
+                if is_all or explicit:
+                    item["branch_id"] = p_bid
+                    if p_bid in bmap:
+                        item["branch_name"] = bmap[p_bid]
+                low_stock_items.append(item)
+
         return self._scope({
             "summary": {
                 "low_stock_count": len(low_stock_items),
                 "out_of_stock_count": out_of_stock_count
             },
             "items": low_stock_items
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
         
     def _category_path_and_group(self, product) -> tuple:
         """Resolve (category_path, top_level_category) for a Product row."""
@@ -2202,22 +2468,27 @@ class AITools:
             return raw, (parts[0] if parts else raw)
         return None, None
 
-    def search_products(self, query: str, limit: int = 10) -> Dict[str, Any]:
-        """Search products in the active branch by name, barcode or category.
-
-        Exact case-insensitive SKU has priority; SKU is never token-matched.
-        The name filter is tried next exactly as asked. When that matches
-        nothing the query is reduced to its meaningful words and matched across
-        name/barcode/category, so "how many IOS devices" still finds stock
-        instead of reporting an empty catalogue. ``total_products`` is the real
-        number of matches (not the page size), because "how many" answers are
-        read straight off it.
-        """
+    def search_products(
+        self,
+        query: str,
+        limit: int = 10,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Search products in the active branch (or target/all branches) by SKU, code, name, barcode, or category."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Product = self._get_model('Product')
         query_text = (query or '').strip()
         if not Product or not query_text:
-            return self._scope({"total_products": 0, "inventory": [], "suggestions": []})
-        base = self._branch_filter(Product.query, Product)
+            return self._scope(
+                {"total_products": 0, "inventory": [], "suggestions": []},
+                target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+            )
+        base = self._apply_read_branch_filter(Product.query, Product, target_bid, is_all)
         sku_column = getattr(Product, 'sku', None)
         pn_column = getattr(Product, 'product_number', None)
         sku_identifier = bool(re.fullmatch(
@@ -2230,7 +2501,6 @@ class AITools:
             if rows:
                 matched_by = "product_number"
         if not rows and sku_identifier:
-            # A missing identifier must not degrade to a similarly named item.
             rows = base.filter(Product.barcode == query_text).all()
             matched_by = "barcode" if rows else "sku"
         if not rows and not sku_identifier:
@@ -2238,8 +2508,6 @@ class AITools:
         if not rows and not sku_identifier:
             terms = product_search_terms(query_text)
             if terms:
-                # Every meaningful word must appear somewhere in the row, and
-                # each word may match name, barcode or category.
                 groups = []
                 for term in terms:
                     like = f"%{term}%"
@@ -2248,19 +2516,21 @@ class AITools:
                                       Product.category.ilike(like)))
                 rows = base.filter(and_(*groups)).all()
                 matched_by = "terms"
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         result = []
         for product in rows[:self._limit(limit)]:
             current_stock = int(product.stock or 0)
             reorder_point = max(int(product.reorder_point or 0), 0)
             is_low = bool(product.reorder_enabled) and current_stock <= reorder_point
             cat_path, top_group = self._category_path_and_group(product)
-            result.append({
+            p_bid = getattr(product, "branch_id", None)
+            item = {
                 "product_id": product.id,
                 "name": product.name,
                 "sku": getattr(product, "sku", None),
                 "product_code": getattr(product, "product_number", None),
                 "product_number": getattr(product, "product_number", None),
-                "branch_id": getattr(product, "branch_id", None),
+                "branch_id": p_bid,
                 "barcode": product.barcode,
                 "category": product.category,
                 "category_path": cat_path,
@@ -2271,19 +2541,19 @@ class AITools:
                 "status": "out_of_stock" if current_stock <= 0 else ("low_stock" if is_low else "ok"),
                 "price": money_str(product.price or 0),
                 "cost": money_str(product.cost or 0)
-            })
+            }
+            if p_bid in bmap:
+                item["branch_name"] = bmap[p_bid]
+            result.append(item)
         payload = {"total_products": len(rows), "inventory": result, "matched_by": matched_by}
         if sku_identifier:
             payload['identifier_query'] = True
         if not result:
-            # Nothing matched: hand back the real vocabulary (size, categories and
-            # a spread of real names) so the assistant can retry with a term that
-            # exists instead of telling the user the catalogue is empty.
             payload["query"] = query_text
             payload["branch_total"] = self._scope_count(base)
             payload["categories"] = self._scope_categories(base)
             payload["suggestions"] = self._scope_sample_names(base)
-        return self._scope(payload)
+        return self._scope(payload, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
     @staticmethod
     def _scope_count(query) -> int:
@@ -2814,13 +3084,25 @@ class AITools:
                 return {"error": exc.message}
             return {"error": "Failed to transfer warehouse stock"}
         
-    def get_sales_trends(self, days: int = 30, product_id: int = None, top_n: int = 10,
-                         all_time: bool = False) -> Dict[str, Any]:
-        """Gross product sales, scoped through Sale rather than invented relationships."""
+    def get_sales_trends(
+        self,
+        days: int = 30,
+        product_id: int = None,
+        top_n: int = 10,
+        all_time: bool = False,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Gross product sales, scoped through Sale (active branch by default, or target/all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Sale = self._get_model('Sale')
         SaleItem = self._get_model('SaleItem')
         Product = self._get_model('Product')
-        
+
         if not isinstance(all_time, bool):
             return {"error": "all_time must be a boolean"}
         if not all_time and (type(days) is not int or not 1 <= days <= 3650):
@@ -2839,13 +3121,11 @@ class AITools:
             func.count(func.distinct(Sale.id)).label('sale_count'),
         ).select_from(SaleItem).join(Sale, SaleItem.sale_id == Sale.id).outerjoin(
             Product, SaleItem.product_id == Product.id)
-        query = self._branch_filter(query, Sale)
+        query = self._apply_read_branch_filter(query, Sale, target_bid, is_all)
         if not all_time:
             query = query.filter(Sale.date >= datetime.utcnow() - timedelta(days=days))
         if product_id is not None:
             query = query.filter(SaleItem.product_id == product_id)
-        # Deleted products lose their identity; their combined units are not a
-        # single bestseller. Keep the same branch/date/product scope for both.
         unknown = query.filter(Product.id.is_(None)).with_entities(
             quantity.label('total_quantity'),
             func.sum(SaleItem.price * SaleItem.quantity).label('total_revenue'),
@@ -2862,6 +3142,28 @@ class AITools:
         if hasattr(Product, "product_number") and rows:
             pn_by_id = dict(self.db.session.query(Product.id, Product.product_number).filter(
                 Product.id.in_([row.product_id for row in rows])).all())
+        branch_by_pid = {}
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
+        if (is_all or explicit) and rows:
+            branch_by_pid = dict(self.db.session.query(Product.id, Product.branch_id).filter(
+                Product.id.in_([row.product_id for row in rows])).all())
+        top_rows = []
+        for row in rows:
+            item = {
+                "product_id": row.product_id, "product_name": row.name or "Unknown (deleted product)",
+                "sku": sku_by_id.get(row.product_id),
+                "product_code": pn_by_id.get(row.product_id),
+                "product_number": pn_by_id.get(row.product_id),
+                "total_quantity": row.total_quantity,
+                "total_revenue": money_plain(row.total_revenue or 0),
+                "sale_count": row.sale_count,
+            }
+            if is_all or explicit:
+                p_bid = branch_by_pid.get(row.product_id)
+                item["branch_id"] = p_bid
+                if p_bid in bmap:
+                    item["branch_name"] = bmap[p_bid]
+            top_rows.append(item)
         return self._scope({
             "period": "all_time" if all_time else "rolling_days",
             "period_days": None if all_time else days,
@@ -2873,34 +3175,37 @@ class AITools:
                 "total_revenue": money_plain(unknown.total_revenue or 0),
                 "sale_count": unknown.sale_count,
             },
-            "top_selling_products": [{
-                "product_id": row.product_id, "product_name": row.name or "Unknown (deleted product)",
-                "sku": sku_by_id.get(row.product_id),
-                "product_code": pn_by_id.get(row.product_id),
-                "product_number": pn_by_id.get(row.product_id),
-                "total_quantity": row.total_quantity,
-                "total_revenue": money_plain(row.total_revenue or 0),
-                "sale_count": row.sale_count,
-            } for row in rows],
-        })
-        
-    def get_product_details(self, product_id: int = None, barcode: str = None,
-                            sku: str = None, product_number: str = None,
-                            product_code: str = None) -> Dict[str, Any]:
-        """Get detailed product information"""
+            "top_selling_products": top_rows,
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
+
+    def get_product_details(
+        self,
+        product_id: int = None,
+        barcode: str = None,
+        sku: str = None,
+        product_number: str = None,
+        product_code: str = None,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Get detailed product information (active branch by default, or any specified branch)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Product = self._get_model('Product')
         product_number, code_err = self._resolve_product_code_arg(product_code, product_number)
         if code_err:
             return code_err
-        
+
         if sku is not None:
             if not isinstance(sku, str) or not sku.strip() or len(sku.strip()) > 100:
                 return {"error": "sku must be a nonblank string of at most 100 characters"}
             sku_column = getattr(Product, 'sku', None)
             if sku_column is None:
                 return {"error": "Product not found"}
-            matches = self._branch_filter(Product.query.filter(
-                self.db.func.lower(sku_column) == sku.strip().lower()), Product)
+            matches = self._apply_read_branch_filter(Product.query.filter(
+                self.db.func.lower(sku_column) == sku.strip().lower()), Product, target_bid, is_all)
             if product_id is not None:
                 matches = matches.filter_by(id=product_id)
             if barcode is not None:
@@ -2922,8 +3227,8 @@ class AITools:
             pn_column = getattr(Product, 'product_number', None)
             if pn_column is None:
                 return {"error": "Product not found"}
-            matches = self._branch_filter(Product.query.filter(
-                self.db.func.lower(pn_column) == product_number.strip().lower()), Product)
+            matches = self._apply_read_branch_filter(Product.query.filter(
+                self.db.func.lower(pn_column) == product_number.strip().lower()), Product, target_bid, is_all)
             if product_id is not None:
                 matches = matches.filter_by(id=product_id)
             if barcode is not None:
@@ -2933,15 +3238,15 @@ class AITools:
                 return {"error": "Product code is ambiguous across branches; select an active branch or provide product_id"}
             product = matches[0] if matches else None
         elif product_id:
-            product = self._branch_filter(Product.query.filter_by(id=product_id), Product).first()
+            product = self._apply_read_branch_filter(Product.query.filter_by(id=product_id), Product, target_bid, is_all).first()
         elif barcode:
-            product = self._branch_filter(Product.query.filter_by(barcode=barcode), Product).first()
+            product = self._apply_read_branch_filter(Product.query.filter_by(barcode=barcode), Product, target_bid, is_all).first()
         else:
             return {"error": "Either product_id, barcode, sku or product_code must be provided"}
-            
+
         if not product:
             return {"error": "Product not found"}
-            
+
         if trusted_tool_context(self.context).get('role') in ('cashier', 'staff'):
             return self._scope({
                 'product_id': product.id, 'name': product.name,
@@ -2950,9 +3255,8 @@ class AITools:
                 'product_number': getattr(product, 'product_number', None), 'category': product.category,
                 'price': money_str(product.price or 0), 'stock': product.stock or 0,
                 'tax_rate': float(product.tax_rate or 0),
-            })
+            }, target_bid, branch_name=target_bname, explicit_branch=explicit)
 
-        # Get supplier price agreements
         supplier_prices = []
         for sp in product.supplier_prices:
             supplier_prices.append({
@@ -2961,9 +3265,9 @@ class AITools:
                 "agreed_price": money_str(sp.agreed_price),
                 "valid_to": sp.valid_to.isoformat() if sp.valid_to else None
             })
-            
+
         cat_path, top_group = self._category_path_and_group(product)
-        return {
+        payload = {
             "product_id": product.id,
             "name": product.name,
             "sku": getattr(product, "sku", None),
@@ -2980,45 +3284,57 @@ class AITools:
             "reorder_quantity": product.reorder_quantity or 0,
             "reorder_enabled": product.reorder_enabled,
             "tax_rate": float(product.tax_rate or 0),
-            "supplier_prices": supplier_prices
+            "supplier_prices": supplier_prices,
         }
-        
-    def suggest_reorder_quantities(self) -> Dict[str, Any]:
-        """Analyze and suggest optimal reorder quantities based on sales trends"""
+        if explicit:
+            payload["branch_id"] = getattr(product, "branch_id", target_bid)
+            if target_bname:
+                payload["branch_name"] = target_bname
+        return payload
+
+    def suggest_reorder_quantities(
+        self,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Analyze and suggest optimal reorder quantities based on sales trends."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Product = self._get_model('Product')
         SaleItem = self._get_model('SaleItem')
         Sale = self._get_model('Sale')
-        
-        # Get low stock items
-        low_stock = self.get_low_stock_items()
-        
+
+        low_stock = self.get_low_stock_items(branch_id=branch_id, branch_name=branch_name, all_branches=all_branches)
+        if low_stock.get("error"):
+            return low_stock
+
         suggestions = []
-        
+        from_date = datetime.utcnow() - timedelta(days=30)
+
         for item in low_stock.get('items', []):
             product_id = item['product_id']
-            
-            # Get 30-day sales velocity
-            from_date = datetime.utcnow() - timedelta(days=30)
-            sales = SaleItem.query.join(Sale).filter(
+            product = self._apply_read_branch_filter(Product.query.filter_by(id=product_id), Product, target_bid, is_all).first()
+            if not product:
+                continue
+            item_bid = getattr(product, "branch_id", target_bid)
+            sale_q = SaleItem.query.join(Sale).filter(
                 SaleItem.product_id == product_id,
                 Sale.date >= from_date,
-                Sale.branch_id == self._branch_id()
-            ).all()
-            
+            )
+            if item_bid is not None:
+                sale_q = sale_q.filter(Sale.branch_id == item_bid)
+            sales = sale_q.all()
+
             total_sold = sum(s.quantity for s in sales)
-            daily_velocity = total_sold / 30 if total_sold > 0 else 0.1  # Minimum 0.1 per day
-            
-            # Calculate suggested quantity based on velocity
-            # Suggest 30 days of stock plus reorder point buffer
-            product = self._branch_filter(Product.query.filter_by(id=product_id), Product).first()
+            daily_velocity = total_sold / 30 if total_sold > 0 else 0.1
             reorder_point = product.reorder_point or 10
-            
             suggested_qty = max(int(daily_velocity * 45), reorder_point * 2)
-            
-            # Round to nearest 10 for practicality
             suggested_qty = ((suggested_qty + 9) // 10) * 10
-            
-            suggestions.append({
+
+            row = {
                 "product_id": product_id,
                 "name": item['name'],
                 "sku": item.get("sku"),
@@ -3029,13 +3345,21 @@ class AITools:
                 "suggested_reorder_qty": suggested_qty,
                 "unit_cost": item['unit_cost'],
                 "estimated_cost": money_str(suggested_qty * money_dec(item['unit_cost']))
-            })
-            
-        return {
+            }
+            if is_all or explicit:
+                row["branch_id"] = item.get("branch_id", item_bid)
+                if item.get("branch_name"):
+                    row["branch_name"] = item["branch_name"]
+            suggestions.append(row)
+
+        out = {
             "analysis_period_days": 30,
             "suggestions": suggestions,
             "total_estimated_cost": money_str(sum((money_dec(s['estimated_cost']) for s in suggestions), Decimal('0')))
         }
+        if is_all or explicit:
+            return self._scope(out, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
+        return out
         
     def get_supplier_price_for_product(self, product_id: int, supplier_id: int) -> Dict[str, Any]:
         """Get supplier price agreement for a product"""
@@ -3073,12 +3397,23 @@ class AITools:
             return {"branch_id": branch_id, "message": "No active branch is available."}
         return {"branch_id": branch.id, "name": branch.name, "code": branch.code, "is_default": bool(branch.is_default)}
 
-    def get_category_summary(self, active_only: bool = True) -> Dict[str, Any]:
+    def get_category_summary(
+        self,
+        active_only: bool = True,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Category, Product, Supplier = self._get_model('Category'), self._get_model('Product'), self._get_model('Supplier')
-        query = self._branch_filter(Category.query, Category)
+        query = self._apply_read_branch_filter(Category.query, Category, target_bid, is_all)
         if active_only:
             query = query.filter_by(is_active=True)
         categories = query.order_by(Category.sort_order.asc(), Category.name.asc()).all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         rows = []
         for category in categories:
             chain, node, seen = [], category, set()
@@ -3087,46 +3422,129 @@ class AITools:
                 chain.append(node.name)
                 node = node.parent
             chain.reverse()
-            rows.append({"id": category.id, "name": category.name,
-                         "parent_id": category.parent_id,
-                         "parent_name": category.parent.name if category.parent else None,
-                         "path": ' / '.join(chain) or category.name,
-                         "top_level_category": chain[0] if chain else category.name,
-                         "depth": max(len(chain) - 1, 0),
-                         "description": category.description,
-                         "is_active": bool(category.is_active), "product_count": self._branch_filter(Product.query.filter_by(category_id=category.id), Product).count(),
-                          "supplier_count": Supplier.query.filter_by(category_id=category.id).count()})
-        return self._scope({"total_categories": len(rows), "categories": rows})
+            c_bid = getattr(category, "branch_id", target_bid)
+            prod_q = Product.query.filter_by(category_id=category.id)
+            if c_bid is not None:
+                prod_q = prod_q.filter(Product.branch_id == c_bid)
+            row = {
+                "id": category.id, "name": category.name,
+                "parent_id": category.parent_id,
+                "parent_name": category.parent.name if category.parent else None,
+                "path": ' / '.join(chain) or category.name,
+                "top_level_category": chain[0] if chain else category.name,
+                "depth": max(len(chain) - 1, 0),
+                "description": category.description,
+                "is_active": bool(category.is_active),
+                "product_count": prod_q.count(),
+                "supplier_count": Supplier.query.filter_by(category_id=category.id).count(),
+            }
+            if is_all or explicit:
+                row["branch_id"] = c_bid
+                if c_bid in bmap:
+                    row["branch_name"] = bmap[c_bid]
+            rows.append(row)
+        return self._scope(
+            {"total_categories": len(rows), "categories": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
-    def get_promotion_summary(self, status: str = "all", limit: int = 20) -> Dict[str, Any]:
+    def get_promotion_summary(
+        self,
+        status: str = "all",
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Promotion, Product = self._get_model('Promotion'), self._get_model('Product')
         now = datetime.utcnow()
-        promotions = Promotion.query.join(Product).filter(Product.branch_id == self._branch_id()).order_by(Promotion.end_date.asc()).limit(self._limit(limit)).all()
+        promo_q = Promotion.query.join(Product)
+        if not is_all and target_bid is not None:
+            promo_q = promo_q.filter(Product.branch_id == target_bid)
+        promotions = promo_q.order_by(Promotion.end_date.asc()).limit(self._limit(limit)).all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         rows = []
         for promo in promotions:
             state = 'active' if promo.start_date <= now <= promo.end_date else ('upcoming' if promo.start_date > now else 'expired')
             if status and status.lower() not in ('all', state):
                 continue
-            rows.append({"id": promo.id, "product_id": promo.product_id, "product_name": promo.product.name if promo.product else None, "sku": getattr(promo.product, "sku", None), "product_code": getattr(promo.product, "product_number", None), "product_number": getattr(promo.product, "product_number", None),
-                         "discount_type": promo.discount_type, "discount_value": money_str(promo.discount_value or 0), "status": state,
-                         "start_date": promo.start_date.isoformat() if promo.start_date else None, "end_date": promo.end_date.isoformat() if promo.end_date else None})
-        return self._scope({"total_promotions": len(rows), "promotions": rows})
+            p_bid = getattr(promo.product, "branch_id", None) if promo.product else None
+            row = {
+                "id": promo.id, "product_id": promo.product_id,
+                "product_name": promo.product.name if promo.product else None,
+                "sku": getattr(promo.product, "sku", None),
+                "product_code": getattr(promo.product, "product_number", None),
+                "product_number": getattr(promo.product, "product_number", None),
+                "discount_type": promo.discount_type, "discount_value": money_str(promo.discount_value or 0),
+                "status": state,
+                "start_date": promo.start_date.isoformat() if promo.start_date else None,
+                "end_date": promo.end_date.isoformat() if promo.end_date else None,
+            }
+            if is_all or explicit:
+                row["branch_id"] = p_bid
+                if p_bid in bmap:
+                    row["branch_name"] = bmap[p_bid]
+            rows.append(row)
+        return self._scope(
+            {"total_promotions": len(rows), "promotions": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
-    def get_customer_summary(self, query: str = None, limit: int = 20) -> Dict[str, Any]:
+    def get_customer_summary(
+        self,
+        query: str = None,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Customer, Debt = self._get_model('Customer'), self._get_model('Debt')
-        customers = self._branch_filter(Customer.query, Customer)
+        customers = self._apply_read_branch_filter(Customer.query, Customer, target_bid, is_all)
         if query:
             pattern = f"%{query.strip()}%"
             customers = customers.filter((Customer.name.ilike(pattern)) | (Customer.phone.ilike(pattern)) | (Customer.email.ilike(pattern)))
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         rows = []
         for customer in customers.order_by(Customer.name.asc()).limit(self._limit(limit)).all():
-            balance = sum((money_dec(debt.balance or 0) for debt in Debt.query.filter_by(customer_id=customer.id, branch_id=self._branch_id()).all()), Decimal('0'))
-            rows.append({"id": customer.id, "name": customer.name, "phone": customer.phone, "email": customer.email, "outstanding_balance": money_str(balance)})
-        return self._scope({"total_customers": len(rows), "customers": rows})
+            c_bid = getattr(customer, "branch_id", target_bid)
+            debt_q = Debt.query.filter_by(customer_id=customer.id)
+            if c_bid is not None:
+                debt_q = debt_q.filter_by(branch_id=c_bid)
+            balance = sum((money_dec(debt.balance or 0) for debt in debt_q.all()), Decimal('0'))
+            row = {"id": customer.id, "name": customer.name, "phone": customer.phone, "email": customer.email, "outstanding_balance": money_str(balance)}
+            if is_all or explicit:
+                row["branch_id"] = c_bid
+                if c_bid in bmap:
+                    row["branch_name"] = bmap[c_bid]
+            rows.append(row)
+        return self._scope(
+            {"total_customers": len(rows), "customers": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
-    def get_debt_summary(self, status: str = "all", limit: int = 20) -> Dict[str, Any]:
+    def get_debt_summary(
+        self,
+        status: str = "all",
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Debt = self._get_model('Debt')
-        debts = self._branch_filter(Debt.query, Debt).order_by(Debt.due_date.asc()).all()
+        debts = self._apply_read_branch_filter(Debt.query, Debt, target_bid, is_all).order_by(Debt.due_date.asc()).all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         rows, totals = [], {"pending": Decimal('0'), "partial": Decimal('0'), "overdue": Decimal('0'), "paid": Decimal('0')}
         now = datetime.utcnow()
         for debt in debts:
@@ -3136,22 +3554,65 @@ class AITools:
             if status and status.lower() not in ('all', state):
                 continue
             if len(rows) < self._limit(limit):
-                rows.append({"id": debt.id, "customer_name": debt.customer.name if debt.customer else 'Unknown', "balance": money_str(debt_balance), "amount": money_str(debt.amount or 0), "status": state, "due_date": debt.due_date.isoformat() if debt.due_date else None})
-        return self._scope({"totals_by_status": {key: money_str(value) for key, value in totals.items()}, "debts": rows})
+                d_bid = getattr(debt, "branch_id", None)
+                row = {
+                    "id": debt.id, "customer_name": debt.customer.name if debt.customer else 'Unknown',
+                    "balance": money_str(debt_balance), "amount": money_str(debt.amount or 0),
+                    "status": state, "due_date": debt.due_date.isoformat() if debt.due_date else None,
+                }
+                if is_all or explicit:
+                    row["branch_id"] = d_bid
+                    if d_bid in bmap:
+                        row["branch_name"] = bmap[d_bid]
+                rows.append(row)
+        return self._scope(
+            {"totals_by_status": {key: money_str(value) for key, value in totals.items()}, "debts": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
-    def get_delivery_summary(self, stage: str = None, priority: str = None, limit: int = 20) -> Dict[str, Any]:
+    def get_delivery_summary(
+        self,
+        stage: str = None,
+        priority: str = None,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
         error = self._delivery_access_error()
         if error:
             return error
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Delivery = self._get_model('Delivery')
-        deliveries = self._active_deliveries()
+        base_deliveries = self._active_deliveries(target_branch_id=target_bid, all_branches=is_all)
+        deliveries = base_deliveries
         if stage: deliveries = deliveries.filter_by(stage=stage)
         if priority: deliveries = deliveries.filter_by(priority=priority)
         items = deliveries.order_by(Delivery.created_at.desc()).limit(self._limit(limit)).all()
         stages = {}
-        for delivery in self._active_deliveries().all(): stages[delivery.stage] = stages.get(delivery.stage, 0) + 1
-        rows = [{"id": d.id, "delivery_number": d.delivery_number, "customer_name": d.customer.name if d.customer else None, "stage": d.stage, "priority": d.priority, "scheduled_at": d.scheduled_at.isoformat() if d.scheduled_at else None} for d in items]
-        return self._scope({"stage_counts": stages, "open_high_priority": sum(1 for d in items if d.priority in ('high', 'urgent') and d.stage not in ('delivered', 'cancelled')), "deliveries": rows})
+        for delivery in base_deliveries.all(): stages[delivery.stage] = stages.get(delivery.stage, 0) + 1
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
+        rows = []
+        for d in items:
+            d_bid = getattr(d, "branch_id", None)
+            row = {
+                "id": d.id, "delivery_number": d.delivery_number,
+                "customer_name": d.customer.name if d.customer else None,
+                "stage": d.stage, "priority": d.priority,
+                "scheduled_at": d.scheduled_at.isoformat() if d.scheduled_at else None,
+            }
+            if is_all or explicit:
+                row["branch_id"] = d_bid
+                if d_bid in bmap:
+                    row["branch_name"] = bmap[d_bid]
+            rows.append(row)
+        return self._scope(
+            {"stage_counts": stages, "open_high_priority": sum(1 for d in items if d.priority in ('high', 'urgent') and d.stage not in ('delivered', 'cancelled')), "deliveries": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
     def _delivery_operations(self):
         if self.models.get('delivery_operations') is not None:
@@ -3173,17 +3634,32 @@ class AITools:
                 return {'success': False, 'error': 'Manager or boss access required'}
         return None
 
-    def _active_deliveries(self):
+    def _active_deliveries(self, target_branch_id: Optional[int] = None, all_branches: bool = False):
         Delivery = self._get_model('Delivery')
-        return self._delivery_operations().active_query(self._branch_filter(Delivery.query, Delivery))
+        if all_branches:
+            q = Delivery.query
+        elif target_branch_id is not None and target_branch_id != self._branch_id():
+            q = Delivery.query.filter(Delivery.branch_id == target_branch_id)
+        else:
+            q = self._branch_filter(Delivery.query, Delivery)
+        return self._delivery_operations().active_query(q)
 
-    def get_delivery_details(self, delivery_id: int) -> Dict[str, Any]:
+    def get_delivery_details(
+        self,
+        delivery_id: int,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         error = self._delivery_access_error()
         if error:
             return error
-        delivery = self._active_deliveries().filter_by(id=delivery_id).first()
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
+        delivery = self._active_deliveries(target_branch_id=target_bid, all_branches=is_all).filter_by(id=delivery_id).first()
         if not delivery:
-            return {'success': False, 'error': 'Delivery not found in the active branch'}
+            return {'success': False, 'error': 'Delivery not found in the active branch' if not explicit else f'Delivery not found in branch {target_bname or target_bid}'}
         operations = self._delivery_operations()
         return self._scope({'delivery_id': delivery.id, 'delivery_number': delivery.delivery_number,
             'stage': delivery.stage, **operations.details(delivery),
@@ -3194,7 +3670,8 @@ class AITools:
             'payment_status': delivery.payment_status,
             'history': [operations.history_item(e) for e in sorted(delivery.events, key=lambda e: e.id)],
             'integration_mode': 'manual_only',
-            'proof_upload': 'Upload real photos/signatures through the secure delivery UI; this tool reads metadata only.'})
+            'proof_upload': 'Upload real photos/signatures through the secure delivery UI; this tool reads metadata only.'},
+            target_bid, branch_name=target_bname, explicit_branch=explicit)
 
     def _delivery_action(self, delivery_id, action, data):
         error = self._delivery_access_error()
@@ -3265,26 +3742,63 @@ class AITools:
     def delete_delivery_record(self, delivery_id: int, confirm: bool = False, reason: str = '') -> Dict[str, Any]:
         return self._delivery_action(delivery_id, 'delete', {'confirm': confirm, 'reason': reason})
 
-    def get_return_exchange_summary(self, mode: str = None, limit: int = 20) -> Dict[str, Any]:
+    def get_return_exchange_summary(
+        self,
+        mode: str = None,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         ReturnExchange, Sale = self._get_model('ReturnExchange'), self._get_model('Sale')
-        query = ReturnExchange.query.join(Sale, ReturnExchange.original_sale_id == Sale.id).filter(Sale.branch_id == self._branch_id())
+        query = ReturnExchange.query.join(Sale, ReturnExchange.original_sale_id == Sale.id)
+        if not is_all and target_bid is not None:
+            query = query.filter(Sale.branch_id == target_bid)
         if mode: query = query.filter(ReturnExchange.mode == mode)
         workflows = query.order_by(ReturnExchange.created_at.desc()).limit(self._limit(limit)).all()
-        rows = [{"workflow_id": w.workflow_id, "mode": w.mode, "return_total": money_str(w.return_total or 0), "exchange_total": money_str(w.exchange_total or 0), "refund_amount": money_str(w.refund_amount or 0), "collected_amount": money_str(w.collected_amount or 0), "created_at": w.created_at.isoformat() if w.created_at else None} for w in workflows]
-        return self._scope({"total_workflows": len(rows), "workflows": rows})
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
+        rows = []
+        for w in workflows:
+            w_bid = getattr(w, "branch_id", None)
+            row = {
+                "workflow_id": w.workflow_id, "mode": w.mode,
+                "return_total": money_str(w.return_total or 0),
+                "exchange_total": money_str(w.exchange_total or 0),
+                "refund_amount": money_str(w.refund_amount or 0),
+                "collected_amount": money_str(w.collected_amount or 0),
+                "created_at": w.created_at.isoformat() if w.created_at else None,
+            }
+            if is_all or explicit:
+                row["branch_id"] = w_bid
+                if w_bid in bmap:
+                    row["branch_name"] = bmap[w_bid]
+            rows.append(row)
+        return self._scope(
+            {"total_workflows": len(rows), "workflows": rows},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
     def get_warehouse_transfer_history(
         self,
         limit: int = 20,
         branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
         query: Optional[str] = None,
         days: Optional[int] = None,
     ) -> Dict[str, Any]:
         Transfer = self._get_model('WarehouseTransfer')
         Branch = self._get_model('Branch')
         q = Transfer.query
-        if branch_id is not None:
-            q = q.filter(Transfer.branch_id == int(branch_id))
+        if branch_id is not None or (branch_name and str(branch_name).strip()):
+            target_bid, is_all, _tbname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+            if berr:
+                return berr
+            if not is_all and target_bid is not None:
+                q = q.filter(Transfer.branch_id == int(target_bid))
         if days is not None:
             try:
                 day_count = max(1, min(int(days), 365))
@@ -3350,17 +3864,31 @@ class AITools:
                 break
         return {"total_transfers": len(rows), "transfers": rows}
 
-    def get_sales_summary(self, days: int = 30, limit: int = 10, all_time: bool = False) -> Dict[str, Any]:
+    def get_sales_summary(
+        self,
+        days: int = 30,
+        limit: int = 10,
+        all_time: bool = False,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Sale = self._get_model('Sale')
         if not isinstance(all_time, bool):
             return {"error": "all_time must be a boolean"}
         try: days = max(1, min(int(days), 365))
         except (TypeError, ValueError): days = 30
-        query = self._branch_filter(Sale.query, Sale)
+        query = self._apply_read_branch_filter(Sale.query, Sale, target_bid, is_all)
         if not all_time:
             query = query.filter(Sale.date >= datetime.utcnow() - timedelta(days=days))
         sales = query.order_by(Sale.date.desc()).all()
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         methods = {}
+        by_branch: Dict[Any, Dict[str, Any]] = {}
         for sale in sales:
             breakdown = None
             try:
@@ -3373,6 +3901,16 @@ class AITools:
             else:
                 method = sale.payment_method or 'unknown'
                 methods[method] = methods.get(method, Decimal('0')) + money_dec(sale.total or 0)
+            if is_all:
+                s_bid = getattr(sale, "branch_id", None)
+                entry = by_branch.setdefault(s_bid, {
+                    "branch_id": s_bid,
+                    "branch_name": bmap.get(s_bid, f"Branch #{s_bid}" if s_bid is not None else "Unassigned"),
+                    "transaction_count": 0,
+                    "total_sales": Decimal('0'),
+                })
+                entry["transaction_count"] += 1
+                entry["total_sales"] += money_dec(sale.total or 0)
         recent = []
         for sale in sales[:self._limit(limit, 10)]:
             breakdown = None
@@ -3380,14 +3918,38 @@ class AITools:
                 breakdown = json.loads(sale.payment_breakdown) if sale.payment_breakdown else None
             except (TypeError, ValueError):
                 breakdown = None
-            recent.append({
+            s_bid = getattr(sale, "branch_id", None)
+            item = {
                 "transaction_id": sale.transaction_id,
                 "total": money_str(sale.total or 0),
                 "payment_method": sale.payment_method,
                 "payment_breakdown": breakdown if isinstance(breakdown, dict) else None,
                 "date": sale.date.isoformat() if sale.date else None,
-            })
-        return self._scope({"period": "all_time" if all_time else "rolling_days", "period_days": None if all_time else days, "transaction_count": len(sales), "total_sales": money_str(sum((money_dec(s.total or 0) for s in sales), Decimal('0'))), "payment_method_totals": {key: money_str(value) for key, value in methods.items()}, "recent_sales": recent})
+            }
+            if is_all or explicit:
+                item["branch_id"] = s_bid
+                if s_bid in bmap:
+                    item["branch_name"] = bmap[s_bid]
+            recent.append(item)
+        payload = {
+            "period": "all_time" if all_time else "rolling_days",
+            "period_days": None if all_time else days,
+            "transaction_count": len(sales),
+            "total_sales": money_str(sum((money_dec(s.total or 0) for s in sales), Decimal('0'))),
+            "payment_method_totals": {key: money_str(value) for key, value in methods.items()},
+            "recent_sales": recent,
+        }
+        if is_all:
+            payload["by_branch"] = [
+                {
+                    "branch_id": v["branch_id"],
+                    "branch_name": v["branch_name"],
+                    "transaction_count": v["transaction_count"],
+                    "total_sales": money_str(v["total_sales"]),
+                }
+                for v in sorted(by_branch.values(), key=lambda x: (-x["total_sales"], str(x["branch_name"])))
+            ]
+        return self._scope(payload, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
         
     # ==================================================================
     # WRITE TOOLS (mutates=True). Pattern: validate all inputs, scope
@@ -4875,6 +5437,138 @@ class AITools:
             "address": b.address, "phone": b.phone,
         } for b in branches]}
 
+    def get_cross_branch_overview(
+        self,
+        days: int = 30,
+        all_time: bool = False,
+        include_inactive: bool = False,
+    ) -> Dict[str, Any]:
+        """Compare live KPIs across all POS branches side-by-side plus company-wide totals."""
+        Branch = self._get_model('Branch')
+        if not Branch:
+            return {"error": "Branch directory is unavailable in this environment."}
+        if not isinstance(all_time, bool):
+            return {"error": "all_time must be a boolean."}
+        try:
+            days_val = max(1, min(int(days or 30), 3650))
+        except (TypeError, ValueError):
+            days_val = 30
+
+        Product = self._get_model('Product')
+        Sale = self._get_model('Sale')
+        Customer = self._get_model('Customer')
+        Debt = self._get_model('Debt')
+        CashierShift = self._get_model('CashierShift')
+
+        bq = Branch.query
+        if not include_inactive:
+            bq = bq.filter(Branch.is_active.is_(True))
+        branches = bq.order_by(Branch.is_default.desc(), Branch.id.asc()).all()
+        active_bid = self._branch_id()
+        since = None if all_time else (datetime.utcnow() - timedelta(days=days_val))
+
+        totals = {
+            "product_count": 0,
+            "total_stock_units": 0,
+            "low_stock_count": 0,
+            "out_of_stock_count": 0,
+            "inventory_retail_value": Decimal('0'),
+            "sales_count": 0,
+            "sales_revenue": Decimal('0'),
+            "customer_count": 0,
+            "outstanding_debt_total": Decimal('0'),
+            "open_shifts_count": 0,
+        }
+        rows = []
+        for br in branches:
+            bid = br.id
+            prod_count = stock_units = low_count = out_count = 0
+            retail_val = Decimal('0')
+            if Product is not None:
+                for p in Product.query.filter_by(branch_id=bid).all():
+                    prod_count += 1
+                    st = int(p.stock or 0)
+                    stock_units += max(st, 0)
+                    if st <= 0:
+                        out_count += 1
+                    if bool(p.reorder_enabled) and st <= max(int(p.reorder_point or 0), 0):
+                        low_count += 1
+                    retail_val += money_dec(p.price or 0) * Decimal(max(st, 0))
+
+            sales_count = 0
+            sales_rev = Decimal('0')
+            if Sale is not None:
+                sq = Sale.query.filter_by(branch_id=bid)
+                if since is not None:
+                    sq = sq.filter(Sale.date >= since)
+                for s in sq.all():
+                    sales_count += 1
+                    sales_rev += money_dec(s.total or 0)
+
+            cust_count = Customer.query.filter_by(branch_id=bid).count() if Customer is not None else 0
+            debt_total = Decimal('0')
+            if Debt is not None:
+                for d in Debt.query.filter_by(branch_id=bid).all():
+                    bal = money_dec(d.balance or 0)
+                    if bal > 0:
+                        debt_total += bal
+
+            open_shifts = (
+                CashierShift.query.filter_by(branch_id=bid, status='open').count()
+                if CashierShift is not None else 0
+            )
+
+            totals["product_count"] += prod_count
+            totals["total_stock_units"] += stock_units
+            totals["low_stock_count"] += low_count
+            totals["out_of_stock_count"] += out_count
+            totals["inventory_retail_value"] += retail_val
+            totals["sales_count"] += sales_count
+            totals["sales_revenue"] += sales_rev
+            totals["customer_count"] += cust_count
+            totals["outstanding_debt_total"] += debt_total
+            totals["open_shifts_count"] += open_shifts
+
+            rows.append({
+                "branch_id": bid,
+                "name": br.name,
+                "code": br.code,
+                "is_default": bool(br.is_default),
+                "is_active": bool(br.is_active),
+                "is_current_active": (bid == active_bid),
+                "product_count": prod_count,
+                "total_stock_units": stock_units,
+                "low_stock_count": low_count,
+                "out_of_stock_count": out_count,
+                "inventory_retail_value": money_str(retail_val),
+                "sales_count": sales_count,
+                "sales_revenue": money_str(sales_rev),
+                "customer_count": cust_count,
+                "outstanding_debt_total": money_str(debt_total),
+                "open_shifts_count": open_shifts,
+            })
+
+        return {
+            "scope": "all_branches",
+            "active_branch_id": active_bid,
+            "period": "all_time" if all_time else "rolling_days",
+            "period_days": None if all_time else days_val,
+            "total_branches": len(rows),
+            "totals": {
+                "product_count": totals["product_count"],
+                "total_stock_units": totals["total_stock_units"],
+                "low_stock_count": totals["low_stock_count"],
+                "out_of_stock_count": totals["out_of_stock_count"],
+                "inventory_retail_value": money_str(totals["inventory_retail_value"]),
+                "sales_count": totals["sales_count"],
+                "sales_revenue": money_str(totals["sales_revenue"]),
+                "customer_count": totals["customer_count"],
+                "outstanding_debt_total": money_str(totals["outstanding_debt_total"]),
+                "open_shifts_count": totals["open_shifts_count"],
+            },
+            "branches": rows,
+        }
+
     def create_branch(self, name: str, code: str, address: str = None,
                       phone: str = None, email: str = None) -> Dict[str, Any]:
         """Create a new branch with a unique code."""
@@ -5032,12 +5726,22 @@ class AITools:
         hh, mm = divmod(total, 60)
         return f"{hh:02d}:{mm:02d}"
 
-    def get_shift_summary(self, status: Optional[str] = None,
-                          start_date: Optional[str] = None,
-                          end_date: Optional[str] = None,
-                          search: Optional[str] = None,
-                          limit: int = 20) -> Dict[str, Any]:
-        """List active-branch cashier shifts with open/closed counts and cash totals."""
+    def get_shift_summary(
+        self,
+        status: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        search: Optional[str] = None,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """List cashier shifts (active branch by default, or any/all branches) with totals."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         shift_ops = self._get_model('shift_operations')
         CashierShift = self._get_model('CashierShift')
         if not shift_ops or not CashierShift:
@@ -5046,7 +5750,6 @@ class AITools:
         scope = trusted_tool_context(self.context)
         actor_role = (scope.get('role') or self.context.get('role') or 'manager').strip().lower()
         actor_user_id = scope.get('user_id') or self.context.get('user_id')
-        branch_id = self._branch_id()
 
         class _ShiftArgs(dict):
             def get(self, key, default=None, type=None):
@@ -5068,14 +5771,14 @@ class AITools:
             'start': (start_date or '').strip(),
             'end': (end_date or '').strip(),
             'q': (search or '').strip(),
-            'scope': 'current',
+            'scope': 'all' if is_all else 'current',
         })
         try:
             data = shift_ops.list_shifts(
                 self.db, self.models,
                 actor_user_id=actor_user_id,
                 actor_role=actor_role,
-                branch_id=branch_id,
+                branch_id=target_bid,
                 args=raw_args,
             )
         except Exception as exc:
@@ -5084,7 +5787,7 @@ class AITools:
         shifts = []
         for item in data.get('items', []):
             dur_sec = int(item.get("duration_seconds") or 0)
-            shifts.append({
+            srow = {
                 "shift_id": item.get("id"),
                 "shift_number": item.get("shift_number"),
                 "username": item.get("username"),
@@ -5110,16 +5813,29 @@ class AITools:
                 "refunds_total": money_str(item.get("refunds_total")) if item.get("refunds_total") is not None else None,
                 "opening_notes": item.get("opening_notes"),
                 "closing_notes": item.get("closing_notes"),
-            })
+            }
+            if is_all or explicit:
+                srow["branch_id"] = item.get("branch_id")
+                srow["branch_name"] = item.get("branch_name")
+            shifts.append(srow)
         return self._scope({
             "summary": data.get("summary", {}),
             "total_shifts": data.get("total", len(shifts)),
             "shifts": shifts,
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
-    def get_shift_details(self, shift_id: Optional[int] = None,
-                          shift_number: Optional[str] = None) -> Dict[str, Any]:
+    def get_shift_details(
+        self,
+        shift_id: Optional[int] = None,
+        shift_number: Optional[str] = None,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Get detailed financials and recent transactions for a specific cashier shift."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         shift_ops = self._get_model('shift_operations')
         CashierShift = self._get_model('CashierShift')
         if not shift_ops or not CashierShift:
@@ -5127,13 +5843,13 @@ class AITools:
         if shift_id is None and not (shift_number or '').strip():
             return {"error": "Provide shift_id or shift_number."}
 
-        query = self._branch_filter(CashierShift.query, CashierShift)
+        query = self._apply_read_branch_filter(CashierShift.query, CashierShift, target_bid, is_all)
         if shift_id is not None:
             shift = query.filter(CashierShift.id == int(shift_id)).first()
         else:
             shift = query.filter(CashierShift.shift_number.ilike(shift_number.strip())).first()
         if not shift:
-            return {"error": "Shift not found in the active branch."}
+            return {"error": "Shift not found in the active branch." if not explicit else f"Shift not found in branch {target_bname or target_bid}."}
 
         data = shift_ops.serialize_shift(
             self.db, self.models, shift,
@@ -5173,7 +5889,7 @@ class AITools:
             "closing_notes": data.get("closing_notes"),
             "recent_sales_count": len(data.get("sales") or []),
             "recent_returns_count": len(data.get("returns") or []),
-        })
+        }, target_bid, branch_name=target_bname, explicit_branch=explicit)
 
     def get_employee_shift_kpi(
         self,
@@ -5184,8 +5900,15 @@ class AITools:
         expected_end_time: Optional[str] = None,
         expected_shift_hours: float = 8.0,
         grace_minutes: int = 10,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
     ) -> Dict[str, Any]:
         """Calculate employee shift attendance, punctuality, working conditions, and KPIs."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         shift_ops = self._get_model('shift_operations')
         CashierShift = self._get_model('CashierShift')
         if not shift_ops or not CashierShift:
@@ -5214,7 +5937,6 @@ class AITools:
         scope = trusted_tool_context(self.context)
         actor_role = (scope.get('role') or self.context.get('role') or 'manager').strip().lower()
         actor_user_id = scope.get('user_id') or self.context.get('user_id')
-        branch_id = self._branch_id()
 
         class _ShiftArgs(dict):
             def get(self, key, default=None, type=None):
@@ -5237,14 +5959,14 @@ class AITools:
                 'start': (start_date or '').strip(),
                 'end': (end_date or '').strip(),
                 'q': '',
-                'scope': 'current',
+                'scope': 'all' if is_all else 'current',
             })
             try:
                 page_data = shift_ops.list_shifts(
                     self.db, self.models,
                     actor_user_id=actor_user_id,
                     actor_role=actor_role,
-                    branch_id=branch_id,
+                    branch_id=target_bid,
                     args=raw_args,
                 )
             except Exception as exc:
@@ -5547,7 +6269,7 @@ class AITools:
                 'cash_accuracy_rate_pct': overall_cash_acc,
             },
             'employees': employees_out,
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
     def get_ledger_status(self) -> Dict[str, Any]:
         """Check accrual accounting activation status, dates, currency, and ledger counts."""
@@ -5573,10 +6295,15 @@ class AITools:
             "fixed_assets_count": fixed_assets_count,
         })
 
-    def get_financial_statement(self, statement_type: str,
-                                start_date: Optional[str] = None,
-                                end_date: Optional[str] = None,
-                                branch_only: bool = True) -> Dict[str, Any]:
+    def get_financial_statement(
+        self,
+        statement_type: str,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        branch_only: bool = True,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Generate Profit & Loss, Balance Sheet, or Trial Balance from accrual accounting."""
         acct = self._get_model('accounting')
         if not acct:
@@ -5586,10 +6313,14 @@ class AITools:
             return {"error": "statement_type must be 'profit-loss', 'balance-sheet', or 'trial-balance'."}
         if acct.config() is None:
             return {"error": "Accrual accounting is not activated yet. Activate it in the Accounting tab first."}
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
         try:
             location_id = None
-            if branch_only and self._branch_id() is not None:
-                loc = acct.location(self._branch_id())
+            if (explicit or branch_only) and not is_all and target_bid is not None:
+                loc = acct.location(target_bid)
                 if loc is not None:
                     location_id = loc.id
             stmt = acct.statement(kind, location_id=location_id, start=start_date, end=end_date)
@@ -5598,27 +6329,36 @@ class AITools:
         return self._scope({
             "statement_type": stmt.get("kind"),
             "title": stmt.get("title"),
-            "scope": "active_branch" if location_id is not None else "company_wide",
+            "scope": "branch" if (explicit and location_id is not None) else ("active_branch" if location_id is not None else "company_wide"),
             "currency": stmt.get("currency"),
             "start_date": stmt.get("start"),
             "end_date": stmt.get("end"),
             "totals": stmt.get("totals", {}),
             "rows": stmt.get("rows", []),
-        })
+        }, target_bid, all_branches=(location_id is None and not branch_only), branch_name=target_bname, explicit_branch=explicit)
 
-    def get_fifo_inventory_valuation(self, search: Optional[str] = None,
-                                     branch_only: bool = True,
-                                     limit: int = 25) -> Dict[str, Any]:
+    def get_fifo_inventory_valuation(
+        self,
+        search: Optional[str] = None,
+        branch_only: bool = True,
+        limit: int = 25,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Read FIFO inventory valuation totals and product layers from accrual accounting."""
         acct = self._get_model('accounting')
         if not acct:
             return {"error": "Accrual accounting service is unavailable in this environment."}
         if acct.config() is None:
             return {"error": "Accrual accounting is not activated yet. Activate it in the Accounting tab first."}
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
         try:
             location_id = None
-            if branch_only and self._branch_id() is not None:
-                loc = acct.location(self._branch_id())
+            if (explicit or branch_only) and not is_all and target_bid is not None:
+                loc = acct.location(target_bid)
                 if loc is not None:
                     location_id = loc.id
             report = acct.inventory_report(
@@ -5629,43 +6369,63 @@ class AITools:
         except Exception as exc:
             return {"error": str(exc)}
         return self._scope({
-            "scope": "active_branch" if location_id is not None else "company_wide",
+            "scope": "branch" if (explicit and location_id is not None) else ("active_branch" if location_id is not None else "company_wide"),
             "total_quantity": report.get("total_quantity", 0),
             "total_value": report.get("total_value", "0.00"),
             "returned_items": len(report.get("items", [])),
             "has_more": bool(report.get("has_more")),
             "items": report.get("items", []),
-        })
+        }, target_bid, all_branches=(location_id is None and not branch_only), branch_name=target_bname, explicit_branch=explicit)
 
-    def get_inventory_reminders(self, limit: int = 50) -> Dict[str, Any]:
-        """Get active-branch per-item MOQ low-stock reminders and daily email status."""
+    def get_inventory_reminders(
+        self,
+        limit: int = 50,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
+    ) -> Dict[str, Any]:
+        """Get per-item MOQ low-stock reminders (active branch by default, or any/all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         reminders = self._get_model('inventory_reminders')
         if not reminders:
             return {"error": "Inventory MOQ reminder service is unavailable in this environment."}
-        data = reminders.payload(self._branch_id())
+        data = reminders.payload(None if is_all else target_bid)
         items = data.get('items', [])[:self._limit(limit, default=50)]
         return self._scope({
             "summary": data.get("summary", {}),
             "email": data.get("email", {}),
             "returned_items": len(items),
             "items": items,
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
-    def compare_branch_catalogs(self, comparison_branch_ids: Optional[List[int]] = None,
-                                filter_mode: str = "all",
-                                limit: int = 30) -> Dict[str, Any]:
-        """Compare active branch catalog against other active branches (Difference Monitor)."""
+    def compare_branch_catalogs(
+        self,
+        comparison_branch_ids: Optional[List[int]] = None,
+        filter_mode: str = "all",
+        limit: int = 30,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Compare a target branch's catalog (active by default, or specified) against other branches."""
         import catalog_differences
         Branch = self._get_model('Branch')
         Product = self._get_model('Product')
         if not Branch or not Product:
             return {"error": "Branch or Product models are unavailable."}
-        target_id = self._branch_id()
+        target_id, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        if is_all:
+            target_id = self._branch_id()
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         if target_id is None:
             return {"error": "No active branch selected for catalog comparison."}
         target_branch = self.db.session.get(Branch, target_id)
         if not target_branch:
-            return {"error": "Active branch not found."}
+            return {"error": "Target branch not found."}
 
         if comparison_branch_ids:
             comp_ids = [int(bid) for bid in comparison_branch_ids if int(bid) != target_id]
@@ -5686,7 +6446,7 @@ class AITools:
                 "counts": {},
                 "summary": {"missing_from_target": 0, "missing_from_comparisons": 0, "needs_review": 0},
                 "differences": [],
-            })
+            }, target_id, branch_name=target_branch.name, explicit_branch=explicit)
 
         branch_ids = [target_id] + [b.id for b in comp_branches]
         branch_names = {target_id: target_branch.name, **{b.id: b.name for b in comp_branches}}
@@ -5722,24 +6482,32 @@ class AITools:
             "filter_mode": mode,
             "total_matching_differences": len(filtered),
             "differences": formatted_diffs,
-        })
+        }, target_id, branch_name=target_branch.name, explicit_branch=explicit)
 
-    def get_catalog_version_history(self, scope: Optional[str] = None,
-                                    limit: int = 20) -> Dict[str, Any]:
+    def get_catalog_version_history(
+        self,
+        scope: Optional[str] = None,
+        limit: int = 20,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """List recent bulk catalog import and rollback version-control commits."""
         CatalogCommit = self._get_model('CatalogCommit')
         if not CatalogCommit:
             return {"error": "Catalog version history is unavailable in this environment."}
-        branch_id = self._branch_id()
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         query = CatalogCommit.query
         scope_clean = (scope or '').strip().lower()
         if scope_clean in ('current', 'all'):
             query = query.filter(CatalogCommit.scope == scope_clean)
-            if scope_clean == 'current' and branch_id is not None:
-                query = query.filter(CatalogCommit.branch_id == branch_id)
-        elif branch_id is not None:
+            if scope_clean == 'current' and not is_all and target_bid is not None:
+                query = query.filter(CatalogCommit.branch_id == target_bid)
+        elif not is_all and target_bid is not None:
             query = query.filter(
-                or_(CatalogCommit.branch_id == branch_id, CatalogCommit.scope == 'all')
+                or_(CatalogCommit.branch_id == target_bid, CatalogCommit.scope == 'all')
             )
         rows = query.order_by(CatalogCommit.id.desc()).limit(self._limit(limit, default=20)).all()
         commits = []
@@ -5763,7 +6531,7 @@ class AITools:
         return self._scope({
             "total_commits": len(commits),
             "commits": commits,
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
     def get_goods_receipts(self, po_id: Optional[int] = None,
                            po_number: Optional[str] = None,
@@ -5840,13 +6608,21 @@ class AITools:
             "invoices": invoices,
         }
 
-    def get_receipt_profile(self, branch_id: Optional[int] = None) -> Dict[str, Any]:
+    def get_receipt_profile(
+        self,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Read a branch's receipt customization profile and paper size."""
         Branch = self._get_model('Branch')
         profile_fn = self._get_model('get_branch_receipt_profile')
         if not Branch or not callable(profile_fn):
             return {"error": "Receipt profile lookup is unavailable in this environment."}
-        target_id = int(branch_id) if branch_id is not None else self._branch_id()
+        target_id, is_all, _tbname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        if is_all:
+            target_id = self._branch_id()
         if target_id is None:
             return {"error": "No branch specified or active."}
         branch = self.db.session.get(Branch, target_id)
@@ -5863,13 +6639,21 @@ class AITools:
             "receipt_customization": profile.get("receipt_customization", {}),
         }
 
-    def get_label_profiles(self, branch_id: Optional[int] = None) -> Dict[str, Any]:
+    def get_label_profiles(
+        self,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Read a branch's barcode label printing profiles and default layout."""
         Branch = self._get_model('Branch')
         snapshot_fn = self._get_model('get_label_profiles_snapshot')
         if not Branch or not callable(snapshot_fn):
             return {"error": "Label profile lookup is unavailable in this environment."}
-        target_id = int(branch_id) if branch_id is not None else self._branch_id()
+        target_id, is_all, _tbname, berr = self._resolve_read_branch(branch_id, branch_name, False)
+        if berr:
+            return berr
+        if is_all:
+            target_id = self._branch_id()
         if target_id is None:
             return {"error": "No branch specified or active."}
         branch = self.db.session.get(Branch, target_id)
@@ -6000,14 +6784,31 @@ class AITools:
         sort_by: Optional[str] = None,
         sort_dir: str = "desc",
         limit: int = 30,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
     ) -> Dict[str, Any]:
-        """Flexible branch-scoped search, filter, sort, and summary across POS entities."""
+        """Flexible search, filter, sort, and summary across POS entities (active, target, or all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         ent = str(entity or "").strip().lower()
         cap = max(1, min(int(limit or 30), 100))
         term = str(search or "").strip().lower()
         status_filter = str(status or "").strip().lower()
         cat_filter = str(category or "").strip().lower()
         reverse = str(sort_dir or "desc").strip().lower() != "asc"
+
+        def _attach_branch(row: Dict[str, Any], obj: Any) -> Dict[str, Any]:
+            if is_all or explicit:
+                obid = getattr(obj, "branch_id", None)
+                if obid is not None:
+                    row["branch_id"] = obid
+                    if obid in bmap:
+                        row["branch_name"] = bmap[obid]
+            return row
 
         start_dt = end_dt = None
         if date_from and str(date_from).strip():
@@ -6045,7 +6846,7 @@ class AITools:
             Model = self._get_model("Product")
             if not Model:
                 return {"error": "Product model unavailable."}
-            items = self._branch_filter(Model.query, Model).all()
+            items = self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all()
             value_key = "price"
             for p in items:
                 p_status = "out_of_stock" if (p.stock or 0) <= 0 else ("low_stock" if p.reorder_enabled and (p.stock or 0) <= (p.reorder_point or 0) else "ok")
@@ -6056,24 +6857,24 @@ class AITools:
                     continue
                 if cat_filter and cat_filter not in str(p.category or "").lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": p.id, "product_id": p.id, "name": p.name, "sku": p.sku,
                     "product_number": p.product_number, "barcode": p.barcode,
                     "category": p.category, "unit": getattr(p, "unit", None),
                     "stock": int(p.stock or 0), "price": float(p.price or 0),
                     "cost": float(p.cost or 0), "reorder_point": int(p.reorder_point or 0),
                     "reorder_enabled": bool(p.reorder_enabled), "status": p_status,
-                })
+                }, p))
         elif ent == "categories":
             Model = self._get_model("Category")
             if not Model:
                 return {"error": "Category model unavailable."}
-            items = self._branch_filter(Model.query, Model).all()
+            items = self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all()
             value_key = "id"
             for c in items:
                 if term and term not in f"{c.name or ''} {getattr(c, 'description', '') or ''}".lower():
                     continue
-                rows_out.append({"id": c.id, "name": c.name, "parent_id": getattr(c, "parent_id", None)})
+                rows_out.append(_attach_branch({"id": c.id, "name": c.name, "parent_id": getattr(c, "parent_id", None)}, c))
         elif ent == "units":
             Model = self._get_model("Unit")
             if not Model:
@@ -6164,7 +6965,7 @@ class AITools:
             if not Model:
                 return {"error": "Sale model unavailable."}
             value_key = "total"
-            for s in self._branch_filter(Model.query, Model).all():
+            for s in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(s.date):
                     continue
                 pm = str(getattr(s, "payment_method", "") or "").lower()
@@ -6173,33 +6974,33 @@ class AITools:
                 hay = f"{s.transaction_id or ''} {pm}".lower()
                 if term and term not in hay:
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": s.id, "transaction_id": s.transaction_id, "total": float(s.total or 0),
                     "subtotal": float(getattr(s, "subtotal", 0) or 0),
                     "discount": float(getattr(s, "discount", 0) or 0),
                     "payment_method": getattr(s, "payment_method", None),
                     "created_at": s.date.isoformat() if s.date else None,
-                })
+                }, s))
         elif ent == "customers":
             Model = self._get_model("Customer")
             if not Model:
                 return {"error": "Customer model unavailable."}
             value_key = "id"
-            for c in self._branch_filter(Model.query, Model).all():
+            for c in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 hay = f"{c.name or ''} {c.phone or ''} {c.email or ''} {c.address or ''}".lower()
                 if term and term not in hay:
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": c.id, "name": c.name, "phone": c.phone,
                     "email": c.email, "address": c.address,
                     "created_at": c.created_at.isoformat() if getattr(c, "created_at", None) else None,
-                })
+                }, c))
         elif ent == "debts":
             Model = self._get_model("Debt")
             if not Model:
                 return {"error": "Debt model unavailable."}
             value_key = "balance"
-            for d in self._branch_filter(Model.query, Model).all():
+            for d in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(getattr(d, "date", None)):
                     continue
                 if status_filter and status_filter != str(d.status or "").lower():
@@ -6207,18 +7008,18 @@ class AITools:
                 cname = d.customer.name if getattr(d, "customer", None) else ""
                 if term and term not in f"{cname} {d.notes or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": d.id, "customer_id": d.customer_id, "customer_name": cname,
                     "amount": float(d.amount or 0), "balance": float(d.balance or 0),
                     "status": d.status, "due_date": d.due_date.isoformat() if getattr(d, "due_date", None) else None,
                     "created_at": d.date.isoformat() if getattr(d, "date", None) else None,
-                })
+                }, d))
         elif ent == "deliveries":
             Model = self._get_model("Delivery")
             if not Model:
                 return {"error": "Delivery model unavailable."}
             value_key = "delivery_fee"
-            for d in self._branch_filter(Model.query, Model).all():
+            for d in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(getattr(d, "created_at", None)):
                     continue
                 if status_filter and status_filter != str(d.stage or "").lower():
@@ -6226,109 +7027,109 @@ class AITools:
                 hay = f"{d.delivery_number or ''} {d.recipient_name or ''} {d.recipient_phone or ''} {d.stage or ''}".lower()
                 if term and term not in hay:
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": d.id, "delivery_number": d.delivery_number,
                     "recipient_name": d.recipient_name, "stage": d.stage,
                     "priority": getattr(d, "priority", None),
                     "delivery_fee": float(getattr(d, "delivery_fee", 0) or 0),
                     "created_at": d.created_at.isoformat() if getattr(d, "created_at", None) else None,
-                })
+                }, d))
         elif ent == "promotions":
             Model = self._get_model("Promotion")
             Product = self._get_model("Product")
             if not Model:
                 return {"error": "Promotion model unavailable."}
             value_key = "discount_value"
-            branch_pids = {p.id: p.name for p in self._branch_filter(Product.query, Product).all()} if Product else {}
+            branch_prods = {p.id: p for p in self._apply_read_branch_filter(Product.query, Product, target_bid, is_all).all()} if Product else {}
             for pr in Model.query.all():
-                if Product and pr.product_id not in branch_pids:
+                if Product and pr.product_id not in branch_prods:
                     continue
-                pname = branch_pids.get(pr.product_id, f"Product #{pr.product_id}")
+                prod_obj = branch_prods.get(pr.product_id)
+                pname = prod_obj.name if prod_obj else f"Product #{pr.product_id}"
                 if term and term not in f"{pname} {pr.discount_type or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": pr.id, "product_id": pr.product_id, "product_name": pname,
                     "discount_type": pr.discount_type, "discount_value": float(pr.discount_value or 0),
                     "start_date": pr.start_date.isoformat() if pr.start_date else None,
                     "end_date": pr.end_date.isoformat() if pr.end_date else None,
-                })
+                }, prod_obj or pr))
         elif ent == "coupons":
             Model = self._get_model("Coupon")
             if not Model:
                 return {"error": "Coupon model unavailable."}
             value_key = "discount_value"
             q = Model.query
-            bid = self._branch_id()
-            if bid is not None:
-                q = q.filter(or_(Model.branch_id == bid, Model.branch_id.is_(None)))
+            if not is_all and target_bid is not None:
+                q = q.filter(or_(Model.branch_id == target_bid, Model.branch_id.is_(None)))
             for cp in q.all():
                 c_status = "active" if cp.is_active else "inactive"
                 if status_filter and status_filter != c_status:
                     continue
                 if term and term not in f"{cp.code or ''} {cp.name or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": cp.id, "code": cp.code, "name": cp.name,
                     "discount_type": cp.discount_type, "discount_value": float(cp.discount_value or 0),
                     "used_count": int(cp.used_count or 0), "usage_limit": cp.usage_limit,
                     "is_active": bool(cp.is_active), "status": c_status,
                     "created_at": cp.created_at.isoformat() if cp.created_at else None,
-                })
+                }, cp))
         elif ent == "returns":
             Model = self._get_model("ReturnExchange")
             if not Model:
                 return {"error": "ReturnExchange model unavailable."}
             value_key = "refund_amount"
-            for r in self._branch_filter(Model.query, Model).all():
+            for r in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(getattr(r, "created_at", None)):
                     continue
                 if status_filter and status_filter != str(getattr(r, "mode", "") or "").lower():
                     continue
                 if term and term not in f"{getattr(r, 'workflow_id', '') or ''} {getattr(r, 'reason', '') or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": r.id, "workflow_id": getattr(r, "workflow_id", None),
                     "mode": getattr(r, "mode", None), "refund_amount": float(getattr(r, "refund_amount", 0) or 0),
                     "reason": getattr(r, "reason", None),
                     "created_at": r.created_at.isoformat() if getattr(r, "created_at", None) else None,
-                })
+                }, r))
         elif ent == "shifts":
             Model = self._get_model("CashierShift")
             if not Model:
                 return {"error": "CashierShift model unavailable."}
             value_key = "opening_cash"
-            for sh in self._branch_filter(Model.query, Model).all():
+            for sh in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(getattr(sh, "opened_at", None)):
                     continue
                 if status_filter and status_filter != str(sh.status or "").lower():
                     continue
                 if term and term not in f"{sh.shift_number or ''} {sh.notes or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": sh.id, "shift_number": sh.shift_number, "status": sh.status,
                     "user_id": sh.user_id, "opening_cash": float(getattr(sh, "opening_cash", 0) or 0),
                     "closing_cash": float(sh.closing_cash) if getattr(sh, "closing_cash", None) is not None else None,
                     "created_at": sh.opened_at.isoformat() if getattr(sh, "opened_at", None) else None,
-                })
+                }, sh))
         elif ent == "stock_movements":
             Model = self._get_model("StockMovement")
             if not Model:
                 return {"error": "StockMovement model unavailable."}
             value_key = "quantity_change"
-            for sm in self._branch_filter(Model.query, Model).all():
+            for sm in self._apply_read_branch_filter(Model.query, Model, target_bid, is_all).all():
                 if not _date_in_range(getattr(sm, "created_at", None)):
                     continue
                 if status_filter and status_filter != str(getattr(sm, "movement_type", "") or "").lower():
                     continue
                 if term and term not in f"{getattr(sm, 'movement_type', '') or ''} {getattr(sm, 'notes', '') or ''}".lower():
                     continue
-                rows_out.append({
+                rows_out.append(_attach_branch({
                     "id": sm.id, "product_id": sm.product_id,
                     "movement_type": getattr(sm, "movement_type", None),
                     "quantity_change": int(getattr(sm, "quantity_change", 0) or 0),
                     "notes": getattr(sm, "notes", None),
                     "created_at": sm.created_at.isoformat() if getattr(sm, "created_at", None) else None,
-                })
+                }, sm))
         else:
             return {"error": f"Unsupported entity '{entity}'."}
 
@@ -6377,7 +7178,7 @@ class AITools:
             "shown": min(len(rows_out), cap),
             "summary": summary,
             "records": rows_out[:cap],
-        })
+        }, target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit)
 
     def bulk_update_products(
         self,
@@ -6620,19 +7421,26 @@ class AITools:
         status: str = "all",
         search: Optional[str] = None,
         limit: int = 50,
+        branch_id: Optional[int] = None,
+        branch_name: Optional[str] = None,
+        all_branches: bool = False,
     ) -> Dict[str, Any]:
-        """List active-branch coupons filtered by status and search."""
+        """List coupons filtered by status and search (active, target, or all branches)."""
+        target_bid, is_all, target_bname, berr = self._resolve_read_branch(branch_id, branch_name, all_branches)
+        if berr:
+            return berr
+        explicit = branch_id is not None or bool(branch_name and str(branch_name).strip())
         Coupon = self._get_model("Coupon")
         if not Coupon:
             return {"error": "Coupon management is unavailable in this environment."}
         q = Coupon.query
-        bid = self._branch_id()
-        if bid is not None:
-            q = q.filter(or_(Coupon.branch_id == bid, Coupon.branch_id.is_(None)))
+        if not is_all and target_bid is not None:
+            q = q.filter(or_(Coupon.branch_id == target_bid, Coupon.branch_id.is_(None)))
         now = datetime.now(pytz.timezone("Asia/Yangon")).replace(tzinfo=None)
         st = str(status or "all").strip().lower()
         term = str(search or "").strip().lower()
         cap = max(1, min(int(limit or 50), 100))
+        bmap = self._branch_name_map() if (is_all or explicit) else {}
         out = []
         for c in q.order_by(Coupon.id.desc()).all():
             is_expired = bool(c.end_date and c.end_date < now)
@@ -6642,7 +7450,7 @@ class AITools:
                 continue
             if term and term not in f"{c.code or ''} {c.name or ''}".lower():
                 continue
-            out.append({
+            row = {
                 "id": c.id,
                 "code": c.code,
                 "name": c.name,
@@ -6656,8 +7464,16 @@ class AITools:
                 "min_subtotal": money_plain(c.min_subtotal or 0),
                 "start_date": c.start_date.isoformat() if c.start_date else None,
                 "end_date": c.end_date.isoformat() if c.end_date else None,
-            })
-        return self._scope({"total_coupons": len(out), "coupons": out[:cap]})
+            }
+            if is_all or explicit:
+                cbid = getattr(c, "branch_id", None)
+                row["branch_id"] = cbid
+                row["branch_name"] = bmap.get(cbid, "All Branches") if cbid is not None else "All Branches"
+            out.append(row)
+        return self._scope(
+            {"total_coupons": len(out), "coupons": out[:cap]},
+            target_bid, all_branches=is_all, branch_name=target_bname, explicit_branch=explicit,
+        )
 
     def create_coupon(
         self,

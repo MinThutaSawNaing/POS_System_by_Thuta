@@ -311,6 +311,15 @@ Compare the active branch's product catalog against other active branches (Diffe
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum difference rows to return (default: 30)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -1246,6 +1255,15 @@ List recent bulk catalog import and rollback version-control commits (mini versi
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum commits to return (default: 20)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -1268,6 +1286,20 @@ List categories and their active-branch product and supplier counts.
     "active_only": {
       "type": "boolean",
       "description": "Only active categories when true."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1305,6 +1337,55 @@ List active-branch coupons filtered by status (active, inactive, expired, all) a
       "minimum": 1,
       "maximum": 100,
       "description": "Max coupons to return (default 50)."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
+    }
+  },
+  "required": []
+}
+```
+
+## `get_cross_branch_overview`
+
+Compare all POS branches side-by-side in one call: product counts, total stock units, low/out-of-stock counts, inventory retail value, sales count & revenue for the period, customer counts, outstanding debt totals, and open shifts, plus company-wide totals.
+
+- Category: `system`
+- Mutates data: `False`
+
+### Arguments
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "days": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3650,
+      "default": 30,
+      "description": "Rolling days for sales metrics (default 30; ignored when all_time=true)."
+    },
+    "all_time": {
+      "type": "boolean",
+      "default": false,
+      "description": "If true, compute all-time sales totals per branch instead of rolling days."
+    },
+    "include_inactive": {
+      "type": "boolean",
+      "default": false,
+      "description": "Include deactivated branches when true (default false)."
     }
   },
   "required": []
@@ -1347,6 +1428,20 @@ Find active-branch customers and their outstanding debt balances.
     "limit": {
       "type": "integer",
       "description": "Maximum results, 1 to 100."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1372,6 +1467,20 @@ Summarize active-branch customer debts, overdue balances, and aging status.
     "limit": {
       "type": "integer",
       "description": "Maximum debt records, 1 to 100."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1397,6 +1506,15 @@ Read active-branch delivery carrier, proof metadata, history and COD ledger. No 
     "delivery_id": {
       "type": "integer",
       "minimum": 1
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": [
@@ -1433,6 +1551,20 @@ Summarize active-branch deliveries by stage and show open delivery work.
     "limit": {
       "type": "integer",
       "description": "Maximum results, 1 to 100."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1498,6 +1630,20 @@ Calculate employee shift attendance, punctuality (on-time vs late clock-ins and 
       "minimum": 0,
       "maximum": 120,
       "description": "Grace window in minutes before a clock-in is marked late or clock-out marked early (default: 10)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   },
   "required": []
@@ -1530,6 +1676,15 @@ Read live FIFO accounting inventory valuation (total quantity, total cost value,
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum product rows to return (default: 25)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -1569,6 +1724,15 @@ Read a live accrual accounting statement: profit-loss (Income Statement/P&L), ba
     "branch_only": {
       "type": "boolean",
       "description": "If true (default), filter to the active branch; if false, show company-wide totals"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": [
@@ -1628,6 +1792,20 @@ Get active-branch per-item MOQ low-stock reminders, out-of-stock summary, and da
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum reminder items to return (default: 50)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   },
   "required": []
@@ -1658,6 +1836,20 @@ Get the current inventory status for all products or a specific product. Returns
     "low_stock_only": {
       "type": "boolean",
       "description": "If true, only returns products with stock at or below reorder point."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1680,6 +1872,10 @@ Read a branch's barcode label printing profiles (mm size, columns, gaps, offsets
       "type": "integer",
       "minimum": 1,
       "description": "Branch ID (defaults to active)."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -1755,7 +1951,22 @@ Get a list of all products that are low on stock (at or below reorder point) or 
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
+    }
+  }
 }
 ```
 
@@ -1791,6 +2002,15 @@ Get detailed information about a specific product including stock, pricing, and 
     "product_number": {
       "type": "string",
       "description": "Alias for product_code."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   }
 }
@@ -1816,6 +2036,20 @@ List active-branch promotions, optionally filtered to active, upcoming, or expir
     "limit": {
       "type": "integer",
       "description": "Maximum results, 1 to 100."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1930,6 +2164,10 @@ Read the active branch's (or a specified branch's) receipt customization profile
       "type": "integer",
       "minimum": 1,
       "description": "Optional branch ID (defaults to active branch)"
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -1956,6 +2194,20 @@ List recent active-branch returns and exchanges with refund and collection total
     "limit": {
       "type": "integer",
       "description": "Maximum results, 1 to 100."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -1991,6 +2243,20 @@ Summarize active-branch sales totals, transaction count, payment methods, and re
       "type": "boolean",
       "default": false,
       "description": "True summarizes all recorded active-branch sales; overrides days."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -2031,6 +2297,20 @@ Rank identifiable active-branch best-selling products by gross units sold. Missi
       "type": "boolean",
       "default": false,
       "description": "Set true for all recorded sales in the active branch; overrides days."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   }
 }
@@ -2057,6 +2337,15 @@ Get detailed financials, shift duration, clock-in/clock-out times, cash received
     "shift_number": {
       "type": "string",
       "description": "Shift number (e.g. SHF-20261209-001)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -2102,6 +2391,20 @@ List cashier shifts in the active branch with open/closed counts, clock-in/clock
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum shifts to return (default: 20)"
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   },
   "required": []
@@ -2278,6 +2581,10 @@ List recent warehouse-to-stock transfers with WT- refs, batch IDs, and historica
       "minimum": 1,
       "maximum": 365,
       "description": "Rolling UTC days."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
     }
   },
   "required": []
@@ -2527,6 +2834,20 @@ Flexible branch-scoped query, filter, sort, and summary aggregation across any P
       "minimum": 1,
       "maximum": 100,
       "description": "Maximum rows to return (default 30)."
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   },
   "required": [
@@ -2988,6 +3309,20 @@ Search products in the active branch by exact case-insensitive SKU or product co
       "minimum": 1,
       "maximum": 100,
       "default": 10
+    },
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
     }
   },
   "required": [
@@ -3155,7 +3490,22 @@ Analyze inventory and sales trends to suggest optimal reorder quantities for low
 ```json
 {
   "type": "object",
-  "properties": {}
+  "properties": {
+    "branch_id": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Target branch ID."
+    },
+    "branch_name": {
+      "type": "string",
+      "description": "Target branch name or code."
+    },
+    "all_branches": {
+      "type": "boolean",
+      "default": false,
+      "description": "Query all branches."
+    }
+  }
 }
 ```
 

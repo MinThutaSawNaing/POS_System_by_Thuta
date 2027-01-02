@@ -49,7 +49,7 @@ _CURRENCY_NOISE = ('mmk', 'usd', 'thb', 'kyat', 'ks', '$', '\u20ac', '\u00a3', '
 _INT_TO_STR_FIELDS = frozenset({
     'barcode', 'sku', 'product_number', 'product_code', 'code', 'phone',
     'po_number', 'delivery_number', 'transaction_id', 'supplier_reference',
-    'query', 'search', 'reference', 'tracking_code', 'payee',
+    'query', 'search', 'reference', 'tracking_code', 'payee', 'branch_name',
 })
 
 # Harmless parameter-name synonyms models frequently produce. Mapped ONLY when
@@ -66,6 +66,10 @@ _PARAM_ALIASES: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ('min_stock', ('reorder_point',)),
     ('coupon_code', ('code',)),
     ('search_query', ('query', 'search')),
+    ('branch', ('branch_name',)),
+    ('branch_code', ('branch_name',)),
+    ('store_name', ('branch_name',)),
+    ('location', ('branch_name',)),
 )
 
 
