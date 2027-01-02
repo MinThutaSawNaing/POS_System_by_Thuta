@@ -17,7 +17,7 @@ def run_report(body):
     return _run_node_script('''
 const fields = {};
 for (const id of ['start-date','end-date','report-scope','report-branch-selector',
-                  'report-results','generate-report-btn','report-context','salesChart','paymentChart']) {
+                  'report-results','generate-report-btn','report-context','salesChart','paymentChart','saleGraphChart']) {
  fields[id] = {value:'', innerHTML:'', textContent:'', disabled:false, attrs:{},
    setAttribute(key,value){this.attrs[key]=value}, getContext(){return {}}};
 }
@@ -26,7 +26,7 @@ fields['report-scope'].value = 'current';
 const document = {getElementById:id=>fields[id]};
 let CURRENT_USER_ROLE = 'manager', currentBranch = {id:3,name:'Alpha <branch>'};
 let dashboardSessionStale = false, dashboardBranchStale = false;
-let salesChart = null, paymentChart = null;
+let salesChart = null, paymentChart = null, saleGraphChart = null;
 const charts = [], requests = [], downloads = [], toasts = [];
 function hasManagerOrBossAccess(){return ['manager','boss'].includes(CURRENT_USER_ROLE)}
 function showToast(message,kind){toasts.push({message,kind})}
@@ -85,6 +85,9 @@ console.log(JSON.stringify({html:fields['report-results'].innerHTML,requests,cha
     assert out['totals'] == {'cash': {'cents': 20, 'count': 2}, '<card>': {'cents': 20, 'count': 1}}
     assert out['charts'][0]['data']['datasets'][0]['data'] == [0.3, 0.1]
     assert out['charts'][1]['data']['datasets'][0]['data'] == [0.2, 0.2]
+    assert out['charts'][2]['type'] == 'line'
+    assert out['charts'][2]['data']['datasets'][0]['label'] == 'Sale Graph'
+    assert out['charts'][2]['data']['datasets'][0]['data'] == [0.3, 0.1]
     assert out['busy'] == 'false' and out['disabled'] is False
     assert 'Alpha <branch>' in out['context']
     assert 'Change given' in out['html'] and 'not refunds' in out['html']
@@ -103,7 +106,7 @@ await generateReport();console.log(JSON.stringify({html:fields['report-results']
 ''')
     assert ('No transactions found' if failure == 'empty' else 'Failed to generate report') in out['html']
     assert '<unsafe>' not in out['html']
-    assert len(out['charts']) == (2 if failure == 'empty' else 0)
+    assert len(out['charts']) == (3 if failure == 'empty' else 0)
     assert out['busy'] == 'false' and out['disabled'] is False
 
 
@@ -129,10 +132,10 @@ console.log(JSON.stringify({busy,before,after:fields['report-results'].innerHTML
     assert out['busy'] is True
     assert out['before'] == out['after']
     assert 'OLD' not in out['after']
-    assert len(out['charts']) == (2 if change == 'overlap' else 0)
+    assert len(out['charts']) == (3 if change == 'overlap' else 0)
 
 
-@pytest.mark.parametrize('chart', ['initSalesChart', 'initPaymentChart'])
+@pytest.mark.parametrize('chart', ['initSalesChart', 'initPaymentChart', 'initSaleGraphChart'])
 @pytest.mark.parametrize('change', ['branch', 'overlap', 'filter'])
 def test_standalone_chart_context_and_overlap_guards(chart, change):
     action = {
@@ -258,6 +261,62 @@ console.log(JSON.stringify({html: fields['report-results'].innerHTML}));
     assert '8858979703406' in html
     assert '<b>PET2GO' not in html
     assert '&lt;b&gt;PET2GO GOAT MILK&lt;/b&gt;' in html
+
+
+def test_item_sales_and_stock_reports_paginate_large_datasets_and_keep_totals():
+    out = run_report('''
+for (const id of ['stock-report-results','stock-report-search','stock-report-status-filter','report-item-sales-body']) {
+  fields[id] = {value:id==='stock-report-status-filter'?'all':'', innerHTML:'', textContent:'', attrs:{},
+    setAttribute(k,v){this.attrs[k]=v}};
+}
+const itemLines = Array.from({length: 25}, (_, i) => ({
+  date: '2026-12-21T10:15:00',
+  transaction_id: 'DOC-' + String(i + 1).padStart(3, '0'),
+  item_code: 'CODE-' + (i + 1),
+  item_name: i === 24 ? 'Special Last Item' : 'Item #' + (i + 1),
+  company_name: 'CASH SALES(Main)',
+  quantity: 1,
+  uom: 'Pcs',
+  selling_price: 100,
+  discount: 0,
+  total_amount: 100,
+  stock_group: 'General',
+  description_2: '',
+}));
+const stockItems = Array.from({length: 25}, (_, i) => ({
+  branch_name: 'Main', product_name: 'StockItem #' + (i + 1), barcode: 'B' + (i + 1),
+  sku: 'S' + (i + 1), product_number: 'P' + (i + 1), category: 'Cat', unit: 'pcs',
+  shop_stock: 2, warehouse_stock: 1, total_stock: 3, sold_qty: 1,
+  status: 'In Stock', status_key: 'in_stock', cost: 10, price: 20, stock_value: 30, retail_value: 60,
+}));
+fetch = async url => {
+  requests.push(url);
+  if (url.startsWith('/api/reports/stock')) return {ok:true, json:async()=>({include_cost:true, items: stockItems})};
+  return {ok:true, json:async()=>[{transaction_id:'DOC-ALL', date:'2026-12-21T10:15:00', total:2500, tax:0, refund_amount:0, payment_method:'cash', items: itemLines}]};
+};
+await generateReport();
+const itemPage1 = fields['report-results'].innerHTML;
+setReportItemSalesPage(2);
+const itemPage2 = fields['report-item-sales-body'].innerHTML;
+setReportItemSalesSearch('Special Last');
+const itemSearched = fields['report-item-sales-body'].innerHTML;
+const stockPage1 = fields['stock-report-results'].innerHTML;
+setReportStockPage(2);
+const stockPage2 = fields['stock-report-results'].innerHTML;
+console.log(JSON.stringify({itemPage1, itemPage2, itemSearched, stockPage1, stockPage2}));
+''')
+    assert 'Showing 1–20 of 25 sold item lines' in out['itemPage1']
+    assert 'Page 1 / 2' in out['itemPage1']
+    assert '2,500.00' in out['itemPage1']  # Grand total across all 25 rows
+    assert 'Special Last Item' not in out['itemPage1']
+    assert 'Showing 21–25 of 25 sold item lines' in out['itemPage2']
+    assert 'Special Last Item' in out['itemPage2']
+    assert 'Showing 1–1 of 1 sold item lines' in out['itemSearched']
+    assert 'Special Last Item' in out['itemSearched']
+    assert 'Showing 1–20 of 25 matching products' in out['stockPage1']
+    assert 'StockItem #25' not in out['stockPage1']
+    assert 'Showing 21–25 of 25 matching products' in out['stockPage2']
+    assert 'StockItem #25' in out['stockPage2']
 
 
 def test_sales_tab_shows_item_list_column_and_formats_items():

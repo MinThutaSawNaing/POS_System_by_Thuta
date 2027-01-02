@@ -484,8 +484,10 @@ function check(ok, msg) { if (!ok) throw new Error(msg); }
   // Verify charts container height is crisp on every viewport
   const salesWrapRect = document.querySelector(".report-chart-wrap--sales").getBoundingClientRect();
   const paymentWrapRect = document.querySelector(".report-chart-wrap--payment").getBoundingClientRect();
+  const saleGraphWrapRect = document.querySelector(".report-chart-wrap--sale-graph").getBoundingClientRect();
   check(salesWrapRect.height >= 220 && salesWrapRect.height <= 360, "Sales chart height out of range: " + salesWrapRect.height);
   check(paymentWrapRect.height >= 220 && paymentWrapRect.height <= 360, "Payment chart height out of range: " + paymentWrapRect.height);
+  check(saleGraphWrapRect.height >= 220 && saleGraphWrapRect.height <= 360, "Sale Graph height out of range: " + saleGraphWrapRect.height);
 
   // Verify mobile table labels were populated across both Reports and Products
   const itemTable = document.querySelector("#report-results .item-sales-sheet-table");

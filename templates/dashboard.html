@@ -2445,6 +2445,40 @@
           height: 245px;
         }
 
+        #reports-section .report-chart-wrap--sale-graph {
+          height: 230px;
+        }
+
+        #reports-section .report-view-nav {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 0.4rem;
+        }
+
+        #reports-section .report-view-tab {
+          width: 100%;
+          justify-content: center;
+          min-height: 40px;
+          font-size: 0.84rem;
+        }
+
+        #reports-section .report-table-toolbar,
+        #reports-section .report-pager {
+          flex-direction: column;
+          align-items: stretch !important;
+        }
+
+        #reports-section .report-table-toolbar .form-control,
+        #reports-section .report-table-toolbar .form-select {
+          width: 100% !important;
+          max-width: 100% !important;
+        }
+
+        #reports-section .report-pager-controls {
+          width: 100%;
+          justify-content: space-between;
+        }
+
         #reports-section .report-stock-controls {
           width: 100%;
         }
@@ -4287,6 +4321,16 @@
           #reports-section .report-kpi-value { display: block; font-size: clamp(1.08rem, 2.2vw, 1.45rem); font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
           #reports-section .report-number, #reports-section .report-kpi-value { font-variant-numeric: tabular-nums; }
           #reports-section .report-chart-wrap { position: relative; width: 100%; height: 280px; }
+          #reports-section .report-view-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+          #reports-section .report-view-tab { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 38px; padding: 0.4rem 0.9rem; font-size: 0.85rem; font-weight: 600; border-radius: 8px; border: 1px solid var(--surface-border); background: #ffffff; color: var(--gray-90); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
+          #reports-section .report-view-tab:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
+          #reports-section .report-view-tab.is-active { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+          #reports-section .report-table-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.65rem; }
+          #reports-section .report-table-toolbar .form-control { width: 240px; max-width: 100%; }
+          #reports-section .report-table-toolbar .form-select { width: auto; min-width: 118px; }
+          #reports-section .report-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.65rem; padding-top: 0.5rem; border-top: 1px solid var(--surface-border); }
+          #reports-section .report-pager-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; }
+          #reports-section .report-pager-status { font-size: 0.82rem; color: var(--gray-70); font-variant-numeric: tabular-nums; }
           #reports-section .report-preset-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
           #reports-section .report-preset-btn { min-height: 34px; padding: 0.3rem 0.7rem; font-size: 0.8rem; font-weight: 600; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--gray-10); color: var(--gray-90); cursor: pointer; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease; }
           #reports-section .report-preset-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-hover); }
@@ -4364,34 +4408,66 @@
         </div>
 
         <p id="report-context" class="report-context">Choose a report period and scope, then generate your statement.</p>
-        <div class="row g-3 mb-3">
-          <div class="col-12 col-lg-8">
-            <div class="card h-100">
-              <div class="card-header bg-white">
-                <h5 class="mb-0">Sales Chart</h5>
-              </div>
-              <div class="card-body">
-                <div class="report-chart-wrap report-chart-wrap--sales">
-                  <canvas id="salesChart" role="img" aria-label="Daily sales for the report period"></canvas>
+        <div class="report-view-nav mb-3" id="report-view-tabs" role="tablist" aria-label="Report sections">
+          <button type="button" class="report-view-tab is-active" role="tab" aria-selected="true" data-report-view="all" onclick="setReportView('all')">
+            <i class="bi bi-grid"></i> <span>All</span>
+          </button>
+          <button type="button" class="report-view-tab" role="tab" aria-selected="false" data-report-view="charts" onclick="setReportView('charts')">
+            <i class="bi bi-graph-up"></i> <span>Charts</span>
+          </button>
+          <button type="button" class="report-view-tab" role="tab" aria-selected="false" data-report-view="sales" onclick="setReportView('sales')">
+            <i class="bi bi-receipt"></i> <span>Sales &amp; Items</span>
+          </button>
+          <button type="button" class="report-view-tab" role="tab" aria-selected="false" data-report-view="stock" onclick="setReportView('stock')">
+            <i class="bi bi-box-seam"></i> <span>Stock Report</span>
+          </button>
+        </div>
+
+        <div id="report-charts-panel" data-report-panel="charts">
+          <div class="row g-3 mb-3">
+            <div class="col-12 col-lg-8">
+              <div class="card h-100">
+                <div class="card-header bg-white">
+                  <h5 class="mb-0">Sales Chart</h5>
+                </div>
+                <div class="card-body">
+                  <div class="report-chart-wrap report-chart-wrap--sales">
+                    <canvas id="salesChart" role="img" aria-label="Daily sales for the report period"></canvas>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
-          <div class="col-12 col-lg-4">
-            <div class="card h-100">
-              <div class="card-header bg-white">
-                <h5 class="mb-0">Payment Methods</h5>
+            <div class="col-12 col-lg-4">
+              <div class="card h-100">
+                <div class="card-header bg-white">
+                  <h5 class="mb-0">Payment Methods</h5>
+                </div>
+                <div class="card-body">
+                  <div class="report-chart-wrap report-chart-wrap--payment">
+                    <canvas id="paymentChart" role="img" aria-label="Payment allocation for the report period"></canvas>
+                  </div>
+                </div>
               </div>
-              <div class="card-body">
-                <div class="report-chart-wrap report-chart-wrap--payment">
-                  <canvas id="paymentChart" role="img" aria-label="Payment allocation for the report period"></canvas>
+            </div>
+            <div class="col-12">
+              <div class="card h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                  <div>
+                    <h5 class="mb-0">Sale Graph</h5>
+                    <small class="text-muted">Daily sales trend &amp; order count</small>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="report-chart-wrap report-chart-wrap--sale-graph">
+                    <canvas id="saleGraphChart" role="img" aria-label="Daily sales trend graph for the report period"></canvas>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" id="report-sales-panel" data-report-panel="sales">
           <div class="card-header bg-white">
             <h5 class="mb-0">Report Results</h5>
           </div>
@@ -4405,7 +4481,7 @@
           </div>
         </div>
 
-        <div class="card mt-3">
+        <div class="card mt-3" id="report-stock-panel" data-report-panel="stock">
           <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
             <div>
               <h5 class="mb-0">Stock Report</h5>
@@ -15890,6 +15966,7 @@
       let dashboardChart = null;
       let salesChart = null;
       let paymentChart = null;
+      let saleGraphChart = null;
       let returnExchangeSaleData = null;
       let returnExchangeLoadToken = 0;
       const pageState = {
@@ -20182,6 +20259,7 @@
           if (sectionId === "reports") {
             if (salesChart) salesChart.resize();
             if (paymentChart) paymentChart.resize();
+            if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.resize();
           }
         }
 
@@ -26286,7 +26364,9 @@
       let salesReportVersion = 0;
       let salesChartVersion = 0;
       let paymentChartVersion = 0;
+      let saleGraphChartVersion = 0;
       let lastStockReportPayload = null;
+      let activeReportView = "all";
 
       function reportEscape(value) {
         return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -26315,15 +26395,46 @@
       function clearReportCharts() {
         if (salesChart) salesChart.destroy();
         if (paymentChart) paymentChart.destroy();
+        if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.destroy();
         salesChart = null;
         paymentChart = null;
+        if (typeof saleGraphChart !== "undefined") saleGraphChart = null;
+      }
+
+      function setReportView(view) {
+        const normalized = ["all", "charts", "sales", "stock"].includes(view) ? view : "all";
+        activeReportView = normalized;
+        if (typeof document.querySelectorAll === "function") {
+          document.querySelectorAll("#reports-section .report-view-tab").forEach((btn) => {
+            const active = btn.dataset.reportView === normalized;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          document.querySelectorAll("#reports-section [data-report-panel]").forEach((panel) => {
+            const visible = normalized === "all" || panel.dataset.reportPanel === normalized;
+            panel.style.display = visible ? "" : "none";
+          });
+        }
+        if (normalized === "all" || normalized === "charts") {
+          if (salesChart && typeof salesChart.resize === "function") salesChart.resize();
+          if (paymentChart && typeof paymentChart.resize === "function") paymentChart.resize();
+          if (typeof saleGraphChart !== "undefined" && saleGraphChart && typeof saleGraphChart.resize === "function") {
+            saleGraphChart.resize();
+          }
+        }
       }
 
       function invalidateSalesReport() {
         salesReportVersion++;
         salesChartVersion++;
         paymentChartVersion++;
+        saleGraphChartVersion++;
         lastStockReportPayload = null;
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportItemRows = [];
+        state.__reportItemPage = 1;
+        state.__reportItemSearch = "";
+        state.__reportStockPage = 1;
         clearReportCharts();
         document.getElementById("generate-report-btn").disabled = false;
         document.getElementById("report-results").setAttribute("aria-busy", "false");
@@ -26438,8 +26549,32 @@
           return `${kpiHtml}<p class="report-state">No stock records match the selected filters.</p>`;
         }
 
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        const pageSize = Math.max(1, Number(state.__reportStockPageSize || 20));
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        const currentPage = Math.min(Math.max(1, Number(state.__reportStockPage || 1)), totalPages);
+        state.__reportStockPage = currentPage;
+        const startIdx = (currentPage - 1) * pageSize;
+        const pageItems = filtered.slice(startIdx, startIdx + pageSize);
+        const rangeStart = startIdx + 1;
+        const rangeEnd = startIdx + pageItems.length;
+        const pageSizeOptions = [10, 20, 50, 100].map((size) =>
+          `<option value="${size}"${size === pageSize ? " selected" : ""}>${size} / page</option>`
+        ).join("");
+        const pagerHtml = `<div class="report-pager">
+          <span class="report-pager-status">Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${filtered.length.toLocaleString()} matching products (${items.length.toLocaleString()} total) &middot; Full sheet in Excel</span>
+          <div class="report-pager-controls">
+            <select class="form-select form-select-sm" style="width: auto;" aria-label="Stock rows per page" onchange="setReportStockPageSize(this.value)">${pageSizeOptions}</select>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Stock report pagination">
+              <button type="button" class="btn btn-outline-secondary" ${currentPage <= 1 ? "disabled" : ""} onclick="setReportStockPage(${currentPage - 1})">Prev</button>
+              <span class="btn btn-outline-secondary disabled">Page ${currentPage} / ${totalPages}</span>
+              <button type="button" class="btn btn-outline-secondary" ${currentPage >= totalPages ? "disabled" : ""} onclick="setReportStockPage(${currentPage + 1})">Next</button>
+            </div>
+          </div>
+        </div>`;
+
         return `${kpiHtml}
-          <p class="report-note">Showing ${filtered.length.toLocaleString()} of ${items.length.toLocaleString()} products. Download Excel to get this Stock Report as a separate sheet.</p>
+          <p class="report-note">Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${filtered.length.toLocaleString()} matching products (${items.length.toLocaleString()} total). Download Excel to get the full Stock Report as a separate sheet.</p>
           <div class="table-responsive"><table class="table align-middle table-sm"><caption>Stock report</caption>
           <thead><tr>
             <th scope="col">Branch</th>
@@ -26456,7 +26591,7 @@
             ${includeCost ? '<th scope="col" class="text-end">Stock Value</th>' : ""}
             <th scope="col" class="text-end">Retail Value</th>
           </tr></thead>
-          <tbody>${filtered.map((item) => {
+          <tbody>${pageItems.map((item) => {
             const codes = [item.barcode, item.sku, item.product_number].filter(Boolean).map((c) => `<code>${escape(c)}</code>`).join(" · ") || '<span class="text-muted">—</span>';
             const unitSuffix = item.unit ? ` <small class="text-muted">${escape(item.unit)}</small>` : "";
             return `<tr>
@@ -26486,10 +26621,29 @@
             <td></td>
             ${includeCost ? `<td class="text-end report-number">${escape(formatCurrency(centsToNumber(totalStockValCents)))}</td>` : ""}
             <td class="text-end report-number">${escape(formatCurrency(centsToNumber(totalRetailValCents)))}</td>
-          </tr></tfoot></table></div>`;
+          </tr></tfoot></table></div>${pagerHtml}`;
+      }
+
+      function setReportStockPage(page) {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportStockPage = Math.max(1, Number(page || 1));
+        const container = document.getElementById("stock-report-results");
+        if (!container || !lastStockReportPayload) return;
+        container.innerHTML = renderStockReport(lastStockReportPayload);
+      }
+
+      function setReportStockPageSize(size) {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportStockPageSize = Math.max(1, Number(size || 20));
+        state.__reportStockPage = 1;
+        const container = document.getElementById("stock-report-results");
+        if (!container || !lastStockReportPayload) return;
+        container.innerHTML = renderStockReport(lastStockReportPayload);
       }
 
       function renderFilteredStockReport() {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportStockPage = 1;
         const container = document.getElementById("stock-report-results");
         if (!container || !lastStockReportPayload) return;
         container.innerHTML = renderStockReport(lastStockReportPayload);
@@ -26616,6 +26770,88 @@
         }
       }
 
+      async function initSaleGraphChart(data) {
+        const version = ++saleGraphChartVersion;
+        const context = salesReportContext();
+        const canvas = document.getElementById("saleGraphChart");
+        if (!canvas) return;
+        try {
+          data = data === undefined ? await fetchSalesChartData() : data;
+          if (version !== saleGraphChartVersion || context !== salesReportContext()) return;
+          const daily = Object.create(null);
+          const dailyCount = Object.create(null);
+          data.forEach((sale) => {
+            const day = String(sale.date || "").split("T")[0];
+            daily[day] = (daily[day] || 0) + toCents(sale.total);
+            dailyCount[day] = (dailyCount[day] || 0) + 1;
+          });
+          const labels = Object.keys(daily).sort();
+          const counts = labels.map((day) => dailyCount[day] || 0);
+          const isNarrow = typeof window !== "undefined" && window.innerWidth < 576;
+          if (typeof saleGraphChart !== "undefined" && saleGraphChart) saleGraphChart.destroy();
+          saleGraphChart = new Chart(canvas.getContext("2d"), {
+            type: "line",
+            data: {
+              labels,
+              datasets: [{
+                label: "Sale Graph",
+                data: labels.map((day) => centsToNumber(daily[day])),
+                borderColor: "#0f62fe",
+                backgroundColor: "rgba(15, 98, 254, 0.12)",
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.3,
+                pointRadius: labels.length <= 14 ? 4 : 2,
+                pointHoverRadius: 6,
+                pointBackgroundColor: "#0f62fe",
+              }],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: "index", intersect: false },
+              plugins: {
+                legend: { display: false },
+                tooltip: {
+                  callbacks: {
+                    label: (item) => {
+                      const count = counts[item.dataIndex] || 0;
+                      return `${formatCurrency(item.parsed.y)} (${count} ${count === 1 ? "sale" : "sales"})`;
+                    },
+                  },
+                },
+              },
+              scales: {
+                y: {
+                  beginAtZero: true,
+                  title: { display: !isNarrow, text: "Sales" },
+                  ticks: {
+                    maxTicksLimit: isNarrow ? 5 : 7,
+                    callback: (value) => {
+                      if (isNarrow && Math.abs(value) >= 1000000) return (value / 1000000).toFixed(1).replace(/\.0$/, "") + "M";
+                      if (isNarrow && Math.abs(value) >= 1000) return (value / 1000).toFixed(0) + "k";
+                      return formatCurrency(value);
+                    },
+                  },
+                },
+                x: {
+                  title: { display: !isNarrow, text: "Date" },
+                  ticks: {
+                    autoSkip: true,
+                    maxTicksLimit: isNarrow ? 5 : 10,
+                    maxRotation: isNarrow ? 45 : 0,
+                  },
+                },
+              },
+            },
+          });
+        } catch (error) {
+          if (version === saleGraphChartVersion && context === salesReportContext()) {
+            document.getElementById("report-results").textContent = "Failed to load chart data. Please generate the report again.";
+          }
+        }
+      }
+
       function renderSalesReport(data) {
         const escape = reportEscape;
         const money = (cents) => escape(formatCurrency(centsToNumber(cents)));
@@ -26660,50 +26896,106 @@
             });
           }
         }
-        const totalItemQty = itemRows.reduce((acc, r) => acc + r.quantity, 0);
-        const totalItemDiscount = itemRows.reduce((acc, r) => acc + r.discount_cents, 0);
-        const totalItemAmount = itemRows.reduce((acc, r) => acc + r.total_amount_cents, 0);
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportItemRows = itemRows;
+        const renderItemSalesBody = () => {
+          const searchTerm = String(state.__reportItemSearch || "").trim().toLowerCase();
+          const filteredRows = searchTerm
+            ? itemRows.filter((row) => [
+                row.date, row.transaction_id, row.item_code, row.item_name,
+                row.company_name, row.stock_group, row.description_2,
+              ].some((val) => String(val || "").toLowerCase().includes(searchTerm)))
+            : itemRows;
+          if (!filteredRows.length) {
+            return '<p class="report-state">No sold item lines match your search.</p>';
+          }
+          const pageSize = Math.max(1, Number(state.__reportItemPageSize || 20));
+          const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+          const currentPage = Math.min(Math.max(1, Number(state.__reportItemPage || 1)), totalPages);
+          state.__reportItemPage = currentPage;
+          const startIdx = (currentPage - 1) * pageSize;
+          const pageRows = filteredRows.slice(startIdx, startIdx + pageSize);
+          const rangeStart = startIdx + 1;
+          const rangeEnd = startIdx + pageRows.length;
+          const totalItemQty = filteredRows.reduce((acc, r) => acc + r.quantity, 0);
+          const totalItemDiscount = filteredRows.reduce((acc, r) => acc + r.discount_cents, 0);
+          const totalItemAmount = filteredRows.reduce((acc, r) => acc + r.total_amount_cents, 0);
+          const pagerHtml = `<div class="report-pager">
+            <span class="report-pager-status">Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${filteredRows.length.toLocaleString()} sold item lines${searchTerm ? ` (filtered from ${itemRows.length.toLocaleString()})` : ""} &middot; Full data in Excel</span>
+            <div class="report-pager-controls">
+              <div class="btn-group btn-group-sm" role="group" aria-label="Item sales pagination">
+                <button type="button" class="btn btn-outline-secondary" ${currentPage <= 1 ? "disabled" : ""} onclick="setReportItemSalesPage(${currentPage - 1})">Prev</button>
+                <span class="btn btn-outline-secondary disabled">Page ${currentPage} / ${totalPages}</span>
+                <button type="button" class="btn btn-outline-secondary" ${currentPage >= totalPages ? "disabled" : ""} onclick="setReportItemSalesPage(${currentPage + 1})">Next</button>
+              </div>
+            </div>
+          </div>`;
+          return `
+            <p class="report-note">Showing ${rangeStart.toLocaleString()}–${rangeEnd.toLocaleString()} of ${filteredRows.length.toLocaleString()} sold item lines for this period and scope. Download Excel for the full sheet.</p>
+            <div class="table-responsive"><table class="table table-sm item-sales-sheet-table"><caption>Item-level sales breakdown</caption>
+            <thead><tr>
+              <th scope="col">Date</th>
+              <th scope="col">Doc No</th>
+              <th scope="col">Item Code</th>
+              <th scope="col">Item Description</th>
+              <th scope="col">Company Name</th>
+              <th scope="col">Qty</th>
+              <th scope="col">UOM</th>
+              <th scope="col">Unit Price</th>
+              <th scope="col">Disc</th>
+              <th scope="col">SubTotal</th>
+              <th scope="col">Stock Group</th>
+              <th scope="col">Description 2</th>
+            </tr></thead>
+            <tbody>${pageRows.map((row) => `<tr>
+              <td class="text-nowrap">${escape(row.date)}</td>
+              <td class="text-nowrap">${escape(row.transaction_id)}</td>
+              <td class="text-nowrap">${escape(row.item_code)}</td>
+              <td>${escape(row.item_name)}</td>
+              <td class="text-nowrap">${escape(row.company_name)}</td>
+              <td class="text-end report-number text-nowrap">${formatFixed2(row.quantity)}</td>
+              <td class="text-nowrap">${escape(row.uom)}</td>
+              <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.selling_price_cents))}</td>
+              <td class="text-end report-number text-nowrap">${row.discount_cents ? formatFixed2(centsToNumber(row.discount_cents)) : ""}</td>
+              <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.total_amount_cents))}</td>
+              <td class="text-nowrap">${escape(row.stock_group)}</td>
+              <td>${escape(row.description_2)}</td>
+            </tr>`).join("")}</tbody>
+            <tfoot><tr>
+              <td colspan="5">TOTAL</td>
+              <td class="text-end report-number">${formatFixed2(totalItemQty)}</td>
+              <td></td>
+              <td></td>
+              <td class="text-end report-number">${totalItemDiscount ? formatFixed2(centsToNumber(totalItemDiscount)) : ""}</td>
+              <td class="text-end report-number">${formatFixed2(centsToNumber(totalItemAmount))}</td>
+              <td colspan="2"></td>
+            </tr></tfoot></table></div>${pagerHtml}`;
+        };
+        state.__renderReportItemSalesBody = renderItemSalesBody;
+        const itemPageSize = Math.max(1, Number(state.__reportItemPageSize || 20));
+        const itemSizeOptions = [10, 20, 50, 100].map((size) =>
+          `<option value="${size}"${size === itemPageSize ? " selected" : ""}>${size} / page</option>`
+        ).join("");
         const itemTableHtml = itemRows.length ? `
-          <h5 class="mt-4">Item sales details</h5>
-          <p class="report-note">Showing all ${itemRows.length} sold item lines for this period and scope.</p>
-          <div class="table-responsive"><table class="table table-sm item-sales-sheet-table"><caption>Item-level sales breakdown</caption>
-          <thead><tr>
-            <th scope="col">Date</th>
-            <th scope="col">Doc No</th>
-            <th scope="col">Item Code</th>
-            <th scope="col">Item Description</th>
-            <th scope="col">Company Name</th>
-            <th scope="col">Qty</th>
-            <th scope="col">UOM</th>
-            <th scope="col">Unit Price</th>
-            <th scope="col">Disc</th>
-            <th scope="col">SubTotal</th>
-            <th scope="col">Stock Group</th>
-            <th scope="col">Description 2</th>
-          </tr></thead>
-          <tbody>${itemRows.map((row) => `<tr>
-            <td class="text-nowrap">${escape(row.date)}</td>
-            <td class="text-nowrap">${escape(row.transaction_id)}</td>
-            <td class="text-nowrap">${escape(row.item_code)}</td>
-            <td>${escape(row.item_name)}</td>
-            <td class="text-nowrap">${escape(row.company_name)}</td>
-            <td class="text-end report-number text-nowrap">${formatFixed2(row.quantity)}</td>
-            <td class="text-nowrap">${escape(row.uom)}</td>
-            <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.selling_price_cents))}</td>
-            <td class="text-end report-number text-nowrap">${row.discount_cents ? formatFixed2(centsToNumber(row.discount_cents)) : ""}</td>
-            <td class="text-end report-number text-nowrap">${formatFixed2(centsToNumber(row.total_amount_cents))}</td>
-            <td class="text-nowrap">${escape(row.stock_group)}</td>
-            <td>${escape(row.description_2)}</td>
-          </tr>`).join("")}</tbody>
-          <tfoot><tr>
-            <td colspan="5">TOTAL</td>
-            <td class="text-end report-number">${formatFixed2(totalItemQty)}</td>
-            <td></td>
-            <td></td>
-            <td class="text-end report-number">${totalItemDiscount ? formatFixed2(centsToNumber(totalItemDiscount)) : ""}</td>
-            <td class="text-end report-number">${formatFixed2(centsToNumber(totalItemAmount))}</td>
-            <td colspan="2"></td>
-          </tr></tfoot></table></div>` : "";
+          <div class="report-table-toolbar mt-4">
+            <h5 class="mb-0">Item sales details</h5>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <input
+                type="search"
+                id="report-item-sales-search"
+                class="form-control form-control-sm"
+                placeholder="Search item, doc no, code..."
+                value="${escape(state.__reportItemSearch || "")}"
+                oninput="setReportItemSalesSearch(this.value)"
+              />
+              <select
+                class="form-select form-select-sm"
+                aria-label="Item sales rows per page"
+                onchange="setReportItemSalesPageSize(this.value)"
+              >${itemSizeOptions}</select>
+            </div>
+          </div>
+          <div id="report-item-sales-body">${renderItemSalesBody()}</div>` : "";
         return `<div class="row g-3 mb-3">${kpis.map(([label, value]) =>
           `<div class="col-6 col-md-3"><div class="report-kpi"><span>${label}</span><strong class="report-kpi-value">${value}</strong></div></div>`).join("")}</div>
           <p class="report-note">Change given is checkout change, not refunds or returns.</p>
@@ -26718,6 +27010,33 @@
           <div class="table-responsive"><table class="table align-middle"><caption>Latest transactions (maximum 5)</caption>
           <thead><tr><th scope="col">Transaction ID</th><th scope="col">Date</th><th scope="col">Shop</th><th scope="col" class="text-end">Sales</th><th scope="col" class="text-end">Change given</th><th scope="col">Payment</th></tr></thead>
           <tbody>${recent.map((sale) => `<tr><td>${escape(sale.transaction_id)}</td><td>${escape(new Date(sale.date).toLocaleString())}</td><td>${escape(sale.branch_name || "")}</td><td class="text-end report-number">${money(toCents(sale.total))}</td><td class="text-end report-number">${money(toCents(sale.refund_amount))}</td><td>${escape(sale.payment_method)}</td></tr>`).join("")}</tbody></table></div>`}`;
+      }
+
+      function refreshReportItemSalesBody() {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        const body = document.getElementById("report-item-sales-body");
+        if (!body || typeof state.__renderReportItemSalesBody !== "function") return;
+        body.innerHTML = state.__renderReportItemSalesBody();
+      }
+
+      function setReportItemSalesPage(page) {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportItemPage = Math.max(1, Number(page || 1));
+        refreshReportItemSalesBody();
+      }
+
+      function setReportItemSalesPageSize(size) {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportItemPageSize = Math.max(1, Number(size || 20));
+        state.__reportItemPage = 1;
+        refreshReportItemSalesBody();
+      }
+
+      function setReportItemSalesSearch(query) {
+        const state = typeof globalThis !== "undefined" ? globalThis : window;
+        state.__reportItemSearch = String(query || "");
+        state.__reportItemPage = 1;
+        refreshReportItemSalesBody();
       }
 
       async function loadStockReport(version, context) {
@@ -26764,7 +27083,7 @@
             : canUseReportScope && scope?.value === "branch" && branch?.value
               ? branch.options[branch.selectedIndex].text : currentBranch?.name || "Current branch";
           document.getElementById("report-context").textContent = `${document.getElementById("start-date").value} – ${document.getElementById("end-date").value} · ${scopeLabel}`;
-          await Promise.all([initSalesChart(data), initPaymentChart(data)]);
+          await Promise.all([initSalesChart(data), initPaymentChart(data), initSaleGraphChart(data)]);
         } catch (error) {
           if (version === salesReportVersion && context === salesReportContext()) {
             results.innerHTML = '<p class="report-state" role="alert">Failed to generate report. Please try again.</p>';
